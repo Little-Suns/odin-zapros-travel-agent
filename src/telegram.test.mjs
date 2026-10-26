@@ -111,4 +111,5 @@ test("telegram: **жирный**, `код` и заголовки — сущно�
   const pick = (e) => f.text.slice(e.offset, e.offset + e.length);
   assert.deepEqual(f.entities.map((e) => [e.type, pick(e)]), [["bold", "Варианты"], ["bold", "Расширить даты"], ["bold", "Сочи"], ["code", "OZ-1"]], "смещения верны и после эмодзи (UTF-16)");
   assert.deepEqual(formatted("2 * 3 = 6").entities, [], "одиночная звёздочка — не разметка");
+  assert.equal(formatted("пишите `**так**`").text, "пишите **так**", "внутри кода — буквально");
 });

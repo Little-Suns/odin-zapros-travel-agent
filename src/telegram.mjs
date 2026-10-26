@@ -101,7 +101,7 @@ export function formatted(text) {
   let m;
   while ((m = re.exec(text))) {
     out += text.slice(last, m.index);
-    const inner = (m[1] ?? m[2] ?? m[3]).replace(/\*\*/g, "");
+    const inner = m[3] !== undefined ? m[3].replace(/\*\*/g, "") : m[1] ?? m[2]; // внутри `кода` звёздочки — буквально
     entities.push({ type: m[2] !== undefined ? "code" : "bold", offset: out.length, length: inner.length });
     out += inner;
     last = re.lastIndex;
