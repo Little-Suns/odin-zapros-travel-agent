@@ -2309,11 +2309,16 @@ function unnamedCity(name, args, convo) {
 }
 
 // «На выходные» без даты — эти выходные: подсказку «ближайшие выходные» модель игнорировала (живой прогон 2026-10-27:
-// во вторник взяла среду). Выезд — пятница или суббота; назвал пользователь дату или месяц — не вмешиваемся.
+// во вторник взяла среду). Выезд — пятница или суббота; назвал пользователь дату, месяц или «завтра» — не вмешиваемся.
 function offWeekend(name, args, convo, now = Date.now()) {
   if (name !== "plan_trip" || !args?.dateFrom || args.rebuildOf) return undefined;
-  const said = convo.filter((m) => m.role === "user").map((m) => String(m.content ?? "").toLowerCase()).join(" ");
-  if (!/выходн/.test(said) || /\d|январ|феврал|март|апрел|мая|май|июн|июл|август|сентябр|октябр|ноябр|декабр|следующ|через/.test(said)) return undefined;
+  // Последнее сообщение пользователя про срок: позже «завтра» отменяет прежние «выходные» (ревью Codex 2026-10-27).
+  const when = /\d{1,2}[./-]\d{1,2}|\d{4}-\d{2}|\d{1,2}\s*(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)|январ|феврал|март|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр|\bма[йя]\b|завтра|сегодня|следующ|через/;
+  const said = convo
+    .filter((m) => m.role === "user")
+    .map((m) => String(m.content ?? "").toLowerCase())
+    .findLast((t) => /выходн/.test(t) || when.test(t));
+  if (!said || !/выходн/.test(said) || when.test(said)) return undefined;
   const [sat] = nearestWeekend(now).match(/\d{4}-\d{2}-\d{2}/g);
   const fri = new Date(Date.parse(sat) - 86400e3).toISOString().slice(0, 10);
   if (args.dateFrom === sat || args.dateFrom === fri) return undefined;
@@ -2341,8 +2346,9 @@ function saidTravelers(text) {
     // Двузначный год — ближайший прошедший: «90» — 1990, «05» — 2005; иначе «00» разрешил бы и 1900 (ревью Codex 2026-10-27).
     const year = y.length === 4 ? y : `${Number(y) <= new Date().getFullYear() % 100 ? 20 : 19}${y}`;
     people.push({ words: text.slice(from, m.index).match(/\p{L}+/gu) ?? [], day: Number(d), month: Number(mo), year });
-    // Дата этого года и позже — скорее дата поездки: имя до неё остаётся при следующей дате (ревью Codex 2026-10-27).
-    if (Number(year) < new Date().getFullYear()) from = m.index + m[0].length;
+    // Любая дата — граница, и дата поездки тоже: иначе имя до неё досталось бы чужой дате рождения; агент переспросит
+    // (ревью Codex 2026-10-27).
+    from = m.index + m[0].length;
   }
   return people;
 }
