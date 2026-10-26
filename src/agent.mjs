@@ -1291,7 +1291,7 @@ export async function manageOrderTool(args, deps, sessionId = null) {
 export async function findTicketsTool(args, deps) {
   const result = await findTickets(args ?? {}, deps);
   if (result.ask) {
-    return { status: "warning", summary: result.ask, next: "Задай этот вопрос через ask_user с allowFreeText: true и повтори find_tickets с childrenAges из ответа", problem: result.problem };
+    return { status: "warning", summary: result.ask, next: "Задай этот вопрос через ask_user с allowFreeText: true и повтори find_tickets с childrenAges — по возрасту на каждого ребёнка", problem: result.problem };
   }
   if (result.problem) {
     return { status: "error", summary: result.say, next: "Проверь параметры по схеме и повтори один раз", problem: result.problem };
@@ -1312,7 +1312,9 @@ export async function findTicketsTool(args, deps) {
       `Туда: ${result.outs.map(line).join("; ")}.` +
       (result.backs.length > 0 ? ` Обратно: ${result.backs.map(line).join("; ")}.` : args?.returnDate ? " Обратно с ценой ничего нет." : "") +
       unpriced +
-      checked,
+      checked +
+      // Ревью Codex 2026-10-27: допущение о детском тарифе — в тексте, а не только в note, которого карточка не показывает.
+      (args?.childrenAges?.length > 0 ? " Детский тариф источник не показывает — дети посчитаны по взрослой цене, точную покажет ссылка." : ""),
     next: "Покажи пользователю самые дешёвые варианты этими числами; карточка самого дешёвого уже в чате. Цены примерные — проверить по ссылкам",
     package: packageOf([result.outs[0], result.backs[0]]),
   };
