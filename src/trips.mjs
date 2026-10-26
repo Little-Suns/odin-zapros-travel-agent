@@ -418,7 +418,7 @@ function windowOf(departure, stayNights) {
   const [y, m] = departure.split("-").map(Number);
   return [`${departure}-01`, new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)];
 }
-const hoursOf = (m) => `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`;
+const hoursOf = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`);
 const listOf = (ds) => `${ds.slice(0, 5).map((d) => d.city).join(", ")}${ds.length > 5 ? ` и ещё ${ds.length - 5}` : ""}`;
 
 function whyOf(d, { limitH, wantSea }) {

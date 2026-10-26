@@ -921,6 +921,25 @@ const CONDITION = {
 const shown = (x) => (x === undefined ? "—" : x === true ? "да" : x === false ? "нет" : Array.isArray(x) ? x.join(", ") || "—" : String(x));
 const signed = (n, fmt) => (n === 0 ? "без изменений" : `${n > 0 ? "+" : "−"}${fmt(Math.abs(n))}`);
 
+// Варианты для пользователя — построчно, из тех же полей, что видит модель; длинные названия укорочены, полные — в карточке.
+function variantsText(variants, diff) {
+  const leg = (o) => `${o.title.split(";")[0]} — ${rubText(o.price.amount)}`;
+  const stay = (l) => `${l.title.split(", ")[0]}${l.title.includes(" — ") ? ` — ${l.title.split(" — ")[1]}` : ""}, ${rubText(l.price.amount)}`;
+  const one = (v) =>
+    [
+      `${v.label[0].toUpperCase()}${v.label.slice(1)}: ${rubText(v.totalRub)}${v.travelers > 1 ? ` на ${v.travelers} чел.` : ""}, ${v.city}, в дороге туда и обратно ${hoursText(v.travelMinutes)}, ночей ${v.nights}.`,
+      `Туда: ${leg(v.out)}. Обратно: ${leg(v.back)}.`,
+      v.lodging && `Жильё: ${stay(v.lodging)}.`,
+      v.localTransport && `Такси: ${rubText(v.localTransport.price.amount)}, ориентировочно.`,
+      v.dayPlan && `${v.dayPlan.title}.`,
+      v.notes.length > 0 && `Важно: ${v.notes.join("; ")}.`,
+      v.why?.length && `Почему: ${v.why.join("; ")}.`,
+      v.sacrifices?.length && `Чем пожертвовали: ${v.sacrifices.join("; ")}.`,
+      v.risks?.length && `Риски: ${v.risks.join("; ")}.`,
+    ].filter(Boolean).join("\n");
+  return [...variants.map(one), diff, "Цены живые и примерные — перед покупкой проверьте по ссылкам в карточке."].filter(Boolean).join("\n\n");
+}
+
 // Блок «Было → стало» считает код: модель путает знаки и часы, а разница — то, ради чего пересборку и просят.
 function rebuildText(old, v, fresh) {
   const changed = [...new Set([...Object.keys(old.args), ...Object.keys(v.args)])]
@@ -1019,16 +1038,17 @@ export async function planTripTool(args, deps, sessionId = null) {
     : "";
   // Пересборка сравнивает вариант того же вида: «самый быстрый» — с самым быстрым, а не с тем, что встал первым.
   const same = old && (result.variants.find((v) => v.label === old.label) ?? result.variants.find((v) => v.label.includes(old.label) || old.label.includes(v.label)) ?? first);
-  const lead = same ? rebuildText(old, same, fresh) : null;
+  // Варианты с объяснением пишет код (решение автора 2026-10-26): пересказывая, модель дописывала своё — «трансфер не
+  // включён», хотя он в сумме, «поздний вечерний вылет обратно 09:00». Модели остаётся вступление и вопрос.
+  const lead = [same ? rebuildText(old, same, fresh) : null, variantsText(result.variants, diff.trim())].filter(Boolean).join("\n\n");
   return {
     status: "ok",
-    summary: `${lead ? `${lead} | ` : ""}${text.join(" | ")}${diff}${checked}`,
-    ...(lead ? { lead } : {}),
+    summary: `${lead} | Для кода: ${text.join(" | ")}${checked}`,
+    lead,
     next:
-      (lead ? "Блок «Было → стало» код уже поставил над твоим ответом — не повторяй его, начни с вариантов. " : "") +
-      "Покажи пользователю варианты этими числами и компромисс между ними; карточка первого варианта уже в чате. " +
-      "У каждого варианта покажи «Почему», «Чем пожертвовали» и «Риски» — только эти пункты, своими словами не дополняй. " +
-      "Если в «Важно» есть вопрос — задай его через ask_user и повтори plan_trip с ответом. Цены живые и примерные — перед покупкой проверить по ссылкам. " +
+      "Варианты с суммами, «Почему», «Чем пожертвовали» и «Риски» код уже поставил над твоим ответом — не пересказывай и не дополняй их. " +
+      "Напиши одну-две фразы: что выбрать при каком приоритете, и спроси, оформить ли. " +
+      "Если в «Важно» есть вопрос — задай его через ask_user и повтори plan_trip с ответом. " +
       "Код варианта в [квадратных скобках] пользователю не показывай; решит оформить — book_trip с этим кодом",
     package: packageOf([first.out, first.back, first.lodging, first.localTransport, first.dayPlan]),
   };
@@ -2111,7 +2131,8 @@ export async function runTurn({
       return { reply: finalReply, history: convo, events, problems, cost, package: lastPackage };
     }
     if (askedQuestion) {
-      const reply = formatQuestion(askedQuestion);
+      // Вопрос после plan_trip («нужна ли ночь накануне?») — варианты над ним, иначе пользователь их не увидит.
+      const reply = `${lead ? `${lead}\n\n` : ""}${formatQuestion(askedQuestion)}`;
       // question — отдельно от reply: канал с кнопками (веб, Telegram) рисует варианты, а
       // канал без них показывает reply, где те же варианты уже пронумерованы текстом.
       const question = { text: askedQuestion.question, options: askedQuestion.options };
