@@ -148,3 +148,10 @@ test("telegram: **жирный**, `код` и заголовки — сущно�
   assert.deepEqual(formatted("2 * 3 = 6").entities, [], "одиночная звёздочка — не разметка");
   assert.equal(formatted("пишите `**так**`").text, "пишите **так**", "внутри кода — буквально");
 });
+
+test("telegram: ссылки — коротким текстом; скобки внутри адреса сохраняются, непарная и точка — текстом (ревью Codex)", () => {
+  const f = formatted("См. https://x.ru/a_(b). И (тут https://y.ru/c) и [отель](https://z.ru/d_(e))\n| A | B |\n|---|---|\n| 1 | 2 |\n- пункт *важно*");
+  assert.equal(f.text, "См. проверить. И (тут проверить) и отель\nA · B\n1 · 2\n• пункт важно");
+  assert.deepEqual(f.entities.filter((e) => e.type === "text_link").map((e) => e.url), ["https://x.ru/a_(b)", "https://y.ru/c", "https://z.ru/d_(e)"]);
+  assert.deepEqual(f.entities.filter((e) => e.type === "italic").map((e) => f.text.substr(e.offset, e.length)), ["важно"]);
+});

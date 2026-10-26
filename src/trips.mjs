@@ -603,7 +603,7 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
   let pool = offers.destinations;
   if (country) {
     pool = pool.filter((d) => d.countryCode === country);
-    if (pool.length === 0) checked.push(`в ${country} на эти даты направлений в кэше билетов нет`);
+    if (pool.length === 0) return { destinations: [], checked: [`в ${country} на эти даты направлений в кэше билетов нет`], countryEmpty: true };
   }
   // Предел — в каждую сторону: короткий рейс туда и 12 часов обратно — это «долгий перелёт» (ревью 2026-10-26).
   if (limitH) pool = drop(pool, (d) => d.minutesTo <= limitH * 60 && d.minutesBack <= limitH * 60, `дольше ${limitH} ч в пути`);

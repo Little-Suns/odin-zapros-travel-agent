@@ -173,6 +173,11 @@ test("suggestDestinations: названа страна — только её г�
   const none = await suggestDestinations({ from: "Екатеринбург", departure: "2026-11-10", stayNights: 2, country: "UZ" }, deps);
   assert.deepEqual(none.destinations, []);
   assert.match(none.checked.join(), /в UZ на эти даты направлений в кэше билетов нет/);
+  assert.equal(none.countryEmpty, true);
+  const pricey = await suggestDestinations({ from: "Екатеринбург", departure: "2026-11-10", stayNights: 2, country: "KZ", maxTicketsRub: 1000 }, deps);
+  assert.deepEqual(pricey.destinations, []);
+  assert.equal(pricey.countryEmpty, undefined, "в стране есть, отсеял бюджет — это не «в стране пусто» (ревью Codex)");
+  assert.match(pricey.checked.join(), /билеты дороже 1000 ₽: Астана, Алматы/);
   assert.match((await suggestDestinations({ from: "Екатеринбург", departure: "2026-11-10", stayNights: 2, country: "Казахстан" }, deps)).problem, /двухбуквенный/);
 });
 
