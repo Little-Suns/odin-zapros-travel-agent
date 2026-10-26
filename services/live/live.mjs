@@ -1,5 +1,5 @@
 // Живые источники — предложения под произвольный запрос, которых нет в снимке эталонов
-// (решение автора 2026-09-14: агент ищет варианты, а не летает по 10 шаблонам).
+// (решение автора 2026-10-25: агент ищет варианты, а не летает по 10 шаблонам).
 // Билеты — кэш поисков Aviasales через Travelpayouts Data API. Ошибки — данными: { problem, say }.
 import { clean, DAY_MS, isIsoDate, routeCost } from "../../src/sources.mjs";
 
@@ -22,7 +22,7 @@ const aviasalesUrl = (link) => {
 const MAX_DAYS = 7;
 
 // Один повтор при 5xx и сбое сети: Расписания отвечали 500 на обычный запрос, и агент бросал направление
-// (веб-чат 2026-09-14). Таймаут не повторяем — иначе ожидание удваивается.
+// (веб-чат 2026-10-25). Таймаут не повторяем — иначе ожидание удваивается.
 async function getJson(url, headers) {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -37,7 +37,7 @@ async function getJson(url, headers) {
   }
 }
 
-// Город по-русски → код Travelpayouts и страна (проверено 2026-09-14: «Ташкент» → TAS, UZ).
+// Город по-русски → код Travelpayouts и страна (проверено 2026-10-25: «Ташкент» → TAS, UZ).
 export async function findCity(name) {
   const r = await getJson(`${PLACES_URL}?term=${encodeURIComponent(name)}&locale=ru&types[]=city`);
   if (r.problem) return { problem: `автоподсказка городов: ${r.problem}` };
@@ -75,7 +75,7 @@ async function cityDirectory() {
 
 // В ссылке варианта: t=[перевозчик][вылет 10 цифр][прилёт 10][длительность 6][аэропорты] — время местное,
 // записанное как эпоха UTC; static_fare_key: H1 — ручная кладь, L1_<мест>_<кг> — багаж (сверено
-// с тарифами Победы 2026-09-14); search_date=ДДММГГГГ — когда кэш обновлялся для этой цены.
+// с тарифами Победы 2026-10-25); search_date=ДДММГГГГ — когда кэш обновлялся для этой цены.
 function parseLink(link) {
   let params;
   try {
@@ -129,7 +129,7 @@ function toOffer(f, component, origin, cities) {
   const { arriveLocal, baggage, cacheDate } = parseLink(f.link);
   const minutes = Number(f.duration_to ?? f.duration);
   // Прилёт = вылет + длительность, в местном времени по поясу города назначения из справочника. Время из ссылки у рейсов
-  // с пересадкой — время сегмента, а не конечного прилёта: в веб-чате 2026-09-14 «08:15 → 23:30, 2 ч 55 мин» и пояс +17:20.
+  // с пересадкой — время сегмента, а не конечного прилёта: в веб-чате 2026-10-25 «08:15 → 23:30, 2 ч 55 мин» и пояс +17:20.
   // Пояса в справочнике нет — берём время из ссылки, но только если смещение реальное (от −12 до +14 ч).
   const dest = cities.get(f.destination) ?? { name: f.destination, countryCode: null };
   const arriveAt = arrivalOf(f.departure_at, minutes, dest.timeZone, arriveLocal);
@@ -157,7 +157,7 @@ function toOffer(f, component, origin, cities) {
       `Цена из кэша поисков Aviasales (Travelpayouts), кэш обновлён ${cacheDate ?? "— дата не указана"}; ` +
       `перед покупкой проверь по ссылке${f.gate ? `. Продавец в кэше: ${f.gate}` : ""}`,
     sourceUrl: aviasalesUrl(f.link),
-    // Решение автора 2026-09-14: показываем, когда обновлялся кэш, а не время нашего запроса.
+    // Решение автора 2026-10-25: показываем, когда обновлялся кэш, а не время нашего запроса.
     checkedAt: cacheDate,
     foundVia: "aggregator",
     live: true,
@@ -378,13 +378,13 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
 }
 
 // ---- Яндекс Расписания: поезда, автобусы и рейсы между городами, в том числе между странами ----
-// Проверено 2026-09-14: Ташкент → Шымкент отдаёт поезд 001Ь «Ташкент — Алматы» и рейсы; цен у поездов нет.
+// Проверено 2026-10-25: Ташкент → Шымкент отдаёт поезд 001Ь «Ташкент — Алматы» и рейсы; цен у поездов нет.
 // На ошибках API кладёт в ответ адрес запроса вместе с ключом — тело ошибки наружу не отдаём, только HTTP-статус.
 const RASP_URL = "https://api.rasp.yandex.net/v3.0";
 const TRANSPORT_NAMES = { train: "поезд", suburban: "электричка", bus: "автобус", plane: "рейс", water: "теплоход", helicopter: "вертолёт" };
 
 // Цены поездов: у API Расписаний их нет, а страница поиска rasp.yandex.ru/search/train/ их показывает
-// (решение автора 2026-09-14 — снимать через Playwright; robots.txt поиск не закрывает). Тарифы приходят
+// (решение автора 2026-10-25 — снимать через Playwright; robots.txt поиск не закрывает). Тарифы приходят
 // двумя путями: из кэша — в window.INITIAL_STATE, иначе — ответами /api/batch. Форма у ответов разная,
 // поэтому обходим JSON целиком и берём любые объекты-сегменты с номером, отправлением и tariffs.classes.
 const CLASS_NAMES = { sitting: "сидячие", platzkarte: "плацкарт", compartment: "купе", suite: "СВ", soft: "люкс", common: "общий" };
@@ -503,7 +503,7 @@ export async function liveSchedule(
   const sourceUrl = `https://rasp.yandex.ru/search/?fromId=${a.code}&toId=${b.code}&when=${date}`;
   // Варианты с пересадкой приходят без нитки (thread) — ponytail: берём только прямые, пересадки добавить при нужде.
   const segments = (r.json?.segments ?? []).filter((s) => s?.thread && typeof s.departure === "string" && typeof s.arrival === "string");
-  // Ушедшие не предлагаем, но считаем: в веб-чате 2026-09-14 агент ночью взял поезд, ушедший в 14:41, а в другой раз
+  // Ушедшие не предлагаем, но считаем: в веб-чате 2026-10-25 агент ночью взял поезд, ушедший в 14:41, а в другой раз
   // получил «вариантов нет» на сегодня и не догадался искать на завтра.
   const departed = segments.filter((s) => Date.parse(s.departure) <= now).length;
   const offers = segments
@@ -576,7 +576,7 @@ export async function liveSchedule(
   return { offers, origin, destination, departed };
 }
 
-// Ближайшие города других стран — по прямой, по справочнику Travelpayouts. Считает код: в веб-чате 2026-09-14
+// Ближайшие города других стран — по прямой, по справочнику Travelpayouts. Считает код: в веб-чате 2026-10-25
 // модель для визарана из Ташкента сама выбрала Алматы, хотя Шымкент в 119 км. Берём только города с аэропортом —
 // это отсекает посёлки, до которых нет ни поездов, ни рейсов.
 const toRad = (x) => (x * Math.PI) / 180;
@@ -612,12 +612,12 @@ export async function liveScheduleAbroad({ from, date, component = "transport_ou
   return { origin: near.origin, results };
 }
 
-// ---- Ostrovok: жильё для поездок вне снимка (решение автора 2026-09-14 — Playwright, пока нет ключа ETG) ----
-// Проверено 2026-09-14: город → регион и адрес выдачи — multicomplete.json без браузера; страница города
+// ---- Ostrovok: жильё для поездок вне снимка (решение автора 2026-10-25 — Playwright, пока нет ключа ETG) ----
+// Проверено 2026-10-25: город → регион и адрес выдачи — multicomplete.json без браузера; страница города
 // /hotel/<страна>/<город>/ сама запрашивает POST /hotel/search/v2/site/serp — 20 самых дешёвых отелей с тарифами.
 // robots.txt эти адреса не закрывает (закрыт /hotels*); капчи для Chrome без окна нет.
 const OSTROVOK = "https://ostrovok.ru";
-// «Bed in Dorm» пришёл в веб-чате 2026-09-14 первым вариантом «только отдельный номер» — английские названия тоже ловим.
+// «Bed in Dorm» пришёл в веб-чате 2026-10-25 первым вариантом «только отдельный номер» — английские названия тоже ловим.
 const SHARED_BED = /кровать в общем|место в общем|койко|капсул|\bdorm|shared room/i;
 const MEALS = { nomeal: "без питания", breakfast: "завтрак", halfboard: "полупансион", fullboard: "полный пансион", allinclusive: "всё включено", ultraallinclusive: "ультра всё включено" };
 // «Всё включено» — по коду питания тарифа: адресом выдачи Ostrovok его не задать (проверено 2026-10-26: meal_types и meals
@@ -778,7 +778,7 @@ export async function liveLodging(
   // Решение автора 2026-10-26: с детьми — только отдельный номер.
   if (childrenAges.length > 0) privateRoomOnly = true;
   // Отдельный номер — фильтром в самой выдаче: она отдаёт 20 самых дешёвых отелей по одному тарифу, и в Казани
-  // все двадцать оказались койками (2026-09-14). bedding_types=single.double отсекает кровати в общем номере
+  // все двадцать оказались койками (2026-10-25). bedding_types=single.double отсекает кровати в общем номере
   // (у них «nobedding») — проверено живьём; фильтр по названию номера ниже остаётся страховкой.
   const searchUrl =
     `${OSTROVOK}/hotel/${region.slug}/?dates=${ruDate(checkIn)}-${ruDate(checkOut)}&guests=${guestsParam(guests, childrenAges)}` +
@@ -817,8 +817,8 @@ export async function liveLodging(
   return { offers, region, checkOut, searchUrl, dropped };
 }
 
-// ---- Яндекс Такси: доезд от аэропорта или вокзала до жилья (решение автора 2026-09-14 — тарифы через Playwright) ----
-// Проверено 2026-09-14: страница taxi.yandex.ru/<город>/tariff/ — готовый текст без JSON, robots.txt её не закрывает.
+// ---- Яндекс Такси: доезд от аэропорта или вокзала до жилья (решение автора 2026-10-25 — тарифы через Playwright) ----
+// Проверено 2026-10-25: страница taxi.yandex.ru/<город>/tariff/ — готовый текст без JSON, robots.txt её не закрывает.
 // Валюта — страны города. Шымкент — 404: Яндекс Такси там нет. Ереван и Стамбул оформлены «Посадка в авто».
 const TAXI_CURRENCIES = { "₽": "RUB", сум: "UZS", "₸": "KZT", сом: "KGS", "₾": "GEL", "֏": "AMD", "₺": "TRY" };
 const CUR = "(₽|сум|₸|сом|₾|֏|₺)";

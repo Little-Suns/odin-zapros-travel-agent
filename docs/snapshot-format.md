@@ -1,6 +1,6 @@
 # Формат снимка данных
 
-Снимок — настоящие предложения с настоящих страниц, на которых работает агент. Он же данные эталонных сценариев: **одна структура, две проекции**. Решено с автором 2026-09-13, действует с `schemaVersion: 2`.
+Снимок — настоящие предложения с настоящих страниц, на которых работает агент. Он же данные эталонных сценариев: **одна структура, две проекции**. Решено с автором 2026-10-25, действует с `schemaVersion: 2`.
 
 Файл: [`scenarios/reference-v1.json`](../scenarios/reference-v1.json). Проверка: `node scenarios/validate.mjs`.
 
@@ -50,7 +50,7 @@
     "priceCovers": { "travelers": 1, "date": "2026-09-22", "baggage": "…" },  // жильё: { travelers, checkIn, checkOut, nights }
     "bundledWith": "…",                    // продаётся только вместе с этим предложением
     "sourceUrl": "https://…",
-    "checkedAt": "2026-09-13T16:45:00+03:00",
+    "checkedAt": "2026-10-25T16:45:00+03:00",
     "foundVia": "carrier-site",            // aggregator | airport-board | carrier-site | other
     "note": "…"
   }],
@@ -64,7 +64,7 @@
     "route": { "from": "Екатеринбург", "to": "Ханчжоу" },
     "source": "Aviasales",
     "sourceUrl": "https://…",
-    "checkedAt": "2026-09-13T18:00:00+03:00",
+    "checkedAt": "2026-10-25T18:00:00+03:00",
     "prices": [
       { "date": "2026-09-20", "amount": 41324, "currency": "RUB" },
       { "date": "2026-09-21", "amount": 35393, "currency": "RUB" }

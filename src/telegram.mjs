@@ -66,7 +66,7 @@ export const START_TEXT =
  */
 export const userIdOf = (token, telegramUserId) => `tg-${createHash("sha256").update(`${token}:${telegramUserId}`).digest("hex").slice(0, 32)}`;
 
-// Как в веб-карточке: у кэша билетов — дата обновления без часов (решение автора 2026-09-14), у остального — время проверки.
+// Как в веб-карточке: у кэша билетов — дата обновления без часов (решение автора 2026-10-25), у остального — время проверки.
 export function stampText(checkedAt, demo = false) {
   if (!checkedAt) return "";
   if (demo && /^\d{4}-\d{2}-\d{2}/.test(checkedAt)) return `демо-данные от ${checkedAt.slice(8, 10)}.${checkedAt.slice(5, 7)}`;

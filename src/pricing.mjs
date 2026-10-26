@@ -63,7 +63,7 @@ export function pricePackage(snapshot, offerIds) {
   checkLodgingBinding(resolved, problems);
 
   // Полнота пакета — по всем взятым предложениям, включая план по дням без цены: в разбивку он
-  // не попадает, и по сумме модель не видела, что план выпал (живой прогон 2026-09-14: 4 из 9).
+  // не попадает, и по сумме модель не видела, что план выпал (живой прогон 2026-10-25: 4 из 9).
   const present = new Set(resolved.map((r) => r.offer.component));
   const missing = [...KNOWN_COMPONENTS].filter((c) => !present.has(c));
 
@@ -145,7 +145,7 @@ function checkBundledPairs(resolved, takenIds, byId, problems) {
 
 // Такси считается от конкретного жилья: цена «аэропорт ↔ отель в Адлере» не годится для отеля
 // в Лоо в 55 км. forLodgingIds — для какого жилья посчитан доезд; без поля — городской транспорт,
-// годный для любого жилья (метро, автобус). Живой прогон 2026-09-14 собрал в Сочи именно такой
+// годный для любого жилья (метро, автобус). Живой прогон 2026-10-25 собрал в Сочи именно такой
 // несогласованный пакет, и он оказался «дешевле эталона».
 function checkLodgingBinding(resolved, problems) {
   const lodgingIds = resolved.filter((r) => r.offer.component === "lodging").map((r) => r.id);

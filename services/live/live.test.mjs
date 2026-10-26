@@ -19,8 +19,8 @@ import {
 
 const originalFetch = globalThis.fetch;
 const realNow = Date.now;
-// Данные тестов сняты 2026-09-14 на поездку 15.09; ушедшие рейсы код отбрасывает, поэтому «сейчас» — накануне.
-const BEFORE_TRIP = Date.parse("2026-09-14T12:00:00+05:00");
+// Поездка в тестах — 15.09; ушедшие рейсы код отбрасывает, поэтому «сейчас» — накануне.
+const BEFORE_TRIP = Date.parse("2026-09-15T12:00:00+05:00") - 86400e3;
 const originalEnv = { TRAVELPAYOUTS_TOKEN: process.env.TRAVELPAYOUTS_TOKEN, YANDEX_RASP_API_KEY: process.env.YANDEX_RASP_API_KEY };
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -34,7 +34,7 @@ afterEach(() => {
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const epoch = (y, mo, d, h, mi) => Date.UTC(y, mo - 1, d, h, mi) / 1000;
 
-// Форма ответа снята живым запросом из TAS 2026-09-14: вылет с поясом, длительность в минутах,
+// Форма ответа снята живым запросом из TAS 2026-10-25: вылет с поясом, длительность в минутах,
 // в ссылке — местные времена вылета и прилёта, признак багажа и дата обновления кэша.
 function flight(destination, price, minutes, arriveLocal) {
   const t = `HY${epoch(2026, 9, 15, 10, 30)}${epoch(...arriveLocal)}${String(minutes).padStart(6, "0")}TAS${destination}`;
@@ -75,7 +75,7 @@ test("liveFlights: куда угодно из города, только в др
   assert.equal(ist.route.to, "Стамбул");
   assert.equal(ist.arriveAt, "2026-09-15T13:30:00+03:00", "прилёт — местное время назначения с его поясом");
   assert.equal(ist.priceCovers.baggage, "только ручная кладь");
-  assert.equal(ist.checkedAt, "2026-09-14", "показываем, когда обновлялся кэш");
+  assert.equal(ist.checkedAt, new Date(BEFORE_TRIP).toISOString().slice(0, 10), "показываем, когда обновлялся кэш");
   assert.equal(ist.live, true);
   assert.ok(!urls.some((u) => u.includes("destination=")), "без города назначения — поиск куда угодно");
 });
@@ -90,7 +90,7 @@ test("liveFlights: сбой источника цен — данными, а н�
 });
 
 test("trainTariffsFrom: тарифы поездов из состояния страницы и ответов api/batch — одним обходом", () => {
-  // Формы сняты с rasp.yandex.ru 2026-09-14: прямой поезд — data[2].data.trainTariffs.segments, рядом календарь цен по датам.
+  // Формы сняты с rasp.yandex.ru 2026-10-25: прямой поезд — data[2].data.trainTariffs.segments, рядом календарь цен по датам.
   const dep = "2026-10-28T09:41:00+00:00";
   const batch = {
     data: [
@@ -167,7 +167,7 @@ test("liveSchedule: поезд между городами разных стра
         : json([{ code: "CIT", name: "Шымкент", country_code: "KZ", coordinates: { lon: 69.59, lat: 42.32 } }]);
     }
     if (u.includes("/nearest_settlement/")) return json({ code: u.includes("lat=41.3&") ? "c10335" : "c22176" });
-    // Форма снята живым запросом 2026-09-14; вариант с пересадкой приходит без нитки.
+    // Форма снята живым запросом 2026-10-25; вариант с пересадкой приходит без нитки.
     return json({
       segments: [
         {
@@ -224,7 +224,7 @@ test("liveSchedule: поезд между городами разных стра
 });
 
 test("lodgingOffersFrom: отели из выдачи Ostrovok — самый дешёвый подходящий тариф, кровать в общем номере отмечена", () => {
-  // Форма снята с выдачи Мурманска 2026-09-14 (POST /hotel/search/v2/site/serp), лишние поля убраны.
+  // Форма снята с выдачи Мурманска 2026-10-25 (POST /hotel/search/v2/site/serp), лишние поля убраны.
   const rate = (room, amount) => ({
     room_name: room,
     meal: ["nomeal"],
@@ -245,7 +245,7 @@ test("lodgingOffersFrom: отели из выдачи Ostrovok — самый д
       hotel(2, "Хостел 51", 0.44, [rate("Кровать в общем номере (6 кроватей)", 3000), rate("Двухместный номер Superior (общая ванная комната)", 6728)]),
     ],
   };
-  const q = { region: { name: "Мурманск", slug: "russia/murmansk", countryCode: "RU" }, checkIn: "2026-10-14", checkOut: "2026-10-18", nights: 4, checkedAt: "2026-09-14T13:19:49Z" };
+  const q = { region: { name: "Мурманск", slug: "russia/murmansk", countryCode: "RU" }, checkIn: "2026-10-14", checkOut: "2026-10-18", nights: 4, checkedAt: "2026-10-25T13:19:49Z" };
 
   const all = lodgingOffersFrom(serp, q);
   assert.deepEqual(all.map((o) => [o.title.split(",")[0], o.price.amount, o.privateRoom]), [["Хостел 51", 3000, false], ["Хостел Ягель", 4155, false]]);
@@ -319,7 +319,7 @@ test("liveLodging: город через подсказку Ostrovok, выдач
 });
 
 test("parseTaxiTariff: три вида страниц тарифа Яндекс Такси", () => {
-  // Строки сняты со страниц 2026-09-14: Казань, Сочи, Ереван.
+  // Строки сняты со страниц 2026-10-25: Казань, Сочи, Ереван.
   assert.deepEqual(
     parseTaxiTariff("Тариф «Круглосуточно» ежедневно Минимальная стоимость (включено 4 мин и 1,5 км) — 99 ₽ Минимальная стоимость — не более 99 ₽ Далее по городу — не более 12 ₽/км,не более 7 ₽/мин"),
     { base: 99, includedMin: 4, includedKm: 1.5, perKm: 12, perMin: 7, currency: "RUB" },

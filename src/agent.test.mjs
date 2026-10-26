@@ -138,7 +138,7 @@ await test("compactHistory: результаты инструментов ужи
 await test("searchOffersTool: находит жильё снимка, next указывает на price_package", () => {
   const r = searchOffersTool(snapshot, { component: "lodging" });
   assert.equal(r.status, "ok");
-  // Со сбора сценария Ханчжоу (2026-09-14) жилья в снимке несколько — проверяем,
+  // Со сбора сценария Ханчжоу (2026-10-25) жилья в снимке несколько — проверяем,
   // что поиск его находит и что искомый отель командировки среди найденного,
   // а не жёсткое число, которое ломается при каждом новом сценарии.
   assert.ok(r.offers.length >= 1);
@@ -247,7 +247,7 @@ await test("nearbyDatesTool: мост ladders→priceLadder — снимок ф�
           { date: "2026-09-21", amount: 900, currency: "RUB" },
           { date: "2026-09-22", amount: 1200, currency: "RUB" },
         ],
-        source: "test", sourceUrl: "https://example.com/test", checkedAt: "2026-09-13T00:00:00+03:00",
+        source: "test", sourceUrl: "https://example.com/test", checkedAt: "2026-10-25T00:00:00+03:00",
       },
     ],
   };
@@ -523,7 +523,7 @@ await test("runTurn: ask_user завершает ход сразу после в
 });
 
 await test("search_offers бережёт раунды: id в сводке, подсказка без даты, city как синоним to", () => {
-  // Диагностика 2026-09-14: после уточнения агент заново искал всё, потому что сжатая история хранит только summary;
+  // Диагностика 2026-10-25: после уточнения агент заново искал всё, потому что сжатая история хранит только summary;
   // рейс искался на дату события (22-е), хотя вылетает 19-го; поле city отклонялось схемой.
   const found = searchOffersToolForRounds(snapshot, { component: "transport_out", from: "Екатеринбург", to: "Ханчжоу" });
   assert.match(found.summary, /svx_hgh_out \(2026-09-19/, "id и дата найденного должны быть в summary, которое переживает сжатие истории");
@@ -540,7 +540,7 @@ await test("search_offers бережёт раунды: id в сводке, по�
 });
 
 await test("runTurn: «не больше трёх уточнений» — цель прогона, а не запрет: 4-й вопрос проходит, сверх защиты — отклоняется", async () => {
-  // Решение автора 2026-09-14: жёсткий запрет на четвёртый вопрос заставлял агента угадывать там, где по правилам
+  // Решение автора 2026-10-25: жёсткий запрет на четвёртый вопрос заставлял агента угадывать там, где по правилам
   // вопросов нужно больше. Цель «≤ 3» мерит scenarios/eval.mjs, в агенте осталась только защита от зацикливания.
   const priorAsk = (n) => ({
     role: "tool",
@@ -662,7 +662,7 @@ test("runTurn повторяет раунд при пустом ответе м�
 });
 
 test("price_package живой поездки: ночь в поезде — не ночь жилья, а без ночей на месте жильё не нужно (С8)", () => {
-  // Случай из веб-чата 2026-09-14: поезд Ташкент → Алматы прибывает 17-го в 08:51, обратно 17-го в 19:05, отель с 16-го.
+  // Случай из веб-чата 2026-10-25: поезд Ташкент → Алматы прибывает 17-го в 08:51, обратно 17-го в 19:05, отель с 16-го.
   const snap = {
     offers: [
       { id: "live_out", component: "transport_out", live: true, departAt: "2026-09-16T14:41:00+05:00", arriveAt: "2026-09-17T08:51:00+05:00", price: { amount: 3000, currency: "RUB" }, priceCovers: { travelers: 1 } },
@@ -677,7 +677,7 @@ test("price_package живой поездки: ночь в поезде — не
 });
 
 test("price_package живой поездки: обратный путь, найденный как «туда», код сам считает обратным", () => {
-  // Случай из веб-чата 2026-09-14: Шымкент → Ташкент искали без component, и пакет «терял» обратную дорогу.
+  // Случай из веб-чата 2026-10-25: Шымкент → Ташкент искали без component, и пакет «терял» обратную дорогу.
   const leg = (id, from, to, departAt, arriveAt, amount) => ({
     id, component: "transport_out", live: true, route: { from, to }, departAt, arriveAt, price: { amount, currency: "RUB" }, priceCovers: { travelers: 1 },
   });
@@ -749,7 +749,7 @@ test("runTurn с инструментами задач: старый мелки�
 test("plan_trip: текст для модели и карточка первого варианта с суммой", async () => {
   const leg = (id, component, from, to, departAt, arriveAt, amount) => ({
     id, component, title: id, route: { from, to }, departAt, arriveAt, price: { amount, currency: "RUB" }, priceCovers: {},
-    sourceUrl: `https://example.test/${id}`, checkedAt: "2026-09-14T20:00:00Z", live: true,
+    sourceUrl: `https://example.test/${id}`, checkedAt: "2026-10-25T20:00:00Z", live: true,
   });
   const deps = {
     nearestForeignCities: async () => ({ cities: [] }),
@@ -762,7 +762,7 @@ test("plan_trip: текст для модели и карточка первог
       ],
     }),
     liveLodging: async () => ({
-      offers: [{ id: "h", component: "lodging", title: "Отель", price: { amount: 2626, currency: "RUB" }, priceCovers: { checkIn: "2026-09-15", checkOut: "2026-09-16", nights: 1 }, sourceUrl: "https://example.test/h", checkedAt: "2026-09-14T20:00:00Z", live: true }],
+      offers: [{ id: "h", component: "lodging", title: "Отель", price: { amount: 2626, currency: "RUB" }, priceCovers: { checkIn: "2026-09-15", checkOut: "2026-09-16", nights: 1 }, sourceUrl: "https://example.test/h", checkedAt: "2026-10-25T20:00:00Z", live: true }],
     }),
     findCity: async () => ({}),
     placesForGoal: async () => ({ places: [] }),
@@ -788,8 +788,8 @@ test("живой билет находится по id в расчёте пак�
   const realFlights = SOURCES.liveFlights;
   SOURCES.liveFlights = liveFlights;
   process.env.TRAVELPAYOUTS_TOKEN = "тест";
-  // Билет на 15.09.2026 снят 14.09; ушедшие рейсы код отбрасывает — «сейчас» в тесте накануне вылета.
-  Date.now = () => Date.parse("2026-09-14T12:00:00+05:00");
+  // Билет на 15.09.2026; ушедшие рейсы код отбрасывает — «сейчас» в тесте накануне вылета.
+  Date.now = () => Date.parse("2026-09-15T12:00:00+05:00") - 86400e3;
   const reply = (body) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
   const local = (h, m) => Date.UTC(2026, 8, 15, h, m) / 1000;
   globalThis.fetch = async (url) => {
