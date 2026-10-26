@@ -5,6 +5,8 @@
 //
 //   node --env-file=.env src/server.mjs      — сервер агента
 //   node --env-file=.env src/telegram.mjs    — бот; адрес сервера — AGENT_URL, по умолчанию http://localhost:3000
+import { createHash } from "node:crypto";
+
 const TG = "https://api.telegram.org/bot";
 const LIMIT = 4096; // предел длины сообщения Telegram
 const COMPONENTS = { transport_out: "Дорога туда", transport_back: "Дорога обратно", lodging: "Жильё", local_transport: "Местный транспорт", day_plan: "План" };
@@ -12,7 +14,13 @@ const rub = (n) => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
 
 export const START_TEXT =
   "Опишите поездку одним сообщением — откуда, куда или «к морю», когда, на сколько и кто едет. Соберу дорогу, жильё и доезд " +
-  "с ценами и ссылками на источники. Например: «Из Москвы в Казань 21 ноября на 2 ночи вдвоём».";
+  "с ценами и ссылками на источники. Например: «Из Москвы в Казань 21 ноября на 2 ночи вдвоём». Новый разговор — /new.";
+
+/**
+ * userId для памяти между разговорами — хэш от токена бота и id пользователя: входа нет, и голый id Telegram позволил бы
+ * любому открыть или стереть чужой профиль через POST /message (ревью 2026-10-26).
+ */
+export const userIdOf = (token, telegramUserId) => `tg-${createHash("sha256").update(`${token}:${telegramUserId}`).digest("hex").slice(0, 32)}`;
 
 // Как в веб-карточке: у кэша билетов — дата обновления без часов (решение автора 2026-09-14), у остального — время проверки.
 export function stampText(checkedAt) {
@@ -48,16 +56,22 @@ export function chunks(text, limit = LIMIT) {
 }
 
 /**
- * Одно входящее сообщение → ответы бота. post(sessionId, text) — POST /message, send(chatId, text, extra) — отправка.
+ * Одно входящее сообщение → ответы бота. post(sessionId, text, userId) — POST /message, send(chatId, text, extra) — отправка,
+ * session(chatId, fresh) — текущий разговор чата (fresh — начать новый), userId(telegramUserId) — ключ памяти.
  * Ошибки сервера — сетевой сбой, а не «про поездку» (контракт → «Что обязан знать канал»).
  */
-export async function handleMessage(msg, { post, send }) {
+export async function handleMessage(msg, { post, send, session = (id) => `tg:${id}`, userId = () => undefined }) {
   const chatId = msg?.chat?.id;
   const text = typeof msg?.text === "string" ? msg.text.trim() : "";
   if (!chatId) return;
   if (!text) return send(chatId, "Я понимаю только текст — опишите поездку словами.", {});
   if (text === "/start" || text === "/help") return send(chatId, START_TEXT, {});
-  const r = await post(`tg:${chatId}`, text);
+  // Чат в Telegram один на всю жизнь — новый разговор (и предложение прошлых условий) начинается по /new.
+  if (text === "/new") {
+    session(chatId, true);
+    return send(chatId, "Начинаем новый разговор. Опишите поездку.", { reply_markup: { remove_keyboard: true } });
+  }
+  const r = await post(session(chatId), text, msg.from?.id !== undefined ? userId(msg.from.id) : undefined);
   if (r.status === 409) return send(chatId, "Ещё собираю ответ на прошлое сообщение — подождите немного.", {});
   if (!r.ok) return send(chatId, "Не получилось связаться с агентом. Попробуйте ещё раз чуть позже.", {});
   const { reply, question, package: pkg } = r.body;
@@ -103,19 +117,26 @@ async function main() {
       await new Promise((ok) => setTimeout(ok, r.parameters.retry_after * 1000));
     }
   };
-  const post = async (sessionId, text) => {
+  const post = async (sessionId, text, userId) => {
     try {
       // Ход агента бывает долгим — живой поиск и несколько обращений к модели; контракт советует несколько минут.
       const res = await fetch(`${agent}/message`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, text }),
+        body: JSON.stringify({ sessionId, text, userId }),
         signal: AbortSignal.timeout(10 * 60_000),
       });
       return { ok: res.ok, status: res.status, body: res.ok ? await res.json() : null };
     } catch {
       return { ok: false, status: 0, body: null };
     }
+  };
+  // Разговор чата: после /new — новый sessionId. ponytail: в памяти процесса — после перезапуска бота чат вернётся
+  // к разговору по умолчанию, а сервер всё равно хранит историю сутки.
+  const sessions = new Map();
+  const session = (chatId, fresh = false) => {
+    if (fresh) sessions.set(chatId, `tg:${chatId}:${Date.now()}`);
+    return sessions.get(chatId) ?? `tg:${chatId}`;
   };
   // Сообщения одного чата — по очереди (сервер всё равно не начнёт второй ход, пока идёт первый), разных чатов — параллельно.
   const queues = new Map();
@@ -126,7 +147,7 @@ async function main() {
       typing();
       const timer = setInterval(typing, 4_000); // «печатает…» гаснет через 5 с — обновляем, пока идёт ход
       try {
-        await handleMessage(msg, { post, send });
+        await handleMessage(msg, { post, send, session, userId: (id) => userIdOf(token, id) });
       } catch (e) {
         console.error(`чат ${id}: ${e.message}`);
       } finally {

@@ -1,7 +1,7 @@
 // Самопроверка Telegram-адаптера без сети: сервер и Telegram подменены.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunks, handleMessage, packageText, stampText, START_TEXT } from "./telegram.mjs";
+import { chunks, handleMessage, packageText, stampText, START_TEXT, userIdOf } from "./telegram.mjs";
 
 const sent = () => {
   const log = [];
@@ -20,7 +20,7 @@ test("telegram: ответ сервера — текстом, пакет — о�
     reference: [{ component: "day_plan", title: "Кремль", sourceUrl: "https://osm.org/k" }],
   };
   await handleMessage({ chat: { id: 42 }, text: " В Казань " }, { post: async (...a) => (asked.push(a), { ok: true, status: 200, body: { reply: "Варианты", package: pkg } }), send });
-  assert.deepEqual(asked, [["tg:42", "В Казань"]]);
+  assert.deepEqual(asked, [["tg:42", "В Казань", undefined]], "без from памяти нет — userId не передаётся");
   assert.equal(log[0].text, "Варианты");
   assert.equal(log[1].text, packageText(pkg));
   assert.match(log[1].text, /^Пакет поездки\n\nДорога туда: рейс DP 6843 — 12\s796 ₽ \(кэш обновлён 25\.10\)\nПроверить сейчас: https:\/\/aviasales\.ru\/x\n\nЖильё: Дюжина — 4\s000 ₽ \(проверено 26\.10, 18:04 МСК\)[\s\S]*\n\nИтого: 17\s977 ₽\n\nСправочно:\n\nПлан: Кремль — вне суммы\nПроверить сейчас: https:\/\/osm\.org\/k$/);
@@ -53,4 +53,22 @@ test("telegram: метка свежести цены как в веб-карто
   assert.equal(stampText("2026-10-25"), "кэш обновлён 25.10");
   assert.equal(stampText("2026-10-26T15:04:00Z"), "проверено 26.10, 18:04 МСК");
   assert.equal(stampText(undefined), "");
+});
+
+test("telegram: /new начинает новый разговор; userId — хэш от токена, а не голый id (веха 13)", async () => {
+  const { log, send } = sent();
+  const posts = [];
+  let current = "tg:7";
+  const session = (id, fresh) => (fresh ? (current = `tg:${id}:новый`) : current);
+  const post = async (...a) => (posts.push(a), { ok: true, status: 200, body: { reply: "ок" } });
+  const userId = (id) => userIdOf("токен", id);
+  await handleMessage({ chat: { id: 7 }, from: { id: 99 }, text: "в Казань" }, { post, send, session, userId });
+  await handleMessage({ chat: { id: 7 }, from: { id: 99 }, text: "/new" }, { post, send, session, userId });
+  await handleMessage({ chat: { id: 7 }, from: { id: 99 }, text: "в Сочи" }, { post, send, session, userId });
+  assert.deepEqual(posts.map((p) => p[0]), ["tg:7", "tg:7:новый"]);
+  assert.match(log[1].text, /новый разговор/);
+  assert.equal(posts[0][2], posts[1][2], "память одна на пользователя");
+  assert.match(posts[0][2], /^tg-[0-9a-f]{32}$/);
+  assert.doesNotMatch(posts[0][2], /99/);
+  assert.notEqual(userIdOf("другой токен", 99), posts[0][2]);
 });
