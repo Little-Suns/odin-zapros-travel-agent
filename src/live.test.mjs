@@ -113,6 +113,45 @@ test("trainTariffsFrom: тарифы поездов из состояния ст
   assert.deepEqual(found.get(`001Ь|${Date.parse(dep)}`).map((c) => [c.name, c.amount, c.seats]), [["sitting", 972.22, 71], ["suite", 3246.79, 24]]);
 });
 
+test("liveSchedule: цена поезда — из Tutu по экспресс-кодам вокзалов и номеру; чего нет у Tutu — со страницы", async () => {
+  process.env.YANDEX_RASP_API_KEY = "секретный-ключ";
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://autocomplete.travelpayouts.com/")) {
+      return u.includes(encodeURIComponent("Москва"))
+        ? json([{ code: "MOW", name: "Москва", country_code: "RU", coordinates: { lon: 37.6, lat: 55.75 } }])
+        : json([{ code: "KZN", name: "Казань", country_code: "RU", coordinates: { lon: 49.1, lat: 55.8 } }]);
+    }
+    if (u.includes("/nearest_settlement/")) return json({ code: u.includes("lat=55.75&") ? "c213" : "c43" });
+    assert.match(u, /show_systems=express/);
+    // Форма снята живым запросом 2026-10-26.
+    const seg = (number, departure, toExpress) => ({
+      thread: { uid: number, number, title: "Москва — Казань", transport_type: "train" },
+      from: { title: "Москва (Казанский вокзал)", code: "s2000003", codes: { express: "2000003" } },
+      to: { title: "Казань", code: "s9623141", codes: { express: toExpress } },
+      departure, arrival: departure.replace("T0", "T1"), tickets_info: { places: [] },
+    });
+    return json({ segments: [seg("130Х", "2026-11-21T00:20:00+03:00", "2060500"), seg("999Я", "2026-11-21T05:00:00+03:00", "2060500")] });
+  };
+  const asked = [];
+  const r = await liveSchedule(
+    { from: "Москва", to: "Казань", date: "2026-11-21" },
+    {
+      tutu: async (q) => (asked.push(q), { prices: new Map([["130Х", [{ name: "плацкарт", amount: 1683 }, { name: "купе", amount: 2368 }]]]), url: "https://www.tutu.ru/poezda/rasp_d.php?nnst1=2000003&nnst2=2060500" }),
+      trainTariffs: async () => ({ problem: "капча" }),
+      now: Date.parse("2026-11-20T00:00:00+03:00"),
+    },
+  );
+  assert.deepEqual(asked, [{ fromStation: "2000003", toStation: "2060500" }], "один запрос на пару вокзалов");
+  const [priced, missing] = r.offers;
+  assert.deepEqual(priced.price, { amount: 1683, currency: "RUB" });
+  assert.match(priced.note, /^Примерная цена Tutu — «от», без привязки к дате; точную на 2026-11-21 проверь по ссылке\. Классы: плацкарт от 1683 ₽, купе от 2368 ₽$/);
+  assert.equal(priced.sourceUrl, "https://www.tutu.ru/poezda/rasp_d.php?nnst1=2000003&nnst2=2060500");
+  assert.equal(priced.stations, undefined, "служебные коды наружу не уходят");
+  assert.equal(missing.price, null);
+  assert.match(missing.note, /снять не удалось \(капча\)/);
+});
+
 test("liveSchedule: поезд между городами разных стран, цена — со страницы Расписаний", async () => {
   process.env.YANDEX_RASP_API_KEY = "секретный-ключ";
   globalThis.fetch = async (url) => {

@@ -355,6 +355,23 @@ const TRANSPORT_NAMES = { train: "поезд", suburban: "электричка",
 // поэтому обходим JSON целиком и берём любые объекты-сегменты с номером, отправлением и tariffs.classes.
 const CLASS_NAMES = { sitting: "сидячие", platzkarte: "плацкарт", compartment: "купе", suite: "СВ", soft: "люкс", common: "общий" };
 
+// Цены поездов России — из поиска Tutu, которым питается партнёрский виджет Tutu в Travelpayouts (решение автора 2026-10-26:
+// страницу цен Яндекс Расписаний закрыла капча). Проверено 2026-10-26: цена «от» по классам без привязки к дате (параметр
+// даты ответ не меняет) — поэтому «примерно»; коды — экспресс-коды вокзалов, Яндекс отдаёт их с show_systems=express;
+// номера поездов совпадают с Яндексом (130Х, 024М, 056М). Ключ не нужен.
+const TUTU_TRAINS = "https://suggest.travelpayouts.com/search?service=tutu_trains";
+const TUTU_CLASSES = { sedentary: "сидячие", plazcard: "плацкарт", coupe: "купе", lux: "СВ", soft: "люкс", common: "общий" };
+export async function tutuTrainPrices({ fromStation, toStation }) {
+  const r = await getJson(`${TUTU_TRAINS}&term=${fromStation}&term2=${toStation}`);
+  if (r.problem || !Array.isArray(r.json?.trips)) return { problem: `цены Tutu: ${r.problem ?? "ответ без trips"}` };
+  const prices = new Map();
+  for (const t of r.json.trips) {
+    const classes = (t.categories ?? []).filter((c) => typeof c?.price === "number").map((c) => ({ name: TUTU_CLASSES[c.type] ?? c.type, amount: c.price }));
+    if (typeof t.trainNumber === "string" && classes.length > 0) prices.set(t.trainNumber, classes);
+  }
+  return { prices, url: `https://www.tutu.ru${r.json.url ?? "/poezda/"}` };
+}
+
 export function trainTariffsFrom(json, found = new Map()) {
   const walk = (v, depth) => {
     if (!v || typeof v !== "object" || depth > 20) return;
@@ -429,7 +446,7 @@ async function raspCity(city, key) {
  */
 export async function liveSchedule(
   { from, to, date, component = "transport_out", transport = "any" } = {},
-  { trainTariffs = trainTariffsFromPage, now = Date.now() } = {},
+  { trainTariffs = trainTariffsFromPage, tutu = tutuTrainPrices, now = Date.now() } = {},
 ) {
   const key = process.env.YANDEX_RASP_API_KEY;
   if (!key) return { problem: "нет YANDEX_RASP_API_KEY в переменных окружения", say: "Живое расписание сейчас недоступно." };
@@ -445,7 +462,7 @@ export async function liveSchedule(
   if (a.problem || b.problem) return { problem: a.problem ?? b.problem, say: "Расписания не знают один из городов." };
 
   const types = transport === "any" ? "" : `&transport_types=${transport}`;
-  const r = await getJson(`${RASP_URL}/search/?apikey=${key}&from=${a.code}&to=${b.code}&date=${date}${types}&limit=100&lang=ru_RU&format=json`);
+  const r = await getJson(`${RASP_URL}/search/?apikey=${key}&from=${a.code}&to=${b.code}&date=${date}${types}&limit=100&lang=ru_RU&format=json&show_systems=express`);
   if (r.problem) return { problem: `расписание: ${r.problem}`, say: "Живое расписание не ответило." };
 
   const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
@@ -481,9 +498,27 @@ export async function liveSchedule(
         checkedAt,
         foundVia: "other",
         live: true,
+        stations: [s.from?.codes?.express, s.to?.codes?.express],
       };
     });
-  // Цены поездов — со страницы поиска Расписаний, одним заходом браузера на все поезда направления.
+  // Цены поездов — сначала Tutu, по запросу на пару вокзалов.
+  const pairs = new Map();
+  for (const o of offers) {
+    const [f, t] = o.stations;
+    if (o.transport === "train" && !o.price && /^\d{7}$/.test(f ?? "") && /^\d{7}$/.test(t ?? "")) pairs.set(`${f}|${t}`, [f, t]);
+  }
+  const tutuAnswers = new Map(await Promise.all([...pairs].map(async ([k, [fromStation, toStation]]) => [k, await tutu({ fromStation, toStation })])));
+  for (const o of offers) {
+    const got = tutuAnswers.get(o.stations.join("|"));
+    const classes = got?.prices?.get(o.number);
+    if (!classes) continue;
+    o.price = { amount: Math.min(...classes.map((c) => c.amount)), currency: "RUB" };
+    o.priceClasses = classes.map((c) => `${c.name} от ${Math.round(c.amount)} ₽`).join(", ");
+    o.note = `Примерная цена Tutu — «от», без привязки к дате; точную на ${date} проверь по ссылке. Классы: ${o.priceClasses}`;
+    o.sourceUrl = got.url;
+  }
+  for (const o of offers) delete o.stations;
+  // Чего нет у Tutu — со страницы поиска Расписаний, одним заходом браузера на все поезда направления.
   const trains = offers.filter((o) => o.transport === "train" && !o.price);
   if (trains.length > 0) {
     const pageUrl = `https://rasp.yandex.ru/search/train/?fromId=${a.code}&toId=${b.code}&when=${date}`;
