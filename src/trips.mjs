@@ -151,18 +151,35 @@ async function dayPlanFor(deps, v, goal) {
  */
 // Билеты на всех: кэш и Расписания дают цену одного места, и до 2026-10-26 сумма поездки на двоих считала один билет.
 // Детский тариф источники не показывают — считаем как взрослый, это верхняя граница; так и пишем.
-function forTravelers(o, n, children) {
+// Ссылка Aviasales на поиск с составом: /search/MOW2111KZN2311 + «взрослые, дети 2–11, младенцы до 2» цифрами
+// (проверено 2026-10-26: …KZN2311211 открывает поиск на 4 чел.). Решение автора 2026-10-26: детской цены в источниках нет —
+// считаем как взрослых, но ссылка показывает точную цену на ваш состав.
+export function aviasalesForParty(url, adults, ages) {
+  const m = String(url ?? "").match(/^(https:\/\/www\.aviasales\.ru\/search\/[A-Z]{3}\d{4}[A-Z]{3})(\d+)(.*)$/);
+  if (!m) return null;
+  const dates = m[2].length >= 5 ? m[2].slice(0, 4) : ""; // у туда-обратно перед составом — дата возвращения
+  const infants = ages.filter((a) => a < 2).length;
+  const kids = ages.filter((a) => a >= 2 && a < 12).length;
+  const grown = adults + ages.filter((a) => a >= 12).length;
+  return `${m[1]}${dates}${grown}${kids}${infants}${m[3]}`;
+}
+
+function forTravelers(o, n, children, ages = [], adults = n - children) {
   if (n === 1) return o;
-  // Ссылка источника — поиск на одного пассажира (формат на нескольких не проверен): так и пишем, сумму не прячем.
-  const note =
-    `; ссылка — поиск на одного пассажира, сумма = цена места × ${n}` +
-    (children > 0 ? "; детский тариф источник не показывает — посчитан как взрослый, у перевозчика может быть дешевле" : "");
+  const party = aviasalesForParty(o.sourceUrl, adults, ages);
+  const note = party
+    ? `; ссылка — поиск на ваш состав, сумма = цена места × ${n}` +
+      (children > 0 ? "; детский тариф источник не показывает — посчитан как взрослый, точную цену покажет ссылка" : "")
+    : // Ссылка источника — поиск на одного пассажира: так и пишем, сумму не прячем.
+      `; ссылка — поиск на одного пассажира, сумма = цена места × ${n}` +
+      (children > 0 ? "; детский тариф источник не показывает — посчитан как взрослый, у перевозчика может быть дешевле" : "");
   return {
     ...o,
     id: `${o.id}_x${n}`,
     title: `${o.title} — ${n} чел.`,
     price: { ...o.price, amount: o.price.amount * n },
     priceCovers: { ...o.priceCovers, travelers: n },
+    ...(party ? { sourceUrl: party } : {}),
     note: `${o.note ?? `Цена за одно место × ${n}`}${note}`,
   };
 }
@@ -239,7 +256,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
       outs.push(
         ...priced
           .filter((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter))
-          .map((o) => forTravelers(o, travelers, childrenAges.length)),
+          .map((o) => forTravelers(o, travelers, childrenAges.length, childrenAges)),
       );
     }
     if (outs.length === 0) {
@@ -267,7 +284,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
             baggageOk(b, p.baggage) &&
             inWindow(b.departAt, p.returnDepartNotBefore, p.returnDepartNotAfter),
         )
-        .map((b) => forTravelers(b, travelers, childrenAges.length));
+        .map((b) => forTravelers(b, travelers, childrenAges.length, childrenAges));
       if (backs.length === 0) {
         checked.push(`${city.name}: обратно ${backDay} с ценой нет`);
         continue;
@@ -305,8 +322,8 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
         );
         const fastestRt = [...fit].sort((a, b) => minutes(a.out) + minutes(a.back) - minutes(b.out) - minutes(b.back))[0];
         for (const pair of new Set([...fit.slice(0, 2), fastestRt].filter(Boolean))) {
-          const out = forTravelers(pair.out, travelers, childrenAges.length);
-          const back = { ...forTravelers(pair.back, travelers, childrenAges.length), bundledWith: out.id };
+          const out = forTravelers(pair.out, travelers, childrenAges.length, childrenAges);
+          const back = { ...forTravelers(pair.back, travelers, childrenAges.length, childrenAges), bundledWith: out.id };
           if (p.maxTransportRub !== undefined && rub(out) > p.maxTransportRub) continue;
           pairs.push({ city: city.name, out, back });
           found += 1;

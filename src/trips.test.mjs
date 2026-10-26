@@ -1,7 +1,7 @@
 // Самопроверка сборки поездки на подменённых источниках — без сети и браузера.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkConnections, explainVariant, findTickets, planTrip, suggestDestinations } from "./trips.mjs";
+import { aviasalesForParty, checkConnections, explainVariant, findTickets, planTrip, suggestDestinations } from "./trips.mjs";
 
 // Вид транспорта: у фейковых самолётов есть багаж в тарифе, у поездов — нет; этим и различаем.
 const leg = (id, component, from, to, departAt, arriveAt, amount, baggage) => ({
@@ -334,4 +334,10 @@ test("planTrip: прошедшая дата — подсказка про бли
   assert.deepEqual([...new Set(asked)], [`${year}-10-26`, `${year}-10-27`], "давно начатое окно не съедается пределом в прошлом");
   const back = await planTrip({ from: "Москва", to: "Казань", dateFrom: `${year}-10-20`, dateTo: `${year}-10-30`, returnDate: `${year}-10-25` }, deps);
   assert.match(back.say ?? "", /^Дата возвращения [\d-]+ уже прошла, а выезд — нет/, "прошедшая дата возвращения — своя причина, год выезда не трогаем");
+});
+
+test("ссылка Aviasales на ваш состав: взрослые, дети 2–11, младенцы до 2 (решение автора 2026-10-26)", () => {
+  assert.equal(aviasalesForParty("https://www.aviasales.ru/search/TAS1509ALA1?t=x", 2, [6, 1]), "https://www.aviasales.ru/search/TAS1509ALA211?t=x");
+  assert.equal(aviasalesForParty("https://www.aviasales.ru/search/MOW2111KZN23111", 2, [14]), "https://www.aviasales.ru/search/MOW2111KZN2311300", "туда-обратно: дата возвращения сохранена; 14 лет — взрослый");
+  assert.equal(aviasalesForParty("https://rasp.yandex.ru/search/", 2, []), null, "не Aviasales — ссылку не трогаем");
 });
