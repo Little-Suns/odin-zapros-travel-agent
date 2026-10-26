@@ -577,7 +577,7 @@ await test("runTurn: подписчик onEvent падает — ход всё �
 });
 
 // Шлюз присылает куски потока с паузой gapMs; при обрыве запроса поток падает, как у настоящего fetch.
-function slowGateway(texts, gapMs) {
+function slowGateway(texts, gapMs, { breakAfter = false } = {}) {
   return async (_url, { signal }) =>
     new Response(
       new ReadableStream({
@@ -588,7 +588,8 @@ function slowGateway(texts, gapMs) {
             if (signal.aborted) return;
             ctrl.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`));
           }
-          if (!signal.aborted) ctrl.close();
+          if (breakAfter) ctrl.error(new Error("обрыв потока"));
+          else if (!signal.aborted) ctrl.close();
         },
       }),
     );
@@ -606,7 +607,7 @@ test("defaultChat обрывает запрос по тишине шлюза, а
 
     // Первый кусок не пришёл за 100 мс — это тишина, запрос обрывается с понятной причиной.
     globalThis.fetch = slowGateway(["а"], 300);
-    await assert.rejects(defaultChat({ messages: [], tools: [], idleMs: 100 }), /шлюз молчит дольше 0.1 с/);
+    await assert.rejects(defaultChat({ messages: [], tools: [], idleMs: 100, pausesMs: [0, 0] }), /шлюз молчит дольше 0.1 с/);
   } finally {
     globalThis.fetch = realFetch;
     if (realKey === undefined) delete process.env.BOTHUB_API_KEY;
@@ -1016,5 +1017,34 @@ test("пересборка: новые ночи снимают прежнюю д
     assert.equal(outs, before + 1, "туда со сбоем цены не закэшировалось — цену запросили снова");
   } finally {
     Date.now = realNow;
+  }
+});
+
+test("defaultChat: шлюз не ответил — повтор, затем резервная модель; начатый ответ не повторяется (веха 10)", async () => {
+  const realFetch = globalThis.fetch;
+  const realKey = process.env.BOTHUB_API_KEY;
+  process.env.BOTHUB_API_KEY = "тест";
+  const models = [];
+  try {
+    globalThis.fetch = async (url, init) => {
+      const { model } = JSON.parse(init.body);
+      models.push(model);
+      if (model !== "резерв") return new Response("упал", { status: 502 });
+      return slowGateway(["ок"], 0)(url, init);
+    };
+    const r = await defaultChat({ messages: [], tools: [], models: ["основная", "основная", "резерв"], pausesMs: [0, 0] });
+    assert.equal(r.content, "ок");
+    assert.deepEqual(models, ["основная", "основная", "резерв"]);
+
+    // Текст уже пошёл в чат, потом обрыв — повтор задвоил бы ответ.
+    models.length = 0;
+    globalThis.fetch = slowGateway(["нача"], 0, { breakAfter: true });
+    const seen = [];
+    await assert.rejects(defaultChat({ messages: [], tools: [], models: ["а", "б"], pausesMs: [0], onDelta: (d) => seen.push(d.text) }));
+    assert.deepEqual(seen, ["нача"]);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (realKey === undefined) delete process.env.BOTHUB_API_KEY;
+    else process.env.BOTHUB_API_KEY = realKey;
   }
 });

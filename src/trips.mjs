@@ -208,8 +208,10 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
   const pairs = [];
   for (const city of near.cities) {
     const outs = [];
+    const noPrice = [];
     for (const date of days) {
-      const { priced } = await legs({ from, to: city.name, date, component: "transport_out" });
+      const { priced, unpriced } = await legs({ from, to: city.name, date, component: "transport_out" });
+      noPrice.push(...unpriced.filter((o) => modeOk(o, p.transport)));
       outs.push(
         ...priced
           .filter((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter))
@@ -217,7 +219,12 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
       );
     }
     if (outs.length === 0) {
-      checked.push(`${city.name}: дороги туда с ценой${p.transport?.length ? ` (${p.transport.join(", ")})` : ""} на ${days.join(", ")} нет`);
+      // «Поездов нет» и «цену не снять» — разное: во втором случае поезда есть, и пользователь купит по ссылке (веха 10).
+      const failed = noPrice.find((o) => /снять не удалось/.test(o.note ?? ""));
+      const unpricedText = noPrice.length === 0 ? "" : failed
+        ? `; без цены — ${noPrice.length}: ${failed.note.match(/\((.+)\)/)?.[1] ?? "цену снять не удалось"}, расписание и цены — ${failed.sourceUrl}`
+        : `; без цены в источнике — ${noPrice.length}`;
+      checked.push(`${city.name}: дороги туда с ценой${p.transport?.length ? ` (${p.transport.join(", ")})` : ""} на ${days.join(", ")} нет${unpricedText}`);
       continue;
     }
     // Обратный путь — для двух самых дешёвых вариантов туда и самого быстрого: каждый поиск поездов — заход браузера.

@@ -255,9 +255,14 @@ test("liveLodging: город через подсказку Ostrovok, выдач
     { city: "Шымкент", checkIn: "2026-09-16", nights: 1 },
     { serp: async (u) => (urls.push(u), { serp: { search_finished: true, hotels: [] } }) },
   );
-  assert.equal(r.problem, undefined);
-  assert.equal(r.checkOut, "2026-09-17");
-  assert.deepEqual(urls, ["https://ostrovok.ru/hotel/kazakhstan/shymkent/?dates=16.09.2026-17.09.2026&guests=1&sort=price.asc&type_tab=hotels&cur=RUB"]);
+  // Пустая выдача — один повтор, затем причина вместо молчаливой пустоты (веха 10).
+  assert.match(r.say, /Ostrovok не показал ни одного отеля/);
+  assert.equal(urls.length, 2);
+  assert.equal(urls[0], "https://ostrovok.ru/hotel/kazakhstan/shymkent/?dates=16.09.2026-17.09.2026&guests=1&sort=price.asc&type_tab=hotels&cur=RUB");
+  let calls = 0;
+  const retried = await liveLodging({ city: "Шымкент", checkIn: "2026-09-16", nights: 1 }, { serp: async () => ({ serp: { search_finished: true, hotels: (calls += 1) === 1 ? [] : [{}] } }) });
+  assert.equal(retried.problem, undefined, "со второго раза выдача пришла");
+  assert.equal(retried.checkOut, "2026-09-17");
 
   await liveLodging(
     { city: "Шымкент", checkIn: "2026-09-16", nights: 1, privateRoomOnly: true },
@@ -301,7 +306,7 @@ test("liveTaxi: две поездки по тарифу города в рубл
   assert.match(r.offer.note, /50000 UZS по курсу ЦБ \+ 3%/);
 
   const none = await liveTaxi({ city: "Шымкент", arrival: airport, departure: airport, lodging }, { ...deps, tariff: async () => ({ problem: "404", notFound: true }) });
-  assert.match(none.say, /Яндекс Такси в городе Шымкент нет/);
+  assert.match(none.say, /страницы тарифа Яндекс Такси для города Шымкент не нашлось/);
 });
 
 test("cheapDestinations: невозможная дата — ошибкой данными до сети, а не исключением", async () => {
