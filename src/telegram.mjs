@@ -126,11 +126,20 @@ export function chunks(text, limit = LIMIT) {
  * session(chatId, fresh) — текущий разговор чата (fresh — начать новый), userId(telegramUserId) — ключ памяти.
  * Ошибки сервера — сетевой сбой, а не «про поездку» (контракт → «Что обязан знать канал»).
  */
-export async function handleMessage(msg, { post, send, session = (id) => `tg:${id}`, userId = () => undefined, track }) {
+export async function handleMessage(msg, { post, send, session = (id) => `tg:${id}`, userId = () => undefined, track, transcribe }) {
   const chatId = msg?.chat?.id;
-  const text = typeof msg?.text === "string" ? msg.text.trim() : "";
+  let text = typeof msg?.text === "string" ? msg.text.trim() : "";
   if (!chatId) return;
-  if (!text) return send(chatId, "Я понимаю только текст — опишите поездку словами.", {});
+  // Голосовое (просьба автора 2026-10-26) — в текст и дальше как обычное сообщение; распознанное показываем, чтобы ошибку
+  // распознавания было видно сразу. Только в личном чате: в группе бот не работает, а распознавание платное.
+  if (!text && msg.voice && transcribe && msg.chat.type === "private") {
+    if (msg.voice.duration > VOICE_MAX_S) return send(chatId, `Голосовое длиннее ${VOICE_MAX_S / 60} минут — скажите короче или напишите текстом.`, {});
+    const heard = await transcribe(msg.voice.file_id);
+    if (!heard.text) return send(chatId, `Не разобрал голосовое: ${heard.problem}. Попробуйте ещё раз или напишите текстом.`, {});
+    text = heard.text;
+    await send(chatId, `🎙 ${text}`, {});
+  }
+  if (!text) return send(chatId, "Я понимаю текст и голосовые — опишите поездку словами.", {});
   if (text === "/start" || text === "/help" || text === "/menu") return send(chatId, START_TEXT, { reply_markup: MENU });
   // Чат в Telegram один на всю жизнь — новый разговор (и предложение прошлых условий) начинается по /new.
   if (text === "/new") {
@@ -190,6 +199,39 @@ async function telegram(token, method, body) {
     return await res.json();
   } catch (e) {
     return { ok: false, description: e.message };
+  }
+}
+
+const VOICE_MAX_S = 180; // ponytail: описание поездки укладывается в минуту; длиннее — скорее ошибка, а распознавание платное
+
+/** Голосовое в текст: файл из Telegram → whisper-1 на том же шлюзе bothub и том же ключе. Сбой — причиной, а не исключением. */
+export async function transcribe(token, fileId, { fetchImpl = fetch, apiKey = process.env.BOTHUB_API_KEY } = {}) {
+  if (!apiKey) return { problem: "нет ключа модели" };
+  try {
+    const file = await (await fetchImpl(`${TG}${token}/getFile`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file_id: fileId }),
+      signal: AbortSignal.timeout(30_000),
+    })).json();
+    if (!file.ok) return { problem: "Telegram не отдал файл" };
+    const audio = await fetchImpl(`https://api.telegram.org/file/bot${token}/${file.result.file_path}`, { signal: AbortSignal.timeout(30_000) });
+    if (!audio.ok) return { problem: "Telegram не отдал файл" };
+    const form = new FormData();
+    form.append("model", "whisper-1");
+    form.append("language", "ru");
+    form.append("file", new Blob([await audio.arrayBuffer()], { type: "audio/ogg" }), "voice.oga");
+    const res = await fetchImpl("https://openai.bothub.chat/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: AbortSignal.timeout(60_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    return res.ok && text ? { text } : { problem: res.ok ? "в записи не слышно слов" : `шлюз распознавания ответил HTTP ${res.status}` };
+  } catch (e) {
+    return { problem: `сбой сети (${e.message})` };
   }
 }
 
@@ -349,7 +391,7 @@ async function main() {
       },
     };
   };
-  const deps = { post, send, session, userId: (id) => userIdOf(token, id), track, answer: (id) => telegram(token, "answerCallbackQuery", { callback_query_id: id }) };
+  const deps = { post, send, session, userId: (id) => userIdOf(token, id), track, transcribe: (fileId) => transcribe(token, fileId), answer: (id) => telegram(token, "answerCallbackQuery", { callback_query_id: id }) };
   await telegram(token, "setMyCommands", {
     commands: [
       { command: "menu", description: "Меню: новая поездка, примеры, забыть данные" },

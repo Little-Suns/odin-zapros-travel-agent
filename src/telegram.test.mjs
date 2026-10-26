@@ -1,7 +1,7 @@
 // Самопроверка Telegram-адаптера без сети: сервер и Telegram подменены.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunks, formatted, handleCallback, handleMessage, MENU, packageText, stampText, START_TEXT, statusText, stepOf, userIdOf } from "./telegram.mjs";
+import { chunks, formatted, handleCallback, handleMessage, MENU, packageText, stampText, START_TEXT, statusText, stepOf, transcribe, userIdOf } from "./telegram.mjs";
 
 const sent = () => {
   const log = [];
@@ -40,7 +40,37 @@ test("telegram: вопрос с вариантами — текст вопрос
   await handleMessage({ chat: { id: 1 }, text: "/start" }, { post: async () => assert.fail("/start не идёт агенту"), send });
   assert.equal(log.at(-1).text, START_TEXT);
   await handleMessage({ chat: { id: 1 }, sticker: {} }, { post: async () => assert.fail("не текст"), send });
-  assert.match(log.at(-1).text, /только текст/);
+  assert.match(log.at(-1).text, /текст и голосовые/);
+});
+
+test("telegram: голосовое — распознанный текст показан и ушёл агенту; сбой и долгое — причиной; в группе не распознаём", async () => {
+  const log = [];
+  const send = async (chat, text) => log.push(text);
+  const asked = [];
+  const post = async (sid, text) => (asked.push(text), { ok: true, status: 200, body: { reply: "Ок" } });
+  const voice = (duration, type = "private") => ({ chat: { id: 1, type }, from: { id: 5 }, voice: { file_id: "f1", duration } });
+  await handleMessage(voice(5), { post, send, transcribe: async (id) => (assert.equal(id, "f1"), { text: "В Сочи из Казани" }) });
+  assert.deepEqual(asked, ["В Сочи из Казани"]);
+  assert.deepEqual(log.slice(0, 2), ["🎙 В Сочи из Казани", "Ок"]);
+  await handleMessage(voice(5), { post, send, transcribe: async () => ({ problem: "сбой сети" }) });
+  assert.match(log.at(-1), /Не разобрал голосовое: сбой сети/);
+  await handleMessage(voice(600), { post, send, transcribe: async () => assert.fail("длинное не распознаём") });
+  assert.match(log.at(-1), /длиннее 3 минут/);
+  await handleMessage(voice(5, "group"), { post, send, transcribe: async () => assert.fail("в группе не распознаём") });
+  assert.equal(asked.length, 1);
+  // Сам вызов: файл из Telegram уходит в whisper-1 на шлюз, ответ шлюза с ошибкой — причиной.
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(url);
+    if (url.endsWith("/getFile")) return { ok: true, json: async () => ({ ok: true, result: { file_path: "voice/a.oga" } }) };
+    if (url.includes("/file/bot")) return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    assert.equal(init.body.get("model"), "whisper-1");
+    return { ok: true, json: async () => ({ text: " Хочу в Сочи " }) };
+  };
+  assert.deepEqual(await transcribe("T", "f1", { fetchImpl, apiKey: "k" }), { text: "Хочу в Сочи" });
+  assert.match(calls[1], /file\/botT\/voice\/a\.oga$/);
+  const down = async (url, init) => (url.includes("bothub") ? { ok: false, status: 502, json: async () => ({}) } : fetchImpl(url, init));
+  assert.match((await transcribe("T", "f1", { fetchImpl: down, apiKey: "k" })).problem, /HTTP 502/);
 });
 
 test("telegram: длинный ответ режется по абзацам в предел сообщения", () => {
