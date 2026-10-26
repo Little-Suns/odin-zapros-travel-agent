@@ -14,9 +14,13 @@ import {
 } from "./live.mjs";
 
 const originalFetch = globalThis.fetch;
+const realNow = Date.now;
+// Данные тестов сняты 2026-09-14 на поездку 15.09; ушедшие рейсы код отбрасывает, поэтому «сейчас» — накануне.
+const BEFORE_TRIP = Date.parse("2026-09-14T12:00:00+05:00");
 const originalEnv = { TRAVELPAYOUTS_TOKEN: process.env.TRAVELPAYOUTS_TOKEN, YANDEX_RASP_API_KEY: process.env.YANDEX_RASP_API_KEY };
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  Date.now = realNow;
   for (const [name, value] of Object.entries(originalEnv)) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -58,6 +62,7 @@ test("liveFlights: куда угодно из города, только в др
     return json({ success: true, data: [flight("NMA", 2754, 60, [2026, 9, 15, 11, 30]), flight("IST", 9000, 300, [2026, 9, 15, 13, 30])] });
   };
 
+  Date.now = () => BEFORE_TRIP;
   const r = await liveFlights({ from: "Ташкент", date: "2026-09-15", abroadOnly: true });
   assert.equal(r.problem, undefined);
   assert.equal(r.offers.length, 1, "Наманган — та же страна, для выезда из страны не годится");
@@ -142,7 +147,7 @@ test("liveSchedule: поезд между городами разных стра
   ]);
   const r = await liveSchedule(
     { from: "Ташкент", to: "Шымкент", date: "2026-09-15" },
-    { trainTariffs: async (q) => (asked.push(q), { tariffs }) },
+    { trainTariffs: async (q) => (asked.push(q), { tariffs }), now: BEFORE_TRIP },
   );
   assert.equal(r.problem, undefined);
   assert.equal(r.offers.length, 1, "вариант с пересадкой без нитки в предложение не превращаем");
@@ -155,7 +160,7 @@ test("liveSchedule: поезд между городами разных стра
   // Страница не отдала цену — не выдумываем, а честно пишем почему.
   const failed = await liveSchedule(
     { from: "Ташкент", to: "Шымкент", date: "2026-09-15" },
-    { trainTariffs: async () => ({ problem: "страница цен поездов: timeout" }) },
+    { trainTariffs: async () => ({ problem: "страница цен поездов: timeout" }), now: BEFORE_TRIP },
   );
   assert.equal(failed.offers[0].price, null);
   assert.match(failed.offers[0].note, /цену со страницы снять не удалось/);
