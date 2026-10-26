@@ -2,7 +2,9 @@
 // что у сервера. Тестовый пользователь отвечает на уточнения из hiddenFacts, после первой рекомендации просит оформить
 // самый дешёвый вариант и называет путешественников. Эталоны reference-v1 сюда не идут: их даты уже прошли.
 //
-//   node --env-file=.env scenarios/journey.mjs                 — все запросы unseen-v1.json
+//   node --env-file=.env scenarios/journey.mjs                 — все запросы набора режима: демо — unseen-sochi-v1.json,
+//                                                                DATA_MODE=live — unseen-v1.json
+//   node --env-file=.env scenarios/journey.mjs --set unseen-v1.json — набор явно
 //   node --env-file=.env scenarios/journey.mjs --only id1,id2  — только перечисленные
 //   node scenarios/journey.mjs --self-test                     — проверка тестового пользователя без сети
 import { readFileSync } from "node:fs";
@@ -10,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { runTurn, TASK_PROMPT, TASK_TOOLS } from "../src/agent.mjs";
+import { DATA_MODE } from "../src/trips.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MAX_TURNS = 8;
@@ -71,7 +74,11 @@ const median = (xs) => {
 const sec = (ms) => (ms === null ? "—" : `${Math.round(ms / 1000)} с`);
 
 async function main() {
-  const set = JSON.parse(readFileSync(join(here, "unseen-v1.json"), "utf8"));
+  // Набор — под режим данных: демо-база знает только Большой Сочи, живые источники — любые города.
+  const setIdx = process.argv.indexOf("--set");
+  const file = setIdx >= 0 ? process.argv[setIdx + 1] : DATA_MODE === "live" ? "unseen-v1.json" : "unseen-sochi-v1.json";
+  const set = JSON.parse(readFileSync(join(here, file), "utf8"));
+  console.log(`набор ${file}, режим данных ${DATA_MODE}`);
   const onlyIdx = process.argv.indexOf("--only");
   const only = onlyIdx >= 0 ? new Set(process.argv[onlyIdx + 1].split(",")) : null;
   const queries = set.queries.filter((q) => !only || only.has(q.id));

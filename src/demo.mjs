@@ -56,14 +56,10 @@ export async function airportCoordinates(code) {
   return b.problem ? null : (b.airports[code] ?? null);
 }
 
-// Запись того же дня недели; день без записей (сбой при сборе) — ближайший день недели с записями.
+// Запись того же дня недели. Пустой день остаётся пустым: рейс с соседнего дня был бы выдуманным (ревью Codex).
 function recordFor(byDay, date) {
-  const wd = new Date(date).getUTCDay();
-  for (const k of [0, 1, -1, 2, -2, 3, -3]) {
-    const rec = byDay?.[(wd + k + 7) % 7];
-    if (rec?.offers?.length) return rec;
-  }
-  return null;
+  const rec = byDay?.[new Date(date).getUTCDay()];
+  return rec?.offers?.length ? rec : null;
 }
 
 const moveIso = (iso, delta) => (typeof iso === "string" ? iso.replace(/^\d{4}-\d{2}-\d{2}/, (d) => addDays(d, delta)) : iso);
@@ -156,7 +152,8 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   let day = departure.length === 7 ? `${departure}-01` : departure;
   if (day < tomorrow) day = tomorrow;
   // Без конца диапазона — неделя от начала (месяц — весь месяц): как и кэш, отдаём самый дешёвый день.
-  const until = isIsoDate(departureUntil ?? "") ? departureUntil : addDays(day, departure.length === 7 ? 27 : 6);
+  const monthEnd = (d) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const until = isIsoDate(departureUntil ?? "") ? departureUntil : departure.length === 7 ? monthEnd(day) : addDays(day, 6);
   if (Date.parse(until) - Date.parse(day) > 123 * DAY_MS) {
     return { problem: "диапазон выезда больше 4 месяцев", say: "Это больше четырёх месяцев — назовите диапазон покороче, например «в ноябре–декабре»." };
   }
@@ -167,7 +164,8 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   const found = [];
   for (let d = day; d <= until; d = addDays(d, 1)) {
     const out = cheapest(b.flights[there], d);
-    const ret = cheapest(b.flights[back], addDays(d, stayNights));
+    // Ночи — от дня прилёта: ночной рейс прилетает назавтра, и обратный вылет от дня вылета съел бы ночь (ревью Codex).
+    const ret = out && cheapest(b.flights[back], addDays(out.arriveAt.slice(0, 10), stayNights));
     if (!out || !ret) continue;
     const minutesTo = minutesOf(out);
     if (maxMinutes && minutesTo > maxMinutes) continue;
@@ -183,7 +181,7 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
       minutesBack: minutesOf(ret),
       transfers: /прямой/.test(out.title) ? 0 : 1,
       transfersBack: /прямой/.test(ret.title) ? 0 : 1,
-      sourceUrl: `https://www.aviasales.ru/search/${origin.code}${ddmm(d)}${sochi.code}${ddmm(addDays(d, stayNights))}1`,
+      sourceUrl: `https://www.aviasales.ru/search/${origin.code}${ddmm(d)}${sochi.code}${ddmm(ret.departAt.slice(0, 10))}1`,
       checkedAt: b.builtAt,
       arriveLocal: out.arriveAt,
       demo: true,

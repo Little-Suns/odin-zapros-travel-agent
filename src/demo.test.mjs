@@ -58,3 +58,12 @@ test("живой режим: сервис не отвечает — причин
   assert.equal((await call("serpFromPage", ["https://example.com"])).status, 404);
   assert.equal((await call("findCity", { name: "Сочи" })).status, 400);
 });
+
+test("демо: пустой день недели не заполняется соседним; месяц — до последнего дня; ночи — от прилёта (ревью Codex)", async () => {
+  // Казань → Сочи: во вторник недели сбора расписание пустое.
+  assert.equal((await liveSchedule({ from: "Казань", to: "Сочи", date: "2026-12-01" }, { now: NOW })).offers.length, 0);
+  const all = await cheapDestinations({ from: "Москва", departure: "2026-12-01", departureUntil: "2026-12-31", stayNights: 3 }, { now: NOW });
+  const month = await cheapDestinations({ from: "Москва", departure: "2026-12", stayNights: 3 }, { now: NOW });
+  assert.equal(month.destinations[0].priceRub, Math.min(...all.destinations.map((d) => d.priceRub)));
+  for (const d of all.destinations) assert.ok(Date.parse(d.returnAt.slice(0, 10)) - Date.parse(d.arriveLocal.slice(0, 10)) === 3 * 86_400_000);
+});
