@@ -1174,8 +1174,7 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
   // Ссылка на поиск с составом — по датам рождения из заказа, возраст на день вылета: план мог считать ребёнка иначе
   // (ревью 2026-10-26).
   const ageAt = (birth, day) => Number(day.slice(0, 4)) - Number(birth.slice(0, 4)) - (day.slice(5, 10) < birth.slice(5, 10) ? 1 : 0);
-  const ages = people.map((t) => ageAt(t.birthDate, v.out.departAt.slice(0, 10)));
-  const buyUrl = (o) => (n > 1 ? aviasalesForParty(o.sourceUrl, 0, ages) : null) ?? o.sourceUrl;
+  const buyUrl = (o) => (n > 1 ? aviasalesForParty(o.sourceUrl, 0, people.map((t) => ageAt(t.birthDate, o.departAt.slice(0, 10)))) : null) ?? o.sourceUrl;
   const line = (label, o, extra = "") => (o ? `${label}: ${o.title} — ${rubText(o.price.amount)}${extra}. Купить: ${buyUrl(o)}` : null);
   // Ссылки на билеты — поиск на одного пассажира (формат на нескольких не проверен): цена в заказе — за всех.
   const perSeat = (o) =>
