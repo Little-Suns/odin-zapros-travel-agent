@@ -30,6 +30,7 @@ import {
   TASK_TOOLS,
   planTripTool,
   rememberedFacts,
+  manageOrderTool,
   bookTripTool,
   suggestDestinationsTool,
   buildPackage,
@@ -709,7 +710,7 @@ test("runTurn: служебная разметка gpt-oss в имени инс�
 });
 
 test("TASK_TOOLS: у модели только инструменты задач и уточнение", () => {
-  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "book_trip", "find_lodging", "find_tickets", "forget_me", "plan_trip", "suggest_destinations"]);
+  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "book_trip", "find_lodging", "find_tickets", "forget_me", "manage_order", "plan_trip", "suggest_destinations"]);
   assert.deepEqual(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, shortTravel: true }), []);
   assert.match(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11" })[0], /stayNights/);
 });
@@ -1121,4 +1122,55 @@ test("память между разговорами: условия — из п
   assert.match(system, /Прошлые условия этого пользователя \(из прошлых разговоров, не применять без «Да»\): откуда — Москва; взрослых — 2; с животным\./);
   assert.equal(r.forgotten, true);
   assert.equal((await runTurn({ userText: "привет", snapshot: loadSnapshot(), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, chat: async () => ({ role: "assistant", content: "Привет" }) })).forgotten, undefined);
+});
+
+test("после покупки: статус, ранний заезд, напоминание, трансфер и смена дат — новый заказ заменяет прежний (веха 14)", async () => {
+  const leg = (id, departAt, arriveAt) => ({ id, title: `поезд ${id}, Москва → Казань`, transport: "train", departAt, arriveAt, price: { amount: 1000, currency: "RUB" }, priceCovers: {}, sourceUrl: "https://rasp.yandex.ru/", live: true });
+  const deps = {
+    liveSchedule: async (q) => ({ offers: [q.component === "transport_out" ? leg(`o${q.date}`, `${q.date}T08:00:00+03:00`, `${q.date}T12:00:00+03:00`) : leg(`b${q.date}`, `${q.date}T16:00:00+03:00`, `${q.date}T20:00:00+03:00`)] }),
+    liveFlights: async () => ({ offers: [] }),
+    liveLodging: async (q) => ({ offers: [{ id: `h${q.checkIn}`, title: "Дюжина, ул Право-Булачная, Казань — Номер", price: { amount: 3000, currency: "RUB" }, privateRoom: true, priceCovers: { checkIn: q.checkIn, checkOut: new Date(Date.parse(q.checkIn) + q.nights * 86_400_000).toISOString().slice(0, 10) }, sourceUrl: "https://ostrovok.ru/h", live: true }] }),
+    findCity: async () => ({ coordinates: { lat: 55.8, lon: 49.1 } }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ problem: "тест", say: "доезд не посчитать: тариф Яндекс Такси не загрузился (тест)" }),
+    placesForGoal: async () => ({ places: [] }),
+  };
+  const plan = await planTripTool({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }, deps, "web:after");
+  const code = plan.summary.match(/\[([A-Z2-9]{6}-1)\]/)[1];
+  const people = [{ name: "Иван Петров", birthDate: "1990-03-12" }];
+  const order = bookTripTool({ code, travelers: people }, { today: "2026-10-26", sessionId: "web:after" });
+  const number = order.final.match(/OZ-[A-Z2-9]{6}/)[0];
+
+  const early = await manageOrderTool({ order: number, action: "early_checkin", time: "10:00" }, deps, "web:after");
+  assert.match(early.final, /^Запрос на ранний заезд в «Дюжина» 22\.11\.2026 с 10:00 отправлен — это имитация[\s\S]*прибываете 22\.11 в 12:00\. Возможность и доплату/);
+  const remind = await manageOrderTool({ order: number, action: "reminder" }, deps, "web:after");
+  assert.match(remind.final, /^Напомню за сутки до отправления \(поезд o2026-11-22, 22\.11 в 08:00 по местному времени\) — это имитация/);
+  const transfer = await manageOrderTool({ order: number, action: "transfer" }, deps, "web:after");
+  assert.match(transfer.final, /^Трансфер к «Дюжина» посчитать не получилось: доезд не посчитать: тариф Яндекс Такси не загрузился \(тест\)/);
+  const status = await manageOrderTool({ order: number, action: "status" }, deps, "web:after");
+  assert.match(status.final, /Запросы после покупки:\n— ранний заезд 22\.11\.2026 с 10:00\n— напоминание/);
+  assert.equal((await manageOrderTool({ order: number, action: "status" }, deps, "web:чужая")).status, "error", "чужая беседа заказ не видит");
+
+  const moved = await manageOrderTool({ order: number, action: "change_dates", shiftDays: 2 }, deps, "web:after");
+  assert.match(moved.lead, /Изменили: выезд: 2026-11-22 → 2026-11-24\./);
+  assert.match(moved.next, new RegExp(`заказ ${number} будет заменён`));
+  const newCode = moved.summary.match(/\[([A-Z2-9]{6}-1)\]/)[1];
+  const second = bookTripTool({ code: newCode, travelers: people }, { today: "2026-10-26", sessionId: "web:after" });
+  assert.equal(second.status, "ok", JSON.stringify(second).slice(0, 300));
+  assert.match(second.final, new RegExp(`Заменяет заказ ${number} — он отменён \\(имитация\\)\\.`));
+  const old = await manageOrderTool({ order: number, action: "status" }, deps, "web:after");
+  assert.match(old.final, /^Заказ OZ-[A-Z2-9]{6} заменён заказом OZ-[A-Z2-9]{6}\./);
+});
+
+test("runTurn: вызов инструмента текстом в ```json — не показывается, раунд повторяется с напоминанием (живой прогон 2026-10-26)", async () => {
+  let calls = 0;
+  const chat = async ({ messages }) => {
+    calls += 1;
+    if (calls === 1) return { role: "assistant", content: 'Переносим.\n```json\n{ "order": "OZ-AAAAAA", "action": "change_dates", "shiftDays": 2 }\n```' };
+    assert.match(messages.at(-1).content, /Вызови инструмент через tool_calls/);
+    return { role: "assistant", content: "Готово." };
+  };
+  const r = await runTurn({ userText: "перенеси на два дня", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT });
+  assert.equal(calls, 2);
+  assert.equal(r.reply, "Готово.");
 });

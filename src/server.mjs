@@ -9,7 +9,7 @@ import { createReadStream } from "node:fs";
 import { extname, join, normalize, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS } from "./agent.mjs";
+import { rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS, useTripStore } from "./agent.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_ROOT = join(ROOT, "web");
@@ -73,6 +73,33 @@ const upsertProfileStmt = db.prepare(`
   ON CONFLICT(id) DO UPDATE SET facts = excluded.facts, updated_at = excluded.updated_at
 `);
 const deleteProfileStmt = db.prepare("DELETE FROM profiles WHERE id = ?");
+// Варианты и заказы (веха 14): в SQLite, а не в памяти процесса — заказ переживает перезапуск, и «после покупки»
+// работает и завтра. Варианты живут как сессии, заказы — пока их не сотрёт сам файл базы.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS trip_store (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )
+`);
+const selectTripStmt = db.prepare("SELECT value FROM trip_store WHERE key = ?");
+const upsertTripStmt = db.prepare(`
+  INSERT INTO trip_store (key, value, updated_at) VALUES (?, ?, ?)
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+`);
+const deleteStaleVariantsStmt = db.prepare("DELETE FROM trip_store WHERE key LIKE 'variant:%' AND updated_at < ? AND substr(key, 9) NOT IN (SELECT substr(key, 7) FROM trip_store WHERE key LIKE 'order:%')");
+useTripStore({
+  get(key) {
+    try {
+      const row = selectTripStmt.get(key);
+      return row ? JSON.parse(row.value) : undefined;
+    } catch {
+      return undefined; // битая строка — как будто варианта нет: агент честно пересоберёт поездку
+    }
+  },
+  set: (key, value) => upsertTripStmt.run(key, JSON.stringify(value), Date.now()),
+});
+
 function loadProfile(userId) {
   try {
     return JSON.parse(selectProfileStmt.get(userId)?.facts ?? "null");
@@ -102,6 +129,7 @@ function saveSession(sessionId, history, problems) {
 function cleanupStaleSessions() {
   const cutoff = Date.now() - SESSION_TTL_MS;
   const { changes } = deleteStaleStmt.run(cutoff);
+  deleteStaleVariantsStmt.run(cutoff); // оформленные варианты остаются — по ним меняют даты
   if (changes > 0) console.log(`подчищено неактивных сессий: ${changes}`);
 }
 
