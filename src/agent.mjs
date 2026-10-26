@@ -1820,8 +1820,13 @@ export async function defaultChat({ onDelta, models = MODEL_CHAIN, pausesMs = RE
     try {
       return await bothubChat({ ...rest, onDelta: relay, model: models[i] });
     } catch (e) {
-      // Текст ответа уже ушёл пользователю — повтор задвоил бы его; честнее отдать ошибку.
-      if (streamed || i === models.length - 1) throw e;
+      // Текст ответа уже ушёл пользователю — повтор задвоил бы его; честнее отдать ошибку. Ключ не принят — не починит никто.
+      if (streamed || i === models.length - 1 || e.status === 401 || e.status === 403) throw e;
+      // Остальные 4xx (кроме 429) — запрос не по вкусу этой модели: её повтор не поможет, сразу следующая.
+      if (e.status >= 400 && e.status < 500 && e.status !== 429) {
+        while (i + 1 < models.length - 1 && models[i + 1] === models[i]) i += 1;
+        continue;
+      }
       await new Promise((r) => setTimeout(r, pausesMs[i] ?? 0));
     }
   }
@@ -1863,7 +1868,7 @@ async function bothubChat({ messages, tools, onDelta, model, idleMs = BOTHUB_IDL
   });
   if (!res.ok || !res.body) {
     const text = await res.text().catch(() => "");
-    throw new Error(`шлюз bothub ответил HTTP ${res.status}${text ? ": " + text.slice(0, 200) : ""}`);
+    throw Object.assign(new Error(`шлюз bothub ответил HTTP ${res.status}${text ? ": " + text.slice(0, 200) : ""}`), { status: res.status });
   }
 
   const reader = res.body.getReader();
