@@ -919,7 +919,7 @@ test("runTurn: book_trip с готовым заказом завершает х�
     const code = messages.at(-1).content.match(/\[([A-Z2-9]{6}-1)\]/)[1];
     return { role: "assistant", content: null, tool_calls: [{ id: "b1", type: "function", function: { name: "book_trip", arguments: JSON.stringify({ code, travelers: [{ name: "Иван Петров", birthDate: "1990-03-12" }] }) } }] };
   };
-  const r = await runTurn({ userText: "оформи поездку в Казань", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:x" });
+  const r = await runTurn({ userText: "оформи поездку в Казань на Ивана Петрова, 12.03.1990", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:x" });
   assert.equal(calls, 2, "после заказа модель третий раз не зовётся");
   assert.match(r.reply, /^Заказ OZ-[A-Z2-9]{6} оформлен — это имитация[\s\S]*Итого: 5000 ₽/);
 });
@@ -1241,6 +1241,14 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   const stale = [...history, { role: "user", content: "нет, лучше расскажи про погоду" }, { role: "assistant", content: "В Казани +5." }];
   const r2 = await runTurn({ userText: "а что посмотреть?", history: stale, snapshot: loadSnapshot(), chat: book, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.match(r2.history.findLast((m) => m.role === "tool").content, /прямой просьбе/, "давний вопрос «оформить?» оформление не открывает");
+  // Путешественники — только названные пользователем (живой прогон 2026-10-27).
+  const named = (travelers) => async () => ((calls += 1) === 1 ? call("book_trip", { code: "ZZZZZZ-1", travelers }) : { role: "assistant", content: "…" });
+  calls = 0;
+  const r7 = await runTurn({ userText: "да, оформи", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Иван Иванов", birthDate: "1990-01-01" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.match(r7.history.findLast((m) => m.role === "tool").content, /не называл: Иван Иванов/, "выдуманный путешественник");
+  calls = 0;
+  const r8 = await runTurn({ userText: "Иван Петров, 12.03.90", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Иван Петров", birthDate: "1990-03-12" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r8.history.findLast((m) => m.role === "tool").content, /не называл/, "названный пользователем");
 });
 
 test("book_trip: ссылка на поиск с составом — по датам рождения, возраст на день вылета (ревью 2026-10-26)", async () => {

@@ -1183,7 +1183,7 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
     return issues;
   });
   if (bad.length > 0) {
-    return { status: "error", summary: `Данные путешественников: ${bad.join("; ")}`, next: "Попроси пользователя исправить через ask_user с allowFreeText и повтори book_trip" };
+    return { status: "error", summary: `Данные путешественников: ${bad.join("; ")}`, next: "Попроси пользователя исправить через ask_user с allowFreeText (дату — в виде дд.мм.гггг) и повтори book_trip" };
   }
 
   let number;
@@ -1947,7 +1947,7 @@ export const TASK_TOOLS = [
             maxItems: 10,
             items: {
               type: "object",
-              properties: { name: { type: "string", description: "Имя и фамилия" }, birthDate: { type: "string", description: "Дата рождения YYYY-MM-DD" } },
+              properties: { name: { type: "string", description: "Имя и фамилия" }, birthDate: { type: "string", description: "Дата рождения YYYY-MM-DD; пользователя спрашивай в виде дд.мм.гггг" } },
               required: ["name", "birthDate"],
               additionalProperties: false,
             },
@@ -2308,6 +2308,24 @@ function unnamedCity(name, args, convo) {
   };
 }
 
+// Путешественников за пользователя не выдумываем (живой прогон 2026-10-27: на «как удобнее» модель сама вписала
+// «Иван Иванов, 1990-01-01»). Имя — по началу каждого слова (падежи), год — по двум последним цифрам («12.03.90»).
+function unsaidTravelers(name, args, convo) {
+  if (name !== "book_trip" || !Array.isArray(args?.travelers)) return undefined;
+  const norm = (t) => String(t ?? "").toLowerCase().replace(/ё/g, "е");
+  const said = convo.filter((m) => m.role === "user").map((m) => norm(m.content)).join(" ");
+  const unsaid = args.travelers.filter((t) => {
+    const words = norm(t?.name).split(/[\s-]+/).filter((w) => w.length >= 2);
+    return words.length === 0 || words.some((w) => !said.includes(w.slice(0, 4))) || !said.includes(String(t?.birthDate ?? "").slice(2, 4));
+  });
+  if (unsaid.length === 0) return undefined;
+  return {
+    status: "error",
+    summary: `Пользователь не называл: ${unsaid.map((t) => String(t?.name ?? "без имени")).join(", ")}`,
+    next: "Не придумывай путешественников: спроси имена и даты рождения через ask_user с allowFreeText (дату — в виде дд.мм.гггг) и повтори book_trip с тем, что напишет пользователь",
+  };
+}
+
 function unrequested(name, userText, convo) {
   const rule = INTENT[name];
   if (!rule || rule.user.test(userText)) return undefined;
@@ -2484,7 +2502,7 @@ export async function runTurn({
       }
       // null от модели — «не задано»: иначе фильтр «билеты дороже null ₽» отсеял все направления (Telegram 2026-10-26).
       if (args && typeof args === "object") args = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null));
-      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo);
+      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
 
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,
