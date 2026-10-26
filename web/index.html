@@ -235,7 +235,7 @@
     border:1px solid var(--line-strong); border-radius:var(--radius); background:var(--surface);
     padding:12px 14px; display:flex; flex-direction:column; gap:10px; max-width:88%; min-width:0;
   }
-  .question .qtext{font-size:14.5px; text-wrap:pretty;}
+  .question .qtext{font-size:14.5px; text-wrap:pretty; overflow-wrap:anywhere; min-width:0;}
   .options{display:flex; flex-wrap:wrap; gap:8px;}
   .option-btn{
     border:1px solid var(--accent); color:var(--accent); background:none; padding:8px 14px;
@@ -615,10 +615,11 @@ function renderQuestion(q, onChoose){
     });
     opts.append(btn);
   });
-  appendToThread(el('div', { class:'msg agent' }, el('div', { class:'question' }, [
-    el('div', { class:'qtext', text:q.text }),
-    opts,
-  ])));
+  // Текст вопроса — тем же рендером, что и ответ: в вопросе с направлениями абзацы и ссылки на цену
+  // (живая проверка 2026-10-26: сырые адреса Aviasales растягивали страницу вбок).
+  const qtext = el('div', { class:'qtext' });
+  renderMarkdown(qtext, q.text);
+  appendToThread(el('div', { class:'msg agent' }, el('div', { class:'question' }, [qtext, opts])));
 }
 
 // --- состояние соединения и хода ---

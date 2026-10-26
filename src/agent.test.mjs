@@ -29,6 +29,7 @@ import {
   TASK_PROMPT,
   TASK_TOOLS,
   planTripTool,
+  bookTripTool,
   suggestDestinationsTool,
   buildPackage,
   defaultChat,
@@ -706,7 +707,7 @@ test("runTurn: служебная разметка gpt-oss в имени инс�
 });
 
 test("TASK_TOOLS: у модели только инструменты задач и уточнение", () => {
-  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "find_lodging", "find_tickets", "plan_trip", "suggest_destinations"]);
+  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "book_trip", "find_lodging", "find_tickets", "plan_trip", "suggest_destinations"]);
   assert.deepEqual(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, shortTravel: true }), []);
   assert.match(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11" })[0], /stayNights/);
 });
@@ -835,4 +836,71 @@ test("planTripTool: «с ребёнком» без возраста — моде
   assert.equal(r.status, "warning");
   assert.match(r.summary, /Сколько лет ребёнку/);
   assert.match(r.next, /ask_user/);
+});
+
+test("book_trip: код варианта → имена и даты рождения → номер заказа и ссылки; повтор не создаёт дубль (имитация, ТЗ О5)", async () => {
+  const leg = (id, departAt, arriveAt, amount) => ({
+    id, component: id.startsWith("out") ? "transport_out" : "transport_back", title: `поезд ${id}`, transport: "train",
+    departAt, arriveAt, price: { amount, currency: "RUB" }, priceCovers: {}, sourceUrl: `https://rasp.yandex.ru/${id}`, live: true,
+  });
+  const deps = {
+    liveSchedule: async (q) => ({ offers: q.component === "transport_out" ? [leg("out1", `${q.date}T08:00:00+03:00`, `${q.date}T14:00:00+03:00`, 2000)] : [leg("back1", `${q.date}T16:00:00+03:00`, `${q.date}T22:00:00+03:00`, 2100)] }),
+    liveFlights: async () => ({ offers: [] }),
+    liveLodging: async (q) => ({
+      offers: [{ id: "hotel1", component: "lodging", title: "Отель", price: { amount: 6000, currency: "RUB" }, privateRoom: true, freeCancelBefore: "2026-11-20", priceCovers: { checkIn: q.checkIn, checkOut: "2026-11-25" }, sourceUrl: "https://ostrovok.ru/hotel1", live: true }],
+    }),
+    findCity: async () => ({ coordinates: { lat: 55.8, lon: 49.1 } }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ say: "тариф не загрузился" }),
+    placesForGoal: async () => ({ places: [] }),
+  };
+  const plan = await planTripTool({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 3, guests: 2 }, deps, "web:a");
+  const code = plan.summary.match(/\[([A-Z2-9]{6}-1)\]/)?.[1];
+  assert.ok(code, "у варианта есть код для оформления");
+
+  const ask = bookTripTool({ code }, { sessionId: "web:a" });
+  assert.equal(ask.status, "ok");
+  assert.match(ask.question, /имитация[\s\S]*каждого из 2 путешественников/);
+
+  const wrong = bookTripTool({ code, travelers: [{ name: "Иван Петров", birthDate: "1990-03-12" }, { name: "А", birthDate: "2030-01-01" }] }, { today: "2026-10-26", sessionId: "web:a" });
+  assert.equal(wrong.status, "error");
+  assert.match(wrong.summary, /2-й: нет имени; 2-й: дата рождения/);
+
+  const people = [{ name: "Иван Петров", birthDate: "1990-03-12" }, { name: "Анна Петрова", birthDate: "1992-07-01" }];
+  const order = bookTripTool({ code, travelers: people }, { today: "2026-10-26", sessionId: "web:a" });
+  assert.equal(order.status, "ok");
+  assert.match(order.final, /^Заказ OZ-[A-Z2-9]{6} оформлен — это имитация/);
+  assert.match(order.final, /Иван Петров \(12\.03\.1990\), Анна Петрова \(01\.07\.1992\)/);
+  assert.match(order.final, /Купить: https:\/\/ostrovok\.ru\/hotel1/);
+  assert.match(order.final, /Итого: 14200 ₽/, "билеты на двоих: (2000 + 2100) × 2 + жильё 6000");
+  assert.match(order.final, /Внимание: доезд до жилья не посчитан/);
+  assert.equal(bookTripTool({ code, travelers: people }, { sessionId: "web:a" }).final, order.final, "повтор — тот же заказ, не дубль");
+  assert.match(order.final, /ссылка — поиск на одного пассажира, в заказе цена места × 2/);
+  const stranger = bookTripTool({ code, travelers: people }, { sessionId: "web:b" });
+  assert.equal(stranger.status, "error", "чужая сессия по коду не видит ни варианта, ни заказа с именами");
+  assert.doesNotMatch(JSON.stringify(stranger), /Иван/);
+  assert.equal(bookTripTool({ code: "ZZZZ-9" }).status, "error");
+});
+
+test("runTurn: book_trip с готовым заказом завершает ход текстом кода — модель его не пересказывает", async () => {
+  const leg = (id, departAt, arriveAt) => ({ id, title: `поезд ${id}`, transport: "train", departAt, arriveAt, price: { amount: 1000, currency: "RUB" }, priceCovers: {}, sourceUrl: "https://rasp.yandex.ru/", live: true });
+  const sources = {
+    liveSchedule: async (q) => ({ offers: [q.component === "transport_out" ? leg("o", `${q.date}T08:00:00+03:00`, `${q.date}T12:00:00+03:00`) : leg("b", `${q.date}T16:00:00+03:00`, `${q.date}T20:00:00+03:00`)] }),
+    liveFlights: async () => ({ offers: [] }),
+    liveLodging: async (q) => ({ offers: [{ id: "h", title: "Отель", price: { amount: 3000, currency: "RUB" }, privateRoom: true, priceCovers: { checkIn: q.checkIn, checkOut: "2026-11-24" }, sourceUrl: "https://ostrovok.ru/h", live: true }] }),
+    findCity: async () => ({ coordinates: { lat: 55.8, lon: 49.1 } }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ say: "нет тарифа" }),
+    placesForGoal: async () => ({ places: [] }),
+  };
+  let calls = 0;
+  const chat = async ({ messages }) => {
+    calls += 1;
+    if (calls === 1) return { role: "assistant", content: null, tool_calls: [{ id: "p1", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }) } }] };
+    const code = messages.at(-1).content.match(/\[([A-Z2-9]{6}-1)\]/)[1];
+    return { role: "assistant", content: null, tool_calls: [{ id: "b1", type: "function", function: { name: "book_trip", arguments: JSON.stringify({ code, travelers: [{ name: "Иван Петров", birthDate: "1990-03-12" }] }) } }] };
+  };
+  const r = await runTurn({ userText: "оформи поездку в Казань", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:x" });
+  assert.equal(calls, 2, "после заказа модель третий раз не зовётся");
+  assert.match(r.reply, /^Заказ OZ-[A-Z2-9]{6} оформлен — это имитация[\s\S]*Итого: 5000 ₽/);
 });

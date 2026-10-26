@@ -136,6 +136,8 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn) {
       history,
       tools: TASK_TOOLS,
       systemPrompt: TASK_PROMPT,
+      // Варианты и заказы привязаны к сессии: чужой код не открывает чужой заказ с именами и датами рождения.
+      sessionId,
       onEvent: (event) => publish(sessionId, event),
     });
   } catch (e) {

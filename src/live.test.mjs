@@ -11,6 +11,7 @@ import {
   parseTaxiTariff,
   trainTariffsFrom,
   cheapDestinations,
+  liveRoundTrips,
 } from "./live.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -360,4 +361,29 @@ test("lodgingOffersFrom и liveLodging: животные, дети, завтра
   const picked = lodgingOffersFrom(twoRates, { ...q, breakfast: true, freeCancellation: true });
   assert.deepEqual(picked.map((o) => [o.price.amount, o.breakfast]), [[9900, true]]);
   assert.match((await liveLodging({ city: "Сочи", checkIn: "2026-11-22", nights: 7, childrenAges: [18] })).problem, /childrenAges/);
+});
+
+test("liveRoundTrips: билет туда-обратно — пара «туда с ценой, обратно 0 ₽ в том же билете», прилёт обратно в поясе дома", async () => {
+  process.env.TRAVELPAYOUTS_TOKEN = "тест";
+  Date.now = () => BEFORE_TRIP;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://autocomplete.travelpayouts.com/")) {
+      return u.includes(encodeURIComponent("Ташкент")) ? json([{ code: "TAS", name: "Ташкент", country_code: "UZ" }]) : json([{ code: "IST", name: "Стамбул", country_code: "TR" }]);
+    }
+    if (u.endsWith("/data/ru/cities.json")) {
+      return json([{ code: "TAS", name: "Ташкент", country_code: "UZ", time_zone: "Asia/Tashkent" }, { code: "IST", name: "Стамбул", country_code: "TR", time_zone: "Europe/Istanbul" }]);
+    }
+    assert.match(u, /one_way=false/);
+    assert.match(u, /departure_at=2026-09-15&return_at=2026-09-20/);
+    return json({ success: true, data: [{ ...flight("IST", 31000, 300, [2026, 9, 15, 13, 30]), return_at: "2026-09-20T18:00:00+03:00", duration_back: 270, return_transfers: 1 }] });
+  };
+  const r = await liveRoundTrips({ from: "Ташкент", to: "Стамбул", date: "2026-09-15", returnDate: "2026-09-20" });
+  assert.equal(r.problem, undefined);
+  const [{ out, back }] = r.pairs;
+  assert.equal(out.price.amount, 31000);
+  assert.match(out.title, /^рейс .*цена за оба направления$/);
+  assert.deepEqual([back.price.amount, back.bundledWith, back.component], [0, out.id, "transport_back"]);
+  assert.equal(back.arriveAt, "2026-09-21T00:30:00+05:00", "18:00 по Стамбулу + 4 ч 30 мин = 00:30 по Ташкенту");
+  assert.match(back.title, /Стамбул 18:00 → Ташкент 00:30, пересадок: 1/);
 });
