@@ -1,0 +1,44 @@
+# CI: самопроверки, синтаксис всех модулей и сборка образов (правила по технике: «базовая проверка docker build и линтер»).
+# Ключи не нужны: тесты не ходят к модели, демо-режим поднимается без них.
+name: CI
+
+on:
+  push:
+    branches: [main, travel-ai-agent-track]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.3.0
+      # ponytail: линтер — node --check (синтаксис); ESLint — новая зависимость, только решением автора.
+      - name: Синтаксис всех модулей
+        run: for f in $(git ls-files '*.mjs'); do node --check "$f"; done
+      - name: Зависимости живого сервиса
+        run: npm ci --prefix services/live
+      - name: Самопроверки
+        run: for t in src/*.test.mjs services/live/*.test.mjs; do node "$t"; done
+      - name: Эталонные сценарии
+        run: node scenarios/validate.mjs
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose читается
+        run: docker compose config -q
+      - name: Демо — как у жюри, без Chrome
+        run: |
+          docker compose up --build --detach --wait
+          curl --fail --silent http://localhost:8080/health
+          curl --fail --silent --output /dev/null http://localhost:8080/
+      - name: Логи при сбое
+        if: failure()
+        run: docker compose logs
+      - name: Образ живого сервиса собирается
+        run: docker build --target live .

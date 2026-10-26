@@ -37,8 +37,10 @@ if (import.meta.main) {
       } catch {
         args = null;
       }
-      const { status, body } = req.method === "POST" ? await call(req.url.slice(1), args) : { status: 405, body: { problem: "только POST" } };
+      const health = req.method === "GET" && req.url === "/health";
+      const { status, body } = health ? { status: 200, body: { status: "ok" } } : req.method === "POST" ? await call(req.url.slice(1), args) : { status: 405, body: { problem: "только POST" } };
       res.writeHead(status, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify(body));
     });
-  }).listen(port, "127.0.0.1", () => console.log(`живой сервис слушает http://127.0.0.1:${port}`));
+    // Входа у сервиса нет — по умолчанию только локальный адрес; в Docker LIVE_HOST=0.0.0.0, порт наружу не пробрасывается.
+  }).listen(port, process.env.LIVE_HOST || "127.0.0.1", () => console.log(`живой сервис слушает ${process.env.LIVE_HOST || "127.0.0.1"}:${port}`));
 }

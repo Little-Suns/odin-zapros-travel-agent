@@ -514,6 +514,12 @@ export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
       sendJson(res, 500, { error: { code: "internal_error", message: "внутренняя ошибка сервера" } });
     };
 
+    // Проверка готовности для Docker (правила по технике хакатона): 200 и {"status":"ok"}.
+    if (req.method === "GET" && url.pathname === "/health") {
+      sendJson(res, 200, { status: "ok" });
+      return;
+    }
+
     if (req.method === "POST" && crossSite(req)) {
       sendJson(res, 403, { error: { code: "forbidden", message: "запрос с чужого сайта" } });
       return;
