@@ -291,3 +291,15 @@ test("planTrip: туда-обратно при ночном рейсе — но�
   assert.equal(r.variants[0].back.departAt.slice(0, 10), "2026-11-09", "прилёт 02.11 + 7 ночей = обратно 09.11, а не 08.11");
   assert.ok(!r.checked.some((c) => c.startsWith("Анталья: дороги")), r.checked.join("; "));
 });
+
+test("planTrip: поезда есть, но цену не снять — причина и ссылка, а не «дороги нет» (веха 10)", async () => {
+  const deps = {
+    liveSchedule: async () => ({
+      offers: [{ id: "t", title: "поезд 024М", transport: "train", departAt: "2026-11-21T20:00:00+03:00", arriveAt: "2026-11-22T08:00:00+03:00", price: null, sourceUrl: "https://rasp.yandex.ru/search/train/?x", note: "Расписание из Яндекс Расписаний; цену со страницы снять не удалось (Яндекс показал проверку «Вы не робот» — автоматически цену не снять) — проверь по ссылке" }],
+    }),
+    liveFlights: async () => ({ offers: [] }),
+  };
+  const r = await planTrip({ from: "Москва", to: "Казань", dateFrom: "2026-11-21", stayNights: 2, transport: ["train"] }, deps);
+  assert.equal(r.variants.length, 0);
+  assert.match(r.checked[0], /дороги туда с ценой \(train\) на 2026-11-21 нет; без цены — 1: Яндекс показал проверку «Вы не робот» — автоматически цену не снять, расписание и цены — https:\/\/rasp\.yandex\.ru\/search\/train\/\?x/);
+});

@@ -372,6 +372,10 @@ export function trainTariffsFrom(json, found = new Map()) {
   return found;
 }
 
+// Капчу не обходим — называем причиной. Проверено 2026-10-26: Расписания показывают headless Chrome «Вы не робот»
+// на странице поиска поездов, и цены поездов пропадают целиком.
+const CAPTCHA = "Яндекс показал проверку «Вы не робот» — автоматически цену не снять";
+
 // Один заход браузера на направление и дату. Успех: { tariffs: Map «номер|отправление» → классы }. Неудача: { problem }.
 // ponytail: новый браузер на каждый вызов (~2 с); держать один открытым — если поездов в запросах станет много.
 export async function trainTariffsFromPage({ fromCode, toCode, date }) {
@@ -394,6 +398,7 @@ export async function trainTariffsFromPage({ fromCode, toCode, date }) {
       waitUntil: "domcontentloaded",
       timeout: 30_000,
     });
+    if (/showcaptcha/.test(page.url())) return { problem: CAPTCHA };
     trainTariffsFrom(await page.evaluate(() => window.INITIAL_STATE?.search ?? null), found);
     // Цены не из кэша страница догружает сама: ждём, пока они не появятся в тексте (проверено на 28.10 — около 2 с).
     await page
@@ -702,8 +707,13 @@ export async function liveLodging(
     // ponytail: бесплатную отмену адресом задать не удалось (4 варианта имени не применились) — отбираем по тарифам ниже.
     (withPets ? "&amenities=has_pets" : "") +
     (breakfast ? "&meal_types=breakfast" : "");
-  const got = await serp(searchUrl);
+  // Пустая выдача бывает сбоем: в живом прогоне 2026-10-26 Казань разово дала 0 отелей, через минуту — 20. Один повтор.
+  let got = await serp(searchUrl);
+  if (!got.problem && !got.serp?.hotels?.length) got = await serp(searchUrl);
   if (got.problem) return { problem: got.problem, say: "Не получилось загрузить выдачу жилья Ostrovok." };
+  if (!got.serp?.hotels?.length) {
+    return { problem: "выдача Ostrovok пуста дважды", say: "Ostrovok не показал ни одного отеля — так бывает и при сбое выдачи; повтори позже или ослабь условия", searchUrl };
+  }
 
   const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
   const q = { region, checkIn, checkOut, nights, guests, childrenAges, privateRoomOnly, withPets, checkedAt };
@@ -727,7 +737,7 @@ export async function liveLodging(
 const TAXI_CURRENCIES = { "₽": "RUB", сум: "UZS", "₸": "KZT", сом: "KGS", "₾": "GEL", "֏": "AMD", "₺": "TRY" };
 const CUR = "(₽|сум|₸|сом|₾|֏|₺)";
 // ponytail: адреса страниц, не совпадающие с английским названием города, — дописывать по мере встречи.
-const TAXI_SLUGS = { "Санкт-Петербург": "spb", Екатеринбург: "ekb" };
+const TAXI_SLUGS = { "Санкт-Петербург": "spb", Екатеринбург: "ekb", Сочи: "sochi" };
 const toNum = (s) => Number(String(s).replace(/[\s  ]/g, "").replace(",", "."));
 
 export function parseTaxiTariff(text) {
@@ -811,6 +821,7 @@ async function loadTaxiTariff(city) {
     const page = await browser.newPage({ locale: "ru-RU" });
     const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
     if (resp?.status() === 404) return { problem: `страницы тарифа нет: ${url}`, notFound: true };
+    if (/showcaptcha/.test(page.url())) return { problem: CAPTCHA };
     const tariff = parseTaxiTariff(await page.evaluate(() => document.body.innerText));
     return tariff ? { tariff, url } : { problem: `тариф на странице не распознан: ${url}` };
   } catch (e) {
@@ -828,7 +839,7 @@ export async function liveTaxi({ city, arrival, departure, lodging }, deps = { t
   if (!Array.isArray(lodging?.coordinates)) return { problem: "у жилья нет координат", say: "доезд не посчитать: у жилья нет координат" };
   const t = await deps.tariff(city);
   if (t.problem) {
-    return { problem: t.problem, say: t.notFound ? `доезд не посчитать: Яндекс Такси в городе ${city} нет` : "доезд не посчитать: тариф Яндекс Такси не загрузился" };
+    return { problem: t.problem, say: t.notFound ? `доезд не посчитать: страницы тарифа Яндекс Такси для города ${city} не нашлось` : `доезд не посчитать: тариф Яндекс Такси не загрузился (${t.problem})` };
   }
   const [there, back] = await Promise.all([
     deps.route({ from: arrival.point, to: lodging.coordinates, tariff: t.tariff }),

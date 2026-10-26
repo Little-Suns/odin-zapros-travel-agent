@@ -1804,6 +1804,28 @@ const MODEL = "gpt-oss-120b";
 // и стримит дольше минуты, и пока куски идут, обрывать нельзя (в браузере 2026-09-14 общий лимит
 // 60 с оборвал шестой раунд при идущем потоке).
 const BOTHUB_IDLE_MS = 60_000;
+// Решение автора 2026-10-26 (веха 10): шлюз не ответил — два повтора с паузой, затем резервная модель того же шлюза.
+// gpt-4.1-mini есть в GET /v1/models и в потоке вызывает инструменты в нашем формате — проверено вживую 2026-10-26.
+// ponytail: от падения всего bothub не спасает — второго провайдера нет.
+const MODEL_CHAIN = [MODEL, MODEL, "gpt-4.1-mini"];
+const RETRY_PAUSES_MS = [1000, 3000];
+
+export async function defaultChat({ onDelta, models = MODEL_CHAIN, pausesMs = RETRY_PAUSES_MS, ...rest }) {
+  let streamed = false;
+  const relay = (d) => {
+    if (d?.type === "content") streamed = true;
+    onDelta?.(d);
+  };
+  for (let i = 0; ; i += 1) {
+    try {
+      return await bothubChat({ ...rest, onDelta: relay, model: models[i] });
+    } catch (e) {
+      // Текст ответа уже ушёл пользователю — повтор задвоил бы его; честнее отдать ошибку.
+      if (streamed || i === models.length - 1) throw e;
+      await new Promise((r) => setTimeout(r, pausesMs[i] ?? 0));
+    }
+  }
+}
 
 // Стриминг в формате OpenAI: рассуждение приходит в delta.reasoning отдельно от delta.content
 // (проверено вживую 2026-09-13, docs/architecture.md → «Проверено»). onDelta прокидывает оба
@@ -1812,7 +1834,7 @@ const BOTHUB_IDLE_MS = 60_000;
 // stream_options.include_usage просим отдельно: без него шлюз в потоковом режиме usage не шлёт.
 // Приходит она отдельным чанком в конце (обычно с пустым choices) — usage.cost уже в долларах,
 // собственная таблица цен не нужна и не будет расходиться со сменой тарифов шлюза.
-export async function defaultChat({ messages, tools, onDelta, idleMs = BOTHUB_IDLE_MS }) {
+async function bothubChat({ messages, tools, onDelta, model, idleMs = BOTHUB_IDLE_MS }) {
   const apiKey = process.env.BOTHUB_API_KEY;
   if (!apiKey) throw new Error("нет BOTHUB_API_KEY в переменных окружения");
 
@@ -1830,7 +1852,7 @@ export async function defaultChat({ messages, tools, onDelta, idleMs = BOTHUB_ID
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
-      model: MODEL,
+      model,
       messages,
       tools,
       tool_choice: "auto",
