@@ -406,6 +406,11 @@ test("разное жильё под части поездки: курорт «�
   assert.match(v.notes.join("; "), /«всё включено» среди пятизвёздочных у моря с бассейном не нашлось/);
   assert.deepEqual(checkConnections(v).errors, []);
   assert.deepEqual(asked.filter((q) => q.stars === 5).map((q) => [q.beachDistance, q.pool, Boolean(q.allInclusive)]), [[500, true, true], [500, true, false]]);
+  assert.match(v.notes.join("; "), /доезд при нескольких отелях не посчитан/);
+  const many = await planTrip({ from: "Казань", to: "Анталья", dateFrom: "2026-11-08", stayNights: 2, stays: [{ nights: 1 }, { nights: 1 }, { nights: 1 }] }, deps);
+  assert.match(many.checked.join("; "), /частей жилья \(3\) больше, чем ночей \(2\)/);
+  const away = await planTrip({ from: "Казань", to: "Анталья", dateFrom: "2026-11-08", stayNights: 4, stays: [{ nights: 2, city: "Кемер" }, { nights: 2 }] }, deps);
+  assert.match(away.variants[0].notes.join("; "), /переезд Анталья → Кемер к 2026-11-08[\s\S]*переезд Кемер → Анталья к 2026-11-10/);
   const gap = { ...v, moreStays: [{ ...v.moreStays[0], priceCovers: { ...v.moreStays[0].priceCovers, checkIn: "2026-11-11" } }] };
   assert.match(checkConnections(gap).errors.join("; "), /выезд 2026-11-10, а заезд 2026-11-11 — ночь без жилья/);
 });

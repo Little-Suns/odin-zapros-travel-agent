@@ -666,7 +666,7 @@ export function lodgingOffersFrom(
         ({ rate, pay }) =>
           Number.isFinite(Number(pay?.show_amount)) &&
           (!privateRoomOnly || !SHARED_BED.test(rate.room_name ?? "")) &&
-          (!breakfast || (rate.meal ?? []).some((m) => WITH_BREAKFAST.has(m))) &&
+          (!breakfast || (rate.meal ?? []).some((m) => WITH_BREAKFAST.has(m)) || ALL_INCLUSIVE(rate)) &&
           (!freeCancellation || Boolean(rate.cancellation_info?.free_cancellation_before)) &&
           (!allInclusive || ALL_INCLUSIVE(rate)) &&
           (!Number.isFinite(Number(rate.occupancy)) || Number(rate.occupancy) >= guests + childrenAges.length),

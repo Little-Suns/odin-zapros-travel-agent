@@ -392,7 +392,13 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     const moreStays = [];
     if (nights > 0) {
       let failed = false;
-      for (const [i, seg] of segmentsOf(p.stays, nights, c.city, firstNight).entries()) {
+      const segments = segmentsOf(p.stays, nights, c.city, firstNight);
+      // Частей больше, чем ночей, — причина, а не поездка без жилья (ревью 2026-10-26).
+      if (segments.reduce((sum, x) => sum + x.nights, 0) !== nights) {
+        checked.push(`${c.city}: частей жилья (${p.stays.length}) больше, чем ночей (${nights}) — назовите меньше частей`);
+        continue;
+      }
+      for (const [i, seg] of segments.entries()) {
         const found = await stayIn(seg);
         const fits = (o) => rub(o) !== null && (p.maxLodgingPerNightRub === undefined || rub(o) / seg.nights <= p.maxLodgingPerNightRub);
         let pick = (found.offers ?? []).find(fits) ?? null;
@@ -416,14 +422,18 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
           if (!pick.privateRoom) privateAlt = (found.offers ?? []).find((o) => fits(o) && o.privateRoom) ?? null;
         } else moreStays.push(pick);
         if (!pick.privateRoom) notes.push(i === 0 && privateAlt ? `это кровать в общем номере; отдельный номер — ${privateAlt.title}, ${Math.round(rub(privateAlt))} ₽` : `${seg.city}, ${seg.checkIn}: кровать в общем номере`);
-        if (seg.city !== c.city && i > 0) notes.push(`переезд в ${seg.city} к ${seg.checkIn} не посчитан — его нет в сумме`);
+        const before = i === 0 ? c.city : segments[i - 1].city;
+        if (seg.city !== before) notes.push(`переезд ${before} → ${seg.city} к ${seg.checkIn} не посчитан — его нет в сумме`);
       }
+      if (segments.at(-1).city !== c.city) notes.push(`обратный переезд ${segments.at(-1).city} → ${c.city} к вылету не посчитан — его нет в сумме`);
       if (failed) continue;
       if (withPets) notes.push("у жилья отметка Ostrovok «можно с животными» — вес, доплату и правила уточните у отеля, перевозку животного — у перевозчика");
     }
     // Доезд (С4, С5): такси от аэропорта или вокзала до жилья и обратно по тарифу Яндекс Такси города.
     let localTransport = null;
-    if (lodging) {
+    // Несколько отелей: такси «аэропорт — первый отель» и «последний — аэропорт» по одному отелю не посчитать честно.
+    if (lodging && moreStays.length > 0) notes.push("доезд при нескольких отелях не посчитан: от аэропорта до первого, между отелями и от последнего до аэропорта");
+    if (lodging && moreStays.length === 0) {
       const [arrival, departure] = await Promise.all([pointOf(deps, c.out, c.city, "arrive"), pointOf(deps, c.back, c.city, "depart")]);
       const taxi = arrival && departure ? await deps.liveTaxi({ city: c.city, arrival, departure, lodging }) : { say: "доезд не посчитать: не нашлись координаты" };
       if (taxi.offer) localTransport = taxi.offer;
