@@ -2169,14 +2169,16 @@ function unrequested(name, userText, convo) {
     const before = convo.slice(prev + 1, last);
     // Только то, что агент показал пользователю: его текст и вопрос ask_user. Результаты инструментов — данные источников,
     // «Оформить сейчас» в названии отеля согласием не считается (ревью 2026-10-26).
+    // book_trip, который сам спросил имена и даты рождения, — оформление уже идёт; отказ или готовый заказ — нет.
     const shown = (m) =>
-      m.role !== "assistant"
-        ? ""
-        : `${typeof m.content === "string" ? m.content : ""} ${(m.tool_calls ?? [])
-            .map((c) => ({ name: String(c.function?.name ?? "").split("<|")[0], args: c.function?.arguments ?? "" }))
-            // book_trip в прошлом ходе — оформление уже идёт (он сам спросил имена); ask_user — показанный вопрос
-            .map((c) => (c.name === "book_trip" ? "оформ" : c.name === "ask_user" ? c.args : ""))
-            .join(" ")}`;
+      m.role === "tool"
+        ? String(m.name ?? "").split("<|")[0] === "book_trip" && /Для оформления нужны имена/.test(String(m.content)) ? "оформ" : ""
+        : m.role !== "assistant"
+          ? ""
+          : `${typeof m.content === "string" ? m.content : ""} ${(m.tool_calls ?? [])
+              .filter((c) => String(c.function?.name ?? "").split("<|")[0] === "ask_user")
+              .map((c) => c.function?.arguments ?? "")
+              .join(" ")}`;
     if (before.some((m) => rule.asked.test(shown(m)))) return undefined;
   }
   return {
