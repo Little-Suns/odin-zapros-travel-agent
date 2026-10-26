@@ -73,6 +73,16 @@
   .chips{display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; border-radius:var(--radius); background:rgba(255,255,255,.5);}
   .chips button{border:none; background:none; color:var(--ink); font:inherit; font-size:15px; padding:10px 14px; border-radius:14px; cursor:pointer;}
   .chips button:hover{background:#fff; color:var(--accent);}
+  .chips[hidden], .login[hidden], .who[hidden]{display:none;}
+  /* Вход — в заставке, теми же полями и кнопкой, что поиск Ostrovok (решение автора 2026-10-26: чат только после входа). */
+  .login{display:flex; flex-wrap:wrap; gap:8px; max-width:720px;}
+  .login input{flex:1 1 180px; min-width:0; height:56px; padding:0 16px; border-radius:var(--radius); border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit;}
+  .login button{height:56px; padding:0 22px; border-radius:var(--radius); border:none; font:inherit; font-weight:500; cursor:pointer;}
+  .login .primary{background:var(--accent); color:var(--accent-ink);}
+  .login .secondary{background:rgba(255,255,255,.6); color:var(--ink);}
+  .login-error{flex-basis:100%; margin:0; min-height:1.4em; color:var(--danger); font-size:14px;}
+  .who{display:flex; align-items:center; gap:8px; font-size:14px;}
+  .who button{border:none; background:rgba(255,255,255,.5); border-radius:999px; padding:4px 10px; font:inherit; font-size:13px; cursor:pointer; color:var(--ink);}
   .status{display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--ink-dim); flex:none;}
   .status .dot{width:8px; height:8px; border-radius:50%; background:var(--ink-dim); flex:none;}
   .status[data-state="online"] .dot{background:var(--ok);}
@@ -291,6 +301,7 @@
 <div class="app">
   <header class="topbar">
     <div class="brand"><span>О!дин запрос</span></div>
+    <div class="who" id="who" hidden><span id="whoName"></span><button type="button" id="logout">Выйти</button></div>
     <div class="status" id="status" data-state="connecting">
       <span class="dot"></span><span class="status-text">подключение…</span>
     </div>
@@ -304,7 +315,16 @@
   <section class="hero" id="hero">
     <div class="hero-in">
       <h1>Одииин запрос — и&nbsp;поездка собрана!</h1>
-      <div class="chips" role="group" aria-label="Примеры запросов">
+      <form class="login" id="login" hidden>
+        <label for="loginName" class="sr-only">Логин</label>
+        <input id="loginName" autocomplete="username" placeholder="Логин" required>
+        <label for="loginPass" class="sr-only">Пароль</label>
+        <input id="loginPass" type="password" autocomplete="current-password" placeholder="Пароль, от 8 символов" required>
+        <button type="submit" class="primary">Войти</button>
+        <button type="button" class="secondary" id="register">Создать аккаунт</button>
+        <p class="login-error" id="loginError" role="alert"></p>
+      </form>
+      <div class="chips" id="chips" role="group" aria-label="Примеры запросов" hidden>
         <button type="button" data-example="Хочу к тёплому морю в декабре на неделю, вылет из Москвы">К морю</button>
         <button type="button" data-example="Из Москвы в Казань на выходные вдвоём, поездом">На выходные</button>
         <button type="button" data-example="Командировка в Новосибирск на три ночи из Москвы, гостиница с завтраком">Командировка</button>
@@ -590,7 +610,7 @@ function renderLedger(pkg){
     ]);
     const check = el('div', { class:'check' }, [
       el('span', { class:'stamp', text: stampText(p.checkedAt) }),
-      el('a', { href:p.sourceUrl, target:'_blank', rel:'noopener noreferrer', text:'проверить сейчас ↗' }),
+      /^https:\/\//.test(p.sourceUrl ?? '') ? el('a', { href:p.sourceUrl, target:'_blank', rel:'noopener noreferrer', text:'проверить сейчас ↗' }) : null, // только https — без javascript: и прочего
     ]);
     return el('div', { class:'ledger-row' }, [r1, check]);
   });
@@ -645,9 +665,9 @@ function renderQuestion(q, onChoose){
 function setStatus(state){
   statusEl.dataset.state = state;
   statusEl.querySelector('.status-text').textContent = {
-    connecting:'подключение…', online:'на связи', reconnecting:'переподключение…', offline:'нет связи',
+    connecting:'подключение…', online:'на связи', reconnecting:'переподключение…', offline:'нет связи', signedout:'нужно войти',
   }[state];
-  if(state === 'online' || state === 'connecting'){ bannerEl.hidden = true; return; }
+  if(state === 'online' || state === 'connecting' || state === 'signedout'){ bannerEl.hidden = true; return; }
   bannerEl.hidden = false;
   bannerEl.dataset.kind = state === 'offline' ? 'danger' : 'info';
   bannerEl.textContent = '';
@@ -827,17 +847,6 @@ function handleEvent(evt){
 // --- живой канал: EventSource на приём, fetch на отправку (это два разных провала, не один) ---
 
 const sessionId = getOrCreateSessionId();
-// Постоянный id браузера — для памяти между разговорами (веха 13): прошлые условия агент предложит в новой вкладке.
-// localStorage, а не sessionStorage: переживает закрытие вкладки. Хранилище недоступно — память просто не работает.
-const userId = (() => {
-  try{
-    let id = localStorage.getItem('ozapros.userId');
-    if(!id){ id = 'web-' + makeId(); localStorage.setItem('ozapros.userId', id); }
-    return id;
-  }catch{
-    return undefined;
-  }
-})();
 let es = null;
 let reconnectAttempts = 0;
 let reconnectTimer = null;
@@ -883,8 +892,9 @@ async function sendMessage(text){
     const res = await fetch('/message', {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ sessionId, text: trimmed, userId }),
+      body: JSON.stringify({ sessionId, text: trimmed }),
     });
+    if(res.status === 401){ setTurnActive(false); signedOut('Сессия входа закончилась — войдите снова.'); return; }
     if(!res.ok) throw new Error('http_' + res.status);
     // Обычно done уже пришёл по /stream. Но у потока нет буфера (контракт): если ход завершился,
     // пока EventSource переподключался, done потерян — тогда ответ берём из тела POST.
@@ -1015,8 +1025,51 @@ composerEl.addEventListener('submit', (e) => {
   sendMessage(text);
 });
 
+// --- вход: чат только после входа (решение автора 2026-10-26) ---
+const loginEl = document.getElementById('login');
+const loginName = document.getElementById('loginName');
+const loginPass = document.getElementById('loginPass');
+const loginError = document.getElementById('loginError');
+const chipsEl = document.getElementById('chips');
+const whoEl = document.getElementById('who');
+
+function signedIn(login){
+  document.getElementById('whoName').textContent = login;
+  whoEl.hidden = false; loginEl.hidden = true; chipsEl.hidden = false;
+  inputEl.disabled = false; inputEl.placeholder = 'Куда и когда собираетесь?';
+  connectStream();
+}
+function signedOut(note = ''){
+  whoEl.hidden = true; loginEl.hidden = false; chipsEl.hidden = true; heroEl.hidden = false;
+  inputEl.disabled = true; inputEl.placeholder = 'Войдите, чтобы написать агенту';
+  loginError.textContent = note;
+  if(es){ es.close(); es = null; }
+  setStatus('signedout'); // не «нет связи»: сервер на месте, просто не вошли
+}
+async function authRequest(action){
+  loginError.textContent = '';
+  try{
+    const res = await fetch('/auth/' + action, {
+      method:'POST', headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ login: loginName.value.trim(), password: loginPass.value }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if(!res.ok){ loginError.textContent = body.error?.message ?? 'Не получилось войти.'; return; }
+    loginPass.value = '';
+    signedIn(body.login);
+  }catch{
+    loginError.textContent = 'Сервер недоступен — попробуйте ещё раз.';
+  }
+}
+loginEl.addEventListener('submit', (e) => { e.preventDefault(); authRequest('login'); });
+document.getElementById('register').addEventListener('click', () => { if(loginEl.reportValidity()) authRequest('register'); });
+document.getElementById('logout').addEventListener('click', async () => {
+  await fetch('/auth/logout', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:'{}' }).catch(() => {});
+  location.reload(); // переписка прошлого аккаунта не должна остаться на экране общего компьютера
+});
+
 if(isDemo) runDemo();
-else connectStream();
+else fetch('/auth/me').then((r) => (r.ok ? r.json().then((b) => signedIn(b.login)) : signedOut())).catch(() => signedOut('Сервер недоступен.'));
 </script>
 </body>
 </html>

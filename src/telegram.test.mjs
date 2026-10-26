@@ -19,8 +19,8 @@ test("telegram: ответ сервера — текстом, пакет — о�
     ],
     reference: [{ component: "day_plan", title: "Кремль", sourceUrl: "https://osm.org/k" }],
   };
-  await handleMessage({ chat: { id: 42 }, text: " В Казань " }, { post: async (...a) => (asked.push(a), { ok: true, status: 200, body: { reply: "Варианты", package: pkg } }), send });
-  assert.deepEqual(asked, [["tg:42", "В Казань", undefined]], "без from памяти нет — userId не передаётся");
+  await handleMessage({ chat: { id: 42, type: "private" }, from: { id: 5 }, text: " В Казань " }, { post: async (...a) => (asked.push(a), { ok: true, status: 200, body: { reply: "Варианты", package: pkg } }), send });
+  assert.deepEqual(asked, [["tg:42", "В Казань", undefined]], "userId считает сам бот — здесь подмена по умолчанию");
   assert.equal(log[0].text, "Варианты");
   assert.equal(log[1].text, packageText(pkg));
   assert.match(log[1].text, /^Пакет поездки\n\nДорога туда: рейс DP 6843 — 12\s796 ₽ \(кэш обновлён 25\.10\)\nПроверить сейчас: https:\/\/aviasales\.ru\/x\n\nЖильё: Дюжина — 4\s000 ₽ \(проверено 26\.10, 18:04 МСК\)[\s\S]*\n\nИтого: 17\s977 ₽\n\nСправочно:\n\nПлан: Кремль — вне суммы\nПроверить сейчас: https:\/\/osm\.org\/k$/);
@@ -29,13 +29,13 @@ test("telegram: ответ сервера — текстом, пакет — о�
 
 test("telegram: вопрос с вариантами — текст вопроса и кнопки; ошибки сервера — сетевой сбой; /start", async () => {
   const { log, send } = sent();
-  await handleMessage({ chat: { id: 1 }, text: "к морю" }, { post: async () => ({ ok: true, status: 200, body: { reply: "Куда едем?\n\n1. Анталья\n2. Сочи", question: { text: "Куда едем?", options: ["Анталья", "Сочи"] } } }), send });
+  await handleMessage({ chat: { id: 1, type: "private" }, from: { id: 5 }, text: "к морю" }, { post: async () => ({ ok: true, status: 200, body: { reply: "Куда едем?\n\n1. Анталья\n2. Сочи", question: { text: "Куда едем?", options: ["Анталья", "Сочи"] } } }), send });
   assert.equal(log[0].text, "Куда едем?");
   assert.deepEqual(log[0].extra.reply_markup.keyboard, [[{ text: "Анталья" }], [{ text: "Сочи" }]]);
 
-  await handleMessage({ chat: { id: 1 }, text: "ещё" }, { post: async () => ({ ok: false, status: 409, body: null }), send });
+  await handleMessage({ chat: { id: 1, type: "private" }, from: { id: 5 }, text: "ещё" }, { post: async () => ({ ok: false, status: 409, body: null }), send });
   assert.match(log.at(-1).text, /Ещё собираю ответ/);
-  await handleMessage({ chat: { id: 1 }, text: "ещё" }, { post: async () => ({ ok: false, status: 0, body: null }), send });
+  await handleMessage({ chat: { id: 1, type: "private" }, from: { id: 5 }, text: "ещё" }, { post: async () => ({ ok: false, status: 0, body: null }), send });
   assert.match(log.at(-1).text, /Не получилось связаться с агентом/);
   await handleMessage({ chat: { id: 1 }, text: "/start" }, { post: async () => assert.fail("/start не идёт агенту"), send });
   assert.equal(log.at(-1).text, START_TEXT);
@@ -72,5 +72,6 @@ test("telegram: /new начинает новый разговор; userId — х
   assert.doesNotMatch(posts[0][2], /99/);
   assert.notEqual(userIdOf("другой токен", 99), posts[0][2]);
   await handleMessage({ chat: { id: -5, type: "group" }, from: { id: 99 }, text: "в Сочи" }, { post, send, session: (id) => `tg:${id}`, userId });
-  assert.equal(posts.at(-1)[2], undefined, "в группе памяти нет");
+  assert.equal(posts.length, 2, "в группе бот не ходит к агенту");
+  assert.match(log.at(-1).text, /только в личных сообщениях/);
 });

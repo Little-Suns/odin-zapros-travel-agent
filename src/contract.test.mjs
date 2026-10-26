@@ -239,12 +239,20 @@ if (!existsSync(serverPath)) {
     await new Promise((resolve) => app.listen(0, "127.0.0.1", resolve));
     const { port } = app.address();
     const base = `http://127.0.0.1:${port}`;
+    // Чат — только после входа (docs/backend-contract.md → «Вход»): одна регистрация на обе копии сервера — база общая.
+    const reg = await fetch(`${base}/auth/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login: `contract${Date.now()}`, password: "пароль-для-теста" }) });
+    assert.equal(reg.status, 201);
+    const Cookie = (reg.headers.get("set-cookie") ?? "").split(";")[0];
 
     try {
       // ---- POST /message: успех, тело несёт ровно reply (не problems/history/events) ----
+      const anon = await fetch(`${base}/message`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: "contract-test", text: "привет" }) });
+      assert.equal(anon.status, 401, "без входа — 401");
+      assert.equal((await anon.json()).error?.code, "unauthorized");
+
       const okRes = await fetch(`${base}/message`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Cookie },
         body: JSON.stringify({ sessionId: "contract-test", text: "привет" }),
       });
       assert.equal(okRes.status, 200);
@@ -255,7 +263,7 @@ if (!existsSync(serverPath)) {
       // ---- POST /message: невалидный запрос ----
       const badRes = await fetch(`${base}/message`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Cookie },
         body: JSON.stringify({ sessionId: "", text: "привет" }),
       });
       assert.equal(badRes.status, 400);
@@ -270,14 +278,14 @@ if (!existsSync(serverPath)) {
 
       // ---- GET /stream: успех — заголовки и хотя бы одно контрактное событие ----
       const controller = new AbortController();
-      const streamRes = await fetch(`${base}/stream?sessionId=contract-test-2`, { signal: controller.signal });
+      const streamRes = await fetch(`${base}/stream?sessionId=contract-test-2`, { signal: controller.signal, headers: { Cookie } });
       assert.equal(streamRes.status, 200);
       assert.match(streamRes.headers.get("content-type") ?? "", /text\/event-stream/);
 
       const firstEventPromise = readFirstSseEvent(streamRes.body);
       await fetch(`${base}/message`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Cookie },
         body: JSON.stringify({ sessionId: "contract-test-2", text: "привет" }),
       });
 
@@ -313,14 +321,14 @@ if (!existsSync(serverPath)) {
     try {
       const firstCall = fetch(`${gatedBase}/message`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Cookie },
         body: JSON.stringify({ sessionId: "busy-session", text: "1" }),
       });
       await entered;
 
       const secondRes = await fetch(`${gatedBase}/message`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Cookie },
         body: JSON.stringify({ sessionId: "busy-session", text: "2" }),
       });
       assert.equal(secondRes.status, 409, "второй POST /message на занятую sessionId обязан получить 409");

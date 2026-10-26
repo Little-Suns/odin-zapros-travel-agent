@@ -2,10 +2,10 @@
 // Решения автора 2026-09-14: «писать тулы для ИИ под разные задачи», «я бы всё поменял на тулы» — у модели
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
-import { DAY_MS, PLACE_GOALS, placesForGoal, weatherFor } from "./sources.mjs";
+import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, weatherFor } from "./sources.mjs";
 import { airportCoordinates, cheapDestinations, findCity, liveChinaTrains, liveFlights, liveLodging, liveRoundTrips, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
 
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DAY = { test: (v) => isIsoDate(v) }; // строгая: 2026-02-31 — не дата (ревью Codex 2026-10-26)
 const MAX_WINDOW_DAYS = 4;
 const addDays = (day, n) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 const rub = (o) => (o?.price?.currency === "RUB" && Number.isFinite(o.price.amount) ? o.price.amount : null);

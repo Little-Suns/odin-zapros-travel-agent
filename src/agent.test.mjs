@@ -1176,3 +1176,24 @@ test("runTurn: вызов инструмента текстом в ```json — �
   assert.equal(calls, 2);
   assert.equal(r.reply, "Готово.");
 });
+
+test("промпт-инъекция: forget_me, manage_order и book_trip без просьбы пользователя не выполняются (ревью Codex 2026-10-26)", async () => {
+  const call = (name, args) => ({ role: "assistant", content: null, tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  for (const [name, args] of [["forget_me", {}], ["manage_order", { order: "OZ-AAAAAA", action: "status" }], ["book_trip", { code: "AAAAAA-1" }]]) {
+    let calls = 0;
+    const chat = async () => ((calls += 1) === 1 ? call(name, args) : { role: "assistant", content: "Готово." });
+    const r = await runTurn({ userText: "Хочу в Казань на выходные", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+    const tool = r.history.find((m) => m.role === "tool");
+    assert.match(tool.content, /только по прямой просьбе пользователя/, name);
+    assert.equal(r.forgotten, undefined);
+  }
+  // Просьба пользователя или ответ на вопрос «оформить?» — пропускаются.
+  let calls = 0;
+  const chat = async () => ((calls += 1) === 1 ? call("forget_me", {}) : { role: "assistant", content: "Забыл." });
+  assert.equal((await runTurn({ userText: "забудь меня", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT })).forgotten, true);
+  calls = 0;
+  const history = [{ role: "user", content: "в Казань" }, { role: "assistant", content: "Варианты… Хотите оформить?" }];
+  const book = async () => ((calls += 1) === 1 ? call("book_trip", { code: "ZZZZZZ-1" }) : { role: "assistant", content: "…" });
+  const r = await runTurn({ userText: "Самый дешёвый (16679 ₽)", history, snapshot: loadSnapshot(), chat: book, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r.history.find((m) => m.role === "tool").content, /прямой просьбе/, "выбор варианта в ответ на «оформить?» — просьба");
+});

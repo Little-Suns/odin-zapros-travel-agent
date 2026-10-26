@@ -423,7 +423,7 @@ export async function placesForGoal({ center, goal, radiusM = 5000, limit = 10 }
       const plon = e.lon ?? e.center?.lon;
       const known = typeof plat === "number" && typeof plon === "number";
       return {
-        name: e.tags.name,
+        name: String(e.tags.name).replace(/[\u0000-\u001f\u007f\u2028\u2029`<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120), // данные, не команды
         kind: e.tags.natural ?? e.tags.sport ?? e.tags.tourism ?? e.tags.historic ?? e.tags.leisure ?? goal,
         distanceM: known ? Math.round(straightDistanceM(center, [plon, plat])) : null,
         sourceUrl: `https://www.openstreetmap.org/${e.type}/${e.id}`,

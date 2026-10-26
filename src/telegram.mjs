@@ -6,6 +6,7 @@
 //   node --env-file=.env src/server.mjs      — сервер агента
 //   node --env-file=.env src/telegram.mjs    — бот; адрес сервера — AGENT_URL, по умолчанию http://localhost:3000
 import { createHash } from "node:crypto";
+import { botKey } from "./auth.mjs";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,9 +75,10 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
     session(chatId, true);
     return send(chatId, "Начинаем новый разговор. Опишите поездку.", { reply_markup: { remove_keyboard: true } });
   }
-  // Память — только в личном чате: в группе разговор общий, и чужие прошлые условия увидели бы все (ревью 2026-10-26).
-  const personal = msg.chat.type === "private" && msg.from?.id !== undefined;
-  const r = await post(session(chatId), text, personal ? userId(msg.from.id) : undefined);
+  // Только личный чат: аккаунт — пользователь Telegram, а в группе разговор общий, и чужие условия и заказы увидели бы
+  // все (ревью 2026-10-26).
+  if (msg.chat.type !== "private" || msg.from?.id === undefined) return send(chatId, "Я работаю только в личных сообщениях — напишите мне напрямую.", {});
+  const r = await post(session(chatId), text, userId(msg.from.id));
   if (r.status === 409) return send(chatId, "Ещё собираю ответ на прошлое сообщение — подождите немного.", {});
   if (!r.ok) return send(chatId, "Не получилось связаться с агентом. Попробуйте ещё раз чуть позже.", {});
   const { reply, question, package: pkg } = r.body;
@@ -127,7 +129,8 @@ async function main() {
       // Ход агента бывает долгим — живой поиск и несколько обращений к модели; контракт советует несколько минут.
       const res = await fetch(`${agent}/message`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // Сервер пускает бота по ключу от его токена: аккаунт — хэш пользователя Telegram (docs/backend-contract.md → «Вход»).
+        headers: { "Content-Type": "application/json", "X-Bot-Key": botKey(token) },
         body: JSON.stringify({ sessionId, text, userId }),
         signal: AbortSignal.timeout(10 * 60_000),
       });
