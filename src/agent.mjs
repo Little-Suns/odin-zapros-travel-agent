@@ -834,7 +834,7 @@ const rubText = (n) => `${Math.round(n)} ₽`;
 // Жильё одной строкой с тем, по чему его сравнивают (ТЗ О3): питание, отмена, тип места.
 const lodgingText = (o, title = o.title) =>
   `${title} — ${rubText(o.price.amount)}` +
-  `${o.breakfast ? ", с завтраком" : ""}` +
+  `${o.allInclusive ? ", всё включено" : o.breakfast ? ", с завтраком" : ""}` +
   `${o.freeCancelBefore ? `, бесплатная отмена до ${o.freeCancelBefore.slice(0, 10)}` : o.freeCancelBefore === null ? ", без бесплатной отмены" : ""}` +
   `${o.privateRoom === false ? ", кровать в общем номере" : ""}`;
 const hoursText = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`);
@@ -945,7 +945,8 @@ function variantsText(variants, diff) {
     [
       `${v.label[0].toUpperCase()}${v.label.slice(1)}: ${rubText(v.totalRub)}${v.travelers > 1 ? ` на ${v.travelers} чел.` : ""}, ${v.city}, в дороге туда и обратно ${hoursText(v.travelMinutes)}, ночей ${v.nights}.`,
       `Туда: ${leg(v.out)}. Обратно: ${leg(v.back)}.`,
-      v.lodging && `Жильё: ${stay(v.lodging)}.`,
+      // Несколько отелей — каждый с датами заезда (просьба автора 2026-10-26: разное жильё под части поездки).
+      v.lodging && (v.moreStays?.length ? `Жильё:\n${[v.lodging, ...v.moreStays].map((l) => `— с ${ruDay(l.priceCovers.checkIn)}, ночей ${l.priceCovers.nights}: ${stay(l)}`).join("\n")}` : `Жильё: ${stay(v.lodging)}.`),
       v.localTransport && `Такси: ${rubText(v.localTransport.price.amount)}, ориентировочно.`,
       v.dayPlan && `${v.dayPlan.title}.`,
       v.notes.length > 0 && `Важно: ${v.notes.join("; ")}.`,
@@ -1045,7 +1046,7 @@ export async function planTripTool(args, deps, sessionId = null) {
       `[${v.code}] ${v.label}: ${rubText(v.totalRub)}, ${v.city}, в дороге ${hoursText(v.travelMinutes)}, ночей на месте ${v.nights}. ` +
       `Туда: ${v.out.title} — ${rubText(v.out.price.amount)}. Обратно: ${v.back.title} — ${rubText(v.back.price.amount)}.` +
       (v.travelers > 1 ? ` Путешественников: ${v.travelers}, билеты посчитаны на всех.` : "") +
-      (v.lodging ? ` Жильё: ${lodgingText(v.lodging)}.` : "") +
+      (v.lodging ? ` Жильё: ${[v.lodging, ...(v.moreStays ?? [])].map((l) => `${v.moreStays?.length ? `с ${l.priceCovers.checkIn} на ${l.priceCovers.nights} ноч.: ` : ""}${lodgingText(l)}`).join("; ")}.` : "") +
       (v.localTransport ? ` ${v.localTransport.title} — ${rubText(v.localTransport.price.amount)} (ориентировочно).` : "") +
       (v.dayPlan ? ` ${v.dayPlan.title}.` : "") +
       (v.notes.length > 0 ? ` Важно: ${v.notes.join("; ")}.` : "") +
@@ -1072,7 +1073,7 @@ export async function planTripTool(args, deps, sessionId = null) {
       "Напиши одну-две фразы: что выбрать при каком приоритете, и спроси, оформить ли. " +
       "Если в «Важно» есть вопрос — задай его через ask_user и повтори plan_trip с ответом. " +
       "Код варианта в [квадратных скобках] пользователю не показывай; решит оформить — book_trip с этим кодом",
-    package: packageOf([first.out, first.back, first.lodging, first.localTransport, first.dayPlan]),
+    package: packageOf([first.out, first.back, first.lodging, ...(first.moreStays ?? []), first.localTransport, first.dayPlan]),
   };
 }
 
@@ -1193,6 +1194,7 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
     line("Туда", v.out, perSeat(v.out)),
     line("Обратно", v.back, perSeat(v.back)),
     line("Жильё", v.lodging),
+    ...(v.moreStays ?? []).map((l) => line(`Жильё с ${ruDay(l.priceCovers.checkIn)}`, l)),
     v.localTransport ? `Доезд: ${v.localTransport.title} — ${rubText(v.localTransport.price.amount)}, ориентировочно.` : null,
     `Итого: ${rubText(v.totalRub)}.`,
     `Состыковки проверены: прибытие ${v.out.arriveAt.slice(0, 16).replace("T", " ")}, ` +
@@ -1715,6 +1717,7 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 6. Пользователь меняет условие собранной поездки («на два дня позже», «бюджет меньше», «с нами собака», «важнее быстрее»,
 «только с завтраком») — plan_trip с rebuildOf = код варианта, о котором речь (не назван — первого), и только изменённым
 условием; сдвиг дат — shiftDays, сам даты не пересчитывай. Остальные условия код возьмёт из прежнего варианта.
+6а. Хочет разное жильё под части поездки («у моря — всё включено, в городе — подешевле») — stays по порядку частей.
 7. Пользователь решил оформить («беру», «оформи первый») — book_trip с кодом этого варианта; оплаты нет, это имитация.
 8. Если ниже есть «Прошлые условия» — молча их не применяй: поездка бывает и вдвоём, и одному. Чего из них нет в запросе
 (откуда, сколько едет), предложи одним вопросом через ask_user: «Как в прошлый раз — …?» с вариантами «Да» и «Нет»;
@@ -1778,6 +1781,23 @@ export const TASK_TOOLS = [
           goal: { type: "string", enum: ["beach", "history", "climbing", "business", "other"], description: "Цель поездки" },
           priority: { type: "string", enum: ["cheapest", "fastest"], description: "Что первым: дешевле или быстрее; по умолчанию дешевле" },
           passport: PASSPORT,
+          stays: {
+            type: "array",
+            maxItems: 6,
+            description:
+              "Разное жильё под части поездки по порядку: «2 ночи у моря в отеле всё включено, потом 4 в городе подешевле». " +
+              "style: resort — 5 звёзд у моря с бассейном и «всё включено», budget — подешевле. city — если часть в другом городе",
+            items: {
+              type: "object",
+              properties: {
+                nights: { type: "integer", minimum: 1, maximum: 14 },
+                style: { type: "string", enum: ["resort", "budget"] },
+                city: { type: "string", description: "Город этой части по-русски; не указан — город поездки" },
+              },
+              required: ["nights"],
+              additionalProperties: false,
+            },
+          },
           rebuildOf: { type: "string", description: "Пересборка: код варианта из [квадратных скобок], чьи условия меняются. Передай только изменённые условия, остальные код возьмёт из этого варианта" },
           shiftDays: { type: "integer", minimum: -30, maximum: 30, description: "Пересборка: сдвинуть все даты поездки на столько дней; «на два дня позже» — 2" },
         },

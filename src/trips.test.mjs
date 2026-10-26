@@ -1,7 +1,7 @@
 // Самопроверка сборки поездки на подменённых источниках — без сети и браузера.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aviasalesForParty, checkConnections, explainVariant, findTickets, planTrip, suggestDestinations } from "./trips.mjs";
+import { aviasalesForParty, segmentsOf, checkConnections, explainVariant, findTickets, planTrip, suggestDestinations } from "./trips.mjs";
 
 // Вид транспорта: у фейковых самолётов есть багаж в тарифе, у поездов — нет; этим и различаем.
 const leg = (id, component, from, to, departAt, arriveAt, amount, baggage) => ({
@@ -375,4 +375,37 @@ test("подбор по диапазону месяцев: погода — на
   const r = await suggestDestinations({ from: "Казань", departure: "2026-11", departureUntil: "2027-01-01", stayNights: 7 }, deps);
   assert.deepEqual(r.destinations.map((d) => d.weather.air.maxC), [22, 18], "у декабрьского — декабрьская погода");
   assert.deepEqual([...new Set(windows.map((w) => w.slice(0, 7)))].sort(), ["2026-11", "2026-12"]);
+});
+
+test("разное жильё под части поездки: курорт «всё включено» и дешёвое подряд, сумма и состыковки (просьба автора 2026-10-26)", async () => {
+  assert.deepEqual(segmentsOf([{ nights: 2, style: "resort" }, { nights: 4, style: "budget" }, { nights: 9 }], 10, "Анталья", "2026-11-08").map((x) => [x.nights, x.checkIn, x.style]), [
+    [2, "2026-11-08", "resort"], [4, "2026-11-10", "budget"], [4, "2026-11-14", null],
+  ], "последняя часть добирает ночи до поездки");
+  const leg = (id, departAt, arriveAt) => ({ id, title: `рейс ${id}`, transport: "plane", departAt, arriveAt, price: { amount: 10000, currency: "RUB" }, priceCovers: {}, sourceUrl: "https://www.aviasales.ru/", live: true });
+  const asked = [];
+  const deps = {
+    liveSchedule: async () => ({ offers: [] }),
+    liveFlights: async (q) => ({ offers: [q.component === "transport_out" ? leg("o", `${q.date}T08:00:00+03:00`, `${q.date}T12:00:00+03:00`) : leg("b", `${q.date}T16:00:00+03:00`, `${q.date}T20:00:00+03:00`)] }),
+    liveLodging: async (q) => {
+      asked.push(q);
+      const out = new Date(Date.parse(q.checkIn) + q.nights * 86_400_000).toISOString().slice(0, 10);
+      const resort = q.stars === 5;
+      if (resort && q.allInclusive) return { offers: [] }; // «всё включено» в выдаче нет — должен быть курорт без него
+      return { offers: [{ id: `h${q.checkIn}${resort}`, title: resort ? "Курорт" : "Хостел", price: { amount: resort ? 30000 : 3000, currency: "RUB" }, privateRoom: true, meal: resort ? ["breakfast"] : [], priceCovers: { checkIn: q.checkIn, checkOut: out, nights: q.nights }, sourceUrl: "https://ostrovok.ru/", live: true }] };
+    },
+    findCity: async () => ({ coordinates: { lat: 36.9, lon: 30.7 } }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ problem: "тест", say: "доезд не посчитать" }),
+    placesForGoal: async () => ({ places: [] }),
+  };
+  const r = await planTrip({ from: "Казань", to: "Анталья", dateFrom: "2026-11-08", stayNights: 6, stays: [{ nights: 2, style: "resort" }, { nights: 4, style: "budget" }] }, deps);
+  const [v] = r.variants;
+  assert.equal(v.lodging.title, "Курорт");
+  assert.deepEqual(v.moreStays.map((l) => [l.title, l.priceCovers.checkIn]), [["Хостел", "2026-11-10"]]);
+  assert.equal(v.totalRub, 20000 + 30000 + 3000);
+  assert.match(v.notes.join("; "), /«всё включено» среди пятизвёздочных у моря с бассейном не нашлось/);
+  assert.deepEqual(checkConnections(v).errors, []);
+  assert.deepEqual(asked.filter((q) => q.stars === 5).map((q) => [q.beachDistance, q.pool, Boolean(q.allInclusive)]), [[500, true, true], [500, true, false]]);
+  const gap = { ...v, moreStays: [{ ...v.moreStays[0], priceCovers: { ...v.moreStays[0].priceCovers, checkIn: "2026-11-11" } }] };
+  assert.match(checkConnections(gap).errors.join("; "), /выезд 2026-11-10, а заезд 2026-11-11 — ночь без жилья/);
 });
