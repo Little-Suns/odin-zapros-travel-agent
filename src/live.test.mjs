@@ -12,6 +12,7 @@ import {
   trainTariffsFrom,
   cheapDestinations,
   liveRoundTrips,
+  liveChinaTrains,
 } from "./live.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -432,4 +433,39 @@ test("liveRoundTrips: билет туда-обратно — пара «туда
   assert.deepEqual([back.price.amount, back.bundledWith, back.component], [0, out.id, "transport_back"]);
   assert.equal(back.arriveAt, "2026-09-21T00:30:00+05:00", "18:00 по Стамбулу + 4 ч 30 мин = 00:30 по Ташкенту");
   assert.match(back.title, /Стамбул 18:00 → Ташкент 00:30, пересадок: 1/);
+});
+
+test("liveChinaTrains: поезда «как сегодня» со страницы маршрута trip.com — на нужную дату, в рублях, с пометкой", async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://autocomplete.travelpayouts.com/")) {
+      return u.includes(encodeURIComponent("Шанхай")) ? json([{ code: "SHA", name: "Шанхай", country_code: "CN" }]) : json([{ code: "HGH", name: "Ханчжоу", country_code: "CN" }]);
+    }
+    throw new Error(`неожиданный запрос ${u}`);
+  };
+  // Форма снята со страницы 2026-10-26.
+  const state = {
+    components: [
+      null,
+      { props: { todayDate: "2026-10-26 18:38:04", todayRoutes: [
+        { trainNumber: "G7359", departTime: "18:40", departName: "Shanghai Hongqiao", arrivalName: "Hangzhou East", interval: "49m", lowestPrice: { price: 10.14, currency: "USD", showPrice: "US$10.14" } },
+        { trainNumber: "Z281", departTime: "23:10", departName: "Shanghai", arrivalName: "Hangzhou", interval: "1h 5m", lowestPrice: { price: 4, currency: "USD", showPrice: "US$4.00" } },
+      ] } },
+      { props: { routeSummaries: { TrainNumPerDay: { value: "Around 340" }, FirstTrain: { value: "04:08" }, LastTrain: { value: "22:30" } } } },
+    ],
+  };
+  const pages = [];
+  const r = await liveChinaTrains(
+    { from: "Шанхай", to: "Ханчжоу", date: "2026-11-05" },
+    { page: async (u) => (pages.push(u), { html: `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialState: state } } })}</script>` }), rate: async () => 80, cities: async () => new Map([["SHA", { nameEn: "Shanghai" }], ["HGH", { nameEn: "Hangzhou" }]]), now: Date.parse("2026-10-26T12:00:00Z") },
+  );
+  assert.deepEqual(pages, ["https://www.trip.com/trains/china/route/shanghai-to-hangzhou/"]);
+  const [g, z] = r.offers;
+  assert.equal(g.departAt, "2026-11-05T18:40:00+08:00");
+  assert.equal(g.arriveAt, "2026-11-05T19:29:00+08:00");
+  assert.deepEqual(g.price, { amount: 811, currency: "RUB" });
+  assert.match(g.title, /^поезд G7359, Shanghai Hongqiao 18:40 → Hangzhou East 19:29, 49 мин в пути$/);
+  assert.match(g.note, /^Поезд и цена — как сегодня \(2026-10-26\) по trip\.com: US\$10\.14 за самое дешёвое место; на 2026-11-05 расписание и цену проверь по ссылке\. Маршрут: поездов в день: Around 340, первый 04:08, последний 22:30$/);
+  assert.equal(z.arriveAt, "2026-11-06T00:15:00+08:00");
+  assert.match(z.title, /00:15 \(\+1\), 1 ч 5 мин в пути$/);
 });
