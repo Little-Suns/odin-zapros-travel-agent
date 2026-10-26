@@ -79,7 +79,10 @@ function checkPlace(p, today = null) {
   }
   // Прошедшая дата — почти всегда не тот год: «на новогодние» в октябре модель отправила в январь прошедшего года и ходила
   // по кругу без цен (метрики 2026-10-26). Подсказываем ближайший такой день, а не молча ищем в прошлом.
-  if (today && (dateTo < today || (p.returnDate && p.returnDate < today))) {
+  if (today && dateTo >= today && p.returnDate && p.returnDate < today) {
+    return { problem: `returnDate ${p.returnDate} уже прошла`, say: `Дата возвращения ${p.returnDate} уже прошла, а выезд — нет: уточни дату возвращения.` };
+  }
+  if (today && dateTo < today) {
     let next = p.dateFrom;
     while (next < today) next = `${Number(next.slice(0, 4)) + 1}${next.slice(4)}`;
     return { problem: `dateFrom ${p.dateFrom} уже прошла`, say: `Дата ${p.dateFrom} уже прошла — если имелись в виду ближайшие, это ${next}; поправь год во всех датах и повтори.` };
