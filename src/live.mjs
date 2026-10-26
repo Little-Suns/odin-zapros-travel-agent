@@ -305,7 +305,7 @@ const MONTH_DEPARTURE_DAYS = ["01", "08", "15", "22"];
  * minutesBack, transfers, transfersBack, sourceUrl, checkedAt }] } — по одному самому дешёвому варианту на город, по возрастанию цены.
  * Неудача: { problem, say }.
  */
-export async function cheapDestinations({ from, departure, stayNights, abroadOnly = false } = {}) {
+export async function cheapDestinations({ from, departure, stayNights, abroadOnly = false, maxMinutes = null, departureUntil = null } = {}) {
   const token = process.env.TRAVELPAYOUTS_TOKEN;
   if (!token) return { problem: "нет TRAVELPAYOUTS_TOKEN в переменных окружения", say: "Живой поиск направлений сейчас недоступен." };
   if (typeof from !== "string" || !from.trim()) return { problem: "from — нужен город вылета", say: "Не понял, откуда лететь." };
@@ -317,8 +317,21 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   const today = new Date().toISOString().slice(0, 10);
   const tomorrow = new Date(Date.parse(today) + DAY_MS).toISOString().slice(0, 10);
   // Текущий месяц после 22-го: выборка пуста, но завтра ещё можно уехать (ревью 2026-10-26).
-  const sample = [...MONTH_DEPARTURE_DAYS.map((d) => `${departure}-${d}`), ...(tomorrow.startsWith(departure) ? [tomorrow] : [])];
-  const days = departure.length === 10 ? [departure] : [...new Set(sample)].filter((d) => d > today).sort();
+  // «Любые даты до 1 января» — выборка по всем месяцам от departure до departureUntil (Telegram 2026-10-26).
+  // ponytail: не больше 4 месяцев — 16 запросов кэша; шире — пусть сузят.
+  const months = [departure.slice(0, 7)];
+  if (isIsoDate(departureUntil ?? "")) {
+    while (months.length < 4 && months.at(-1) < departureUntil.slice(0, 7)) {
+      const [y, m] = months.at(-1).split("-").map(Number);
+      months.push(m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`);
+    }
+  }
+  const sample = [...months.flatMap((mo) => MONTH_DEPARTURE_DAYS.map((d) => `${mo}-${d}`)), ...(tomorrow.startsWith(departure) ? [tomorrow] : [])];
+  const fromDay = departure.length === 7 ? `${departure}-01` : departure;
+  const days =
+    departure.length === 10 && !departureUntil
+      ? [departure]
+      : [...new Set(sample)].filter((d) => d > today && d >= fromDay && (!departureUntil || d <= departureUntil)).sort();
   if (days.length === 0) return { problem: `месяц ${departure} уже прошёл`, say: "Этот месяц уже почти прошёл — назови следующий." };
   const [origin, cities] = await Promise.all([findCity(from), cityDirectory()]);
   if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
@@ -327,7 +340,9 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
     days.map((d) =>
       getJson(
         `${PRICES_URL}?origin=${origin.code}&departure_at=${d}&return_at=${new Date(Date.parse(d) + stayNights * DAY_MS).toISOString().slice(0, 10)}` +
-          `&one_way=false&unique=true&sorting=price&limit=1000&currency=rub&token=${token}`,
+          // С пределом времени — все билеты, а не один самый дешёвый на направление: самый дешёвый в Шарм-эш-Шейх
+          // бывает с долгой пересадкой, а в пределе есть дороже (Telegram 2026-10-26: Египет «дольше 10 ч»).
+          `&one_way=false&unique=${maxMinutes ? "false" : "true"}&sorting=price&limit=1000&currency=rub&token=${token}`,
       ),
     ),
   );
@@ -340,6 +355,7 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
     if (Date.parse(f.departure_at) <= Date.now() || f.destination === origin.code) continue;
     const city = cities.get(f.destination);
     if (abroadOnly && (!city?.countryCode || city.countryCode === origin.countryCode)) continue;
+    if (maxMinutes && (Number(f.duration_to) > maxMinutes || Number(f.duration_back) > maxMinutes)) continue;
     if (best.has(f.destination) && best.get(f.destination).priceRub <= f.price) continue;
     best.set(f.destination, {
       city: city?.name ?? f.destination,

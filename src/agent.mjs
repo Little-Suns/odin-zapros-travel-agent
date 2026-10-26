@@ -1708,6 +1708,7 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 страну и обратно: plan_trip с abroadOnly и без to. «Выехать до 17-го» — окно выезда с ближайшего дня по 16-е.
 Не знает, куда ехать («к тёплому морю», «в тёплое место», «куда-нибудь за границу») — suggest_destinations с abroadOnly, warmSea
 и maxTravelHours из запроса; город сам не придумывай. plan_trip с abroadOnly — только визаран, для отдыха он даёт Уральск и Актобе.
+Даты гибкие («любые до 1 января», «в декабре») — в suggest_destinations передавай месяц, а «до …» — в departureUntil.
 4. Покажи результат: варианты, их суммы, разницу в рублях и часах, что не посчитано и почему. Все числа, даты и названия —
 только из результата инструмента. Цены живые и примерные: перед покупкой их надо проверить по ссылкам в карточке.
 5. Если в результате есть «Важно: спроси…» — задай этот вопрос через ask_user и повтори вызов с ответом.
@@ -1835,6 +1836,7 @@ export const TASK_TOOLS = [
         properties: {
           from: { type: "string", description: "Город отправления по-русски" },
           departure: { type: "string", description: "Когда выезд: день YYYY-MM-DD или месяц YYYY-MM («в ноябре» — месяц)" },
+          departureUntil: { type: "string", description: "Выезд не позже, YYYY-MM-DD: «любые даты до 1 января» — departure = ближайший месяц, departureUntil = 2027-01-01" },
           stayNights: { type: "integer", minimum: 1, maximum: 30, description: "Сколько ночей на месте" },
           warmSea: { type: "boolean", description: "Нужно тёплое море: «к морю», «пляж», «купаться»" },
           shortTravel: { type: "boolean", description: "«Без долгих перелётов», «недалеко» без числа часов" },
@@ -2194,6 +2196,24 @@ function askedForTravelers(content) {
     return false;
   }
 }
+// Город за пользователя не выбираем (Telegram 2026-10-26: на «тёплое место у моря» модель сама взяла Анталью с вылетом
+// назавтра). plan_trip с городом — только если его назвал пользователь или он был в подборе направлений.
+function unnamedCity(name, args, convo) {
+  if (name !== "plan_trip" || !args?.to || args.rebuildOf) return undefined;
+  const norm = (t) => String(t ?? "").toLowerCase().replace(/ё/g, "е");
+  const stem = norm(args.to).slice(0, 4);
+  const said = convo
+    .filter((m) => m.role === "user" || (m.role === "tool" && String(m.name ?? "").split("<|")[0] === "suggest_destinations"))
+    .map((m) => norm(m.content))
+    .join(" ");
+  if (said.includes(stem)) return undefined;
+  return {
+    status: "error",
+    summary: `Город «${args.to}» пользователь не называл, и в подборе направлений его не было`,
+    next: "Не выбирай город за пользователя: вызови suggest_destinations (departure — месяц, если даты гибкие) или спроси через ask_user, куда он хочет",
+  };
+}
+
 function unrequested(name, userText, convo) {
   const rule = INTENT[name];
   if (!rule || rule.user.test(userText)) return undefined;
@@ -2369,7 +2389,9 @@ export async function runTurn({
             "если снова не получится — не повторяй ещё раз, отвечай без этого инструмента",
         };
       }
-      if (result === undefined) result = unrequested(name, text, convo);
+      // null от модели — «не задано»: иначе фильтр «билеты дороже null ₽» отсеял все направления (Telegram 2026-10-26).
+      if (args && typeof args === "object") args = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null));
+      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
 
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,

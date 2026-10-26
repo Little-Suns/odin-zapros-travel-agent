@@ -357,3 +357,10 @@ test("визы: в подборе направлений визовые стра
   assert.match(explainVariant(v, null).risks.join("; "), /виза: без визы до 30 дней — а поездка дольше/);
   assert.match(explainVariant({ ...v, nights: 5 }, null).why.join("; "), /виза: без визы до 30 дней/);
 });
+
+test("обратный билет в разы дороже — риск с подсказкой сдвинуть возвращение (Telegram 2026-10-26)", () => {
+  const leg = (amount) => ({ price: { amount, currency: "RUB" } });
+  const v = { label: "самый дешёвый", totalRub: 70000, travelMinutes: 700, nights: 10, out: { ...leg(9548), arriveAt: "2026-10-28T04:20:00+03:00" }, back: { ...leg(53506), departAt: "2026-11-07T03:55:00+03:00" }, notes: [] };
+  assert.match(explainVariant(v, null).risks.join("; "), /обратный билет в 6 раз дороже — на эту дату дешёвых рейсов в кэше нет/);
+  assert.doesNotMatch(explainVariant({ ...v, back: { ...v.back, bundledWith: "x" } }, null).risks.join("; "), /обратный билет/, "туда-обратно одним билетом — не тот случай");
+});

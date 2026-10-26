@@ -1256,3 +1256,23 @@ test("runTurn: голый JSON вызова ask_user в ответе — не п
   assert.equal(calls, 2);
   assert.equal(r.reply, "Когда планируете выехать?");
 });
+
+test("город за пользователя не выбирается; null в аргументах — «не задано» (Telegram 2026-10-26)", async () => {
+  const call = (name, args) => ({ role: "assistant", content: null, tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  let calls = 0;
+  const chat = async () => ((calls += 1) === 1 ? call("plan_trip", { from: "Казань", to: "Анталия", dateFrom: "2026-11-20", stayNights: 10 }) : { role: "assistant", content: "…" });
+  const r = await runTurn({ userText: "хочу в тёплое место у моря", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:city" });
+  assert.match(r.history.find((m) => m.role === "tool").content, /не называл/);
+
+  calls = 0;
+  const named = await runTurn({ userText: "хочу в Анталью", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:city", sources: { liveSchedule: async () => ({ offers: [] }), liveFlights: async () => ({ offers: [] }) } });
+  assert.doesNotMatch(named.history.find((m) => m.role === "tool").content, /не называл/, "Анталия ≈ Анталья: город назван");
+
+  calls = 0;
+  let got;
+  const sources = { cheapDestinations: async (q) => ((got = q), { destinations: [] }) };
+  const suggest = async () => ((calls += 1) === 1 ? call("suggest_destinations", { from: "Казань", departure: "2026-12", stayNights: 10, maxTicketsRub: null }) : { role: "assistant", content: "…" });
+  const s2 = await runTurn({ userText: "к морю", snapshot: loadSnapshot(), chat: suggest, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources });
+  assert.doesNotMatch(s2.history.find((m) => m.role === "tool").content, /дороже null/, "null не превращается в фильтр");
+  assert.equal(got.departure, "2026-12");
+});
