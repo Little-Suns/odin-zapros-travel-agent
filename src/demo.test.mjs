@@ -67,3 +67,10 @@ test("демо: пустой день недели не заполняется �
   assert.equal(month.destinations[0].priceRub, Math.min(...all.destinations.map((d) => d.priceRub)));
   for (const d of all.destinations) assert.ok(Date.parse(d.returnAt.slice(0, 10)) - Date.parse(d.arriveLocal.slice(0, 10)) === 3 * 86_400_000);
 });
+
+test("демо: месяц на исходе не уходит в следующий; названия из OpenStreetMap очищены (ревью Codex)", async () => {
+  const lastDay = Date.parse("2026-10-31T12:00:00+03:00");
+  assert.deepEqual((await cheapDestinations({ from: "Москва", departure: "2026-10", stayNights: 3 }, { now: lastDay })).destinations, []);
+  const r = await liveLodging({ city: "Сочи", checkIn: "2026-11-10", nights: 2 });
+  for (const o of r.offers) assert.doesNotMatch(o.title, /[`<>\u0000-\u001f]/);
+});

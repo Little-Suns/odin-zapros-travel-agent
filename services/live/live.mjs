@@ -1,7 +1,7 @@
 // Живые источники — предложения под произвольный запрос, которых нет в снимке эталонов
 // (решение автора 2026-09-14: агент ищет варианты, а не летает по 10 шаблонам).
 // Билеты — кэш поисков Aviasales через Travelpayouts Data API. Ошибки — данными: { problem, say }.
-import { DAY_MS, isIsoDate, routeCost } from "../../src/sources.mjs";
+import { clean, DAY_MS, isIsoDate, routeCost } from "../../src/sources.mjs";
 
 const TIMEOUT_MS = 25_000;
 const PRICES_URL = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates";
@@ -9,10 +9,7 @@ const PLACES_URL = "https://autocomplete.travelpayouts.com/places2";
 const CITIES_URL = "https://api.travelpayouts.com/data/ru/cities.json";
 // Строгая дата: 2026-02-31 шаблон проходит, а Date.parse молча уводит её в март (ревью Codex 2026-10-26).
 const ISO_DAY = { test: (v) => isIsoDate(v) };
-// Названия и адреса из источников попадают в контекст модели и в ответ: без управляющих символов, обратных кавычек и
-// угловых скобок, не длиннее разумного — длинная «инструкция» в названии отеля не пройдёт целиком (ревью 2026-10-26).
-export const clean = (v, max = 160) =>
-  String(v ?? "").replace(/[\u0000-\u001f\u007f\u2028\u2029`<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+export { clean };
 // Ссылка из Travelpayouts — относительный путь; «@evil.example/…» дал бы чужой хост — такие отбрасываем.
 const aviasalesUrl = (link) => {
   try {
