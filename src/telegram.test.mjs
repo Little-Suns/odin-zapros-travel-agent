@@ -1,7 +1,7 @@
 // Самопроверка Telegram-адаптера без сети: сервер и Telegram подменены.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunks, handleCallback, handleMessage, MENU, packageText, stampText, START_TEXT, statusText, stepOf, userIdOf } from "./telegram.mjs";
+import { chunks, formatted, handleCallback, handleMessage, MENU, packageText, stampText, START_TEXT, statusText, stepOf, userIdOf } from "./telegram.mjs";
 
 const sent = () => {
   const log = [];
@@ -78,13 +78,13 @@ test("telegram: /new начинает новый разговор; userId — х
 
 test("telegram: ход работы — шаги из событий, в конце раскрывающаяся цитата; меню кнопками (просьба автора 2026-10-26)", async () => {
   assert.equal(stepOf({ type: "progress", message: "Ход 1: обращаюсь к модели" }), null, "служебные ходы не показываем");
-  assert.equal(stepOf({ type: "progress", message: "Собираю поездку" }), "… Собираю поездку");
+  assert.equal(stepOf({ type: "progress", message: "Собираю поездку" }), "• Собираю поездку");
   assert.equal(stepOf({ type: "tool", name: "plan_trip", status: "ok" }), "✓ Сборка поездки");
   assert.match(statusText(["✓ Сборка поездки"], false).text, /^⏳ Работаю над запросом…\n✓ Сборка поездки$/);
-  const done = statusText(["… Собираю поездку", "✓ Сборка поездки"], true);
-  assert.equal(done.text, "Ход работы — шагов: 2\n… Собираю поездку\n✓ Сборка поездки");
+  const done = statusText(["• Собираю поездку", "✓ Сборка поездки"], true);
+  assert.equal(done.text, "Ход работы — шагов: 2\n• Собираю поездку\n✓ Сборка поездки");
   assert.deepEqual(done.entities, [{ type: "expandable_blockquote", offset: 22, length: 34 }]);
-  assert.equal(done.text.slice(22, 22 + 34), "… Собираю поездку\n✓ Сборка поездки", "смещения — в UTF-16, ровно по шагам");
+  assert.equal(done.text.slice(22, 22 + 34), "• Собираю поездку\n✓ Сборка поездки", "смещения — в UTF-16, ровно по шагам");
   assert.equal(statusText([], true), null);
 
   const { log, send } = sent();
@@ -103,4 +103,12 @@ test("telegram: ход работы — шаги из событий, в кон�
   assert.deepEqual(order.slice(0, 4), ["ответ c1", "поток", "post", "свернуть"], "поток открыт до POST, свёрнут после");
   await handleCallback({ id: "c2", data: "forget", from: { id: 5 }, message: { chat: { id: 3, type: "private" } } }, deps);
   assert.equal(posts[1][1], "Забудь мои прошлые данные");
+});
+
+test("telegram: **жирный**, `код` и заголовки — сущностями, без звёздочек (просьба автора 2026-10-26)", () => {
+  const f = formatted("### Варианты\n1. **Расширить даты** — до 7 дней 🌴 **Сочи** и `OZ-1`");
+  assert.equal(f.text, "Варианты\n1. Расширить даты — до 7 дней 🌴 Сочи и OZ-1");
+  const pick = (e) => f.text.slice(e.offset, e.offset + e.length);
+  assert.deepEqual(f.entities.map((e) => [e.type, pick(e)]), [["bold", "Варианты"], ["bold", "Расширить даты"], ["bold", "Сочи"], ["code", "OZ-1"]], "смещения верны и после эмодзи (UTF-16)");
+  assert.deepEqual(formatted("2 * 3 = 6").entities, [], "одиночная звёздочка — не разметка");
 });

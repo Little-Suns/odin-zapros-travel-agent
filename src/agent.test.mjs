@@ -1248,3 +1248,11 @@ test("book_trip: ссылка на поиск с составом — по да�
   const order = bookTripTool({ code, travelers: [{ name: "Иван Петров", birthDate: "1990-03-12" }, { name: "Анна Петрова", birthDate: "2000-01-01" }] }, { today: "2026-10-26", sessionId: "web:party" });
   assert.match(order.final, /Купить: https:\/\/www\.aviasales\.ru\/search\/MOW2211KZN200\?t=1/);
 });
+
+test("runTurn: голый JSON вызова ask_user в ответе — не показывается, раунд повторяется (Telegram 2026-10-26)", async () => {
+  let calls = 0;
+  const chat = async () => ((calls += 1) === 1 ? { role: "assistant", content: '{\n  "question": "Когда планируете выехать?",\n  "options": [],\n  "allowFreeText": true\n}' } : { role: "assistant", content: "Когда планируете выехать?" });
+  const r = await runTurn({ userText: "хочу к морю", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT });
+  assert.equal(calls, 2);
+  assert.equal(r.reply, "Когда планируете выехать?");
+});

@@ -21,11 +21,11 @@ const TOOL_LABELS = {
   plan_trip: "Сборка поездки", find_tickets: "Поиск дороги", find_lodging: "Поиск жилья", suggest_destinations: "Подбор направлений",
   book_trip: "Оформление", manage_order: "Заказ", ask_user: "Уточняющий вопрос", forget_me: "Память",
 };
-const MARK = { ok: "✓", warning: "!", error: "✕" };
+const MARK = { ok: "✓", warning: "⚠️", error: "✕" };
 /** Строка хода работы из события /stream; служебное «Ход N: обращаюсь к модели» не показываем. */
 export function stepOf(event) {
   if (event?.type === "tool") return `${MARK[event.status] ?? "•"} ${TOOL_LABELS[event.name] ?? event.name}`;
-  if (event?.type === "progress" && typeof event.message === "string" && !/^Ход \d+/.test(event.message)) return `… ${event.message}`;
+  if (event?.type === "progress" && typeof event.message === "string" && !/^Ход \d+/.test(event.message)) return `• ${event.message}`;
   return null;
 }
 /**
@@ -88,6 +88,27 @@ export function packageText(pkg) {
   return [`Пакет поездки`, ...parts, `Итого: ${rub(pkg.totalRub)}`, ...(reference.length ? ["Справочно:", ...reference] : [])].join("\n\n");
 }
 
+/**
+ * Разметка ответа модели — сущностями Telegram, а не parse_mode (просьба автора 2026-10-26: **жирный** приходил звёздочками).
+ * Сущности не ломаются от «<», «_» и прочего в названиях из источников, как сломался бы HTML или MarkdownV2.
+ * Смещения — в UTF-16, как индексы строки JS.
+ */
+export function formatted(text) {
+  let out = "";
+  const entities = [];
+  const re = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|^#{1,6}\s+(.+)$/gm;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    out += text.slice(last, m.index);
+    const inner = (m[1] ?? m[2] ?? m[3]).replace(/\*\*/g, "");
+    entities.push({ type: m[2] !== undefined ? "code" : "bold", offset: out.length, length: inner.length });
+    out += inner;
+    last = re.lastIndex;
+  }
+  return { text: out + text.slice(last), entities };
+}
+
 /** Текст — по абзацам на сообщения не длиннее предела Telegram; абзац длиннее предела режется. */
 export function chunks(text, limit = LIMIT) {
   const out = [];
@@ -132,11 +153,14 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
   const { reply, question, package: pkg } = r.body;
   // Вопрос с вариантами: текст — question.text (в reply те же варианты пронумерованы для каналов без кнопок), варианты — кнопками.
   const options = question?.options?.length ? question.options : null;
-  const messages = [...chunks(options ? question.text : reply), ...chunks(packageText(pkg))];
+  // Режем до разметки: ** не переходят через абзац, а смещения сущностей считаются уже внутри своего сообщения.
+  const messages = [...chunks(options ? question.text : reply).map(formatted), ...chunks(packageText(pkg)).map((text) => ({ text, entities: [] }))];
   const keyboard = options
     ? { reply_markup: { keyboard: options.map((o) => [{ text: o }]), one_time_keyboard: true, resize_keyboard: true } }
     : { reply_markup: { remove_keyboard: true } };
-  for (const [i, m] of messages.entries()) await send(chatId, m, i === messages.length - 1 ? keyboard : {});
+  for (const [i, m] of messages.entries()) {
+    await send(chatId, m.text, { ...(m.entities.length ? { entities: m.entities } : {}), ...(i === messages.length - 1 ? keyboard : {}) });
+  }
 }
 
 /** Нажатие inline-кнопки меню — как сообщение пользователя: новый разговор, пример запроса или «забудь». */
@@ -316,8 +340,11 @@ async function main() {
         await created;
         if (!msgId) return;
         const st = statusText(steps, true);
-        if (!st) await telegram(token, "deleteMessage", { chat_id: chatId, message_id: msgId });
-        else await telegram(token, "editMessageText", { chat_id: chatId, message_id: msgId, text: st.text, entities: st.entities });
+        const r = st
+          ? await telegram(token, "editMessageText", { chat_id: chatId, message_id: msgId, text: st.text, entities: st.entities })
+          : await telegram(token, "deleteMessage", { chat_id: chatId, message_id: msgId });
+        // Не свернулось — в журнал: иначе «где-то цитата, где-то нет» не объяснить (отзыв автора 2026-10-26).
+        if (!r.ok) console.error(`чат ${chatId}: ход работы не свернулся — ${r.description}`);
       },
     };
   };
