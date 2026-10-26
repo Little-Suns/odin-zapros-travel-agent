@@ -1,0 +1,49 @@
+// Самопроверка Telegram-адаптера без сети: сервер и Telegram подменены.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chunks, handleMessage, packageText, START_TEXT } from "./telegram.mjs";
+
+const sent = () => {
+  const log = [];
+  return { log, send: async (chatId, text, extra) => log.push({ chatId, text, extra }) };
+};
+
+test("telegram: ответ сервера — текстом, пакет — отдельным сообщением со ссылками, сессия на чат", async () => {
+  const { log, send } = sent();
+  const asked = [];
+  const pkg = {
+    totalRub: 17977,
+    breakdown: [
+      { component: "transport_out", title: "рейс DP 6843", rub: 12796, checkedAt: "2026-10-25T10:00:00Z", sourceUrl: "https://aviasales.ru/x" },
+      { component: "lodging", title: "Дюжина", rub: 4000, checkedAt: "2026-10-26T15:04:00Z", sourceUrl: "https://ostrovok.ru/h" },
+    ],
+  };
+  await handleMessage({ chat: { id: 42 }, text: " В Казань " }, { post: async (...a) => (asked.push(a), { ok: true, status: 200, body: { reply: "Варианты", package: pkg } }), send });
+  assert.deepEqual(asked, [["tg:42", "В Казань"]]);
+  assert.equal(log[0].text, "Варианты");
+  assert.equal(log[1].text, packageText(pkg));
+  assert.match(log[1].text, /^Пакет поездки\n\nДорога туда: рейс DP 6843 — 12\s796 ₽ \(проверено 25\.10\)\nПроверить сейчас: https:\/\/aviasales\.ru\/x\n\nЖильё: Дюжина — 4\s000 ₽ \(проверено 26\.10\)[\s\S]*Итого: 17\s977 ₽$/);
+  assert.deepEqual(log[1].extra, { reply_markup: { remove_keyboard: true } }, "без вопроса прежние кнопки убираются");
+});
+
+test("telegram: вопрос с вариантами — текст вопроса и кнопки; ошибки сервера — сетевой сбой; /start", async () => {
+  const { log, send } = sent();
+  await handleMessage({ chat: { id: 1 }, text: "к морю" }, { post: async () => ({ ok: true, status: 200, body: { reply: "Куда едем?\n\n1. Анталья\n2. Сочи", question: { text: "Куда едем?", options: ["Анталья", "Сочи"] } } }), send });
+  assert.equal(log[0].text, "Куда едем?");
+  assert.deepEqual(log[0].extra.reply_markup.keyboard, [[{ text: "Анталья" }], [{ text: "Сочи" }]]);
+
+  await handleMessage({ chat: { id: 1 }, text: "ещё" }, { post: async () => ({ ok: false, status: 409, body: null }), send });
+  assert.match(log.at(-1).text, /Ещё собираю ответ/);
+  await handleMessage({ chat: { id: 1 }, text: "ещё" }, { post: async () => ({ ok: false, status: 0, body: null }), send });
+  assert.match(log.at(-1).text, /Не получилось связаться с агентом/);
+  await handleMessage({ chat: { id: 1 }, text: "/start" }, { post: async () => assert.fail("/start не идёт агенту"), send });
+  assert.equal(log.at(-1).text, START_TEXT);
+  await handleMessage({ chat: { id: 1 }, sticker: {} }, { post: async () => assert.fail("не текст"), send });
+  assert.match(log.at(-1).text, /только текст/);
+});
+
+test("telegram: длинный ответ режется по абзацам в предел сообщения", () => {
+  assert.deepEqual(chunks("а\n\nб\n\nв", 4), ["а\n\nб", "в"]);
+  assert.deepEqual(chunks("абвгде", 4), ["абвг", "де"], "абзац длиннее предела режется");
+  assert.deepEqual(chunks(""), []);
+});
