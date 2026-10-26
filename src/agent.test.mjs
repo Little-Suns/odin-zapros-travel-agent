@@ -1205,6 +1205,14 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   const r3 = await runTurn({ userText: "Дешёвый", history: askTurn, snapshot: loadSnapshot(), chat: book, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.doesNotMatch(r3.history.findLast((m) => m.role === "tool").content, /прямой просьбе/, "ответ на ask_user «оформить?» — просьба");
   calls = 0;
+  const askedNames = [
+    { role: "user", content: "оформи дешёвый" },
+    { role: "assistant", content: null, tool_calls: [{ id: "b", type: "function", function: { name: "book_trip<|channel|>commentary", arguments: JSON.stringify({ code: "ZZZZZZ-1" }) } }] },
+    { role: "tool", tool_call_id: "b", name: "book_trip", content: JSON.stringify({ status: "ok", summary: "нужны имена" }) },
+  ];
+  const r5 = await runTurn({ userText: "Иван Петров, 12 марта 1990", history: askedNames, snapshot: loadSnapshot(), chat: book, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r5.history.findLast((m) => m.role === "tool").content, /прямой просьбе/, "ответ на вопрос book_trip об именах — продолжение оформления");
+  calls = 0;
   const sourceSays = [
     { role: "user", content: "в Казань" },
     { role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: "{}" } }] },
