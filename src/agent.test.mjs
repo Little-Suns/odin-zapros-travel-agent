@@ -1208,10 +1208,14 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   const askedNames = [
     { role: "user", content: "оформи дешёвый" },
     { role: "assistant", content: null, tool_calls: [{ id: "b", type: "function", function: { name: "book_trip<|channel|>commentary", arguments: JSON.stringify({ code: "ZZZZZZ-1" }) } }] },
-    { role: "tool", tool_call_id: "b", name: "book_trip", content: JSON.stringify({ status: "ok", summary: "нужны имена" }) },
+    { role: "tool", tool_call_id: "b", name: "book_trip", content: JSON.stringify({ status: "ok", summary: "Для оформления нужны имена и даты рождения 1 путешественников" }) },
   ];
   const r5 = await runTurn({ userText: "Иван Петров, 12 марта 1990", history: askedNames, snapshot: loadSnapshot(), chat: book, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.doesNotMatch(r5.history.findLast((m) => m.role === "tool").content, /прямой просьбе/, "ответ на вопрос book_trip об именах — продолжение оформления");
+  calls = 0;
+  const refused = [askedNames[0], askedNames[1], { ...askedNames[2], content: JSON.stringify({ status: "error", summary: "Вариант не найден" }) }];
+  const r6 = await runTurn({ userText: "а что посмотреть?", history: refused, snapshot: loadSnapshot(), chat: book, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.match(r6.history.findLast((m) => m.role === "tool").content, /прямой просьбе/, "неудачный book_trip согласия не даёт");
   calls = 0;
   const sourceSays = [
     { role: "user", content: "в Казань" },
