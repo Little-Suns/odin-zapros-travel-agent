@@ -1273,6 +1273,9 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   calls = 0;
   const r12 = await runTurn({ userText: "Ян Ли, 01.02.05", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Ян Ли", birthDate: "2005-02-01" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.doesNotMatch(r12.history.findLast((m) => m.role === "tool").content, /не называл/, "короткое имя целиком, «05» — 2005");
+  calls = 0;
+  const r13 = await runTurn({ userText: "Әлихан Нұрланов, 12.03.1990", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Әлихан Нұрланов", birthDate: "1990-03-12" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r13.history.findLast((m) => m.role === "tool").content, /не называл/, "казахские буквы");
 });
 
 test("book_trip: ссылка на поиск с составом — по датам рождения, возраст на день вылета (ревью 2026-10-26)", async () => {

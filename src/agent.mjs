@@ -2324,7 +2324,7 @@ function saidTravelers(text) {
     const [d, mo, y] = m[1] ? [m[1], m[2], m[3]] : m[4] ? [m[6], m[5], m[4]] : [m[7], MONTHS.findIndex((s) => new RegExp(`^${s}`).test(m[8])) + 1, m[9]];
     // Двузначный год — ближайший прошедший: «90» — 1990, «05» — 2005; иначе «00» разрешил бы и 1900 (ревью Codex 2026-10-27).
     const year = y.length === 4 ? y : `${Number(y) <= new Date().getFullYear() % 100 ? 20 : 19}${y}`;
-    people.push({ words: text.slice(from, m.index).match(/[a-zа-я]+/g) ?? [], day: Number(d), month: Number(mo), year });
+    people.push({ words: text.slice(from, m.index).match(/\p{L}+/gu) ?? [], day: Number(d), month: Number(mo), year });
     from = m.index + m[0].length;
   }
   return people;
