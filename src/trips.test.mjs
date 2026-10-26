@@ -302,6 +302,6 @@ test("planTrip: поезда есть, но цену не снять — при�
   const r = await planTrip({ from: "Москва", to: "Казань", dateFrom: "2026-11-21", stayNights: 2, transport: ["train"] }, deps);
   assert.equal(r.variants.length, 0);
   const late = await planTrip({ from: "Москва", to: "Казань", dateFrom: "2026-11-21", stayNights: 2, transport: ["train"], arriveNotAfter: "2026-11-21T23:00:00+03:00" }, deps);
-  assert.doesNotMatch(late.checked[0], /без цены/, "поезд вне окна прибытия — не «есть, но без цены»");
-  assert.match(r.checked[0], /дороги туда с ценой \(train\) на 2026-11-21 нет; без цены — 1: Яндекс показал проверку «Вы не робот» — автоматически цену не снять, расписание и цены — https:\/\/rasp\.yandex\.ru\/search\/train\/\?x/);
+  assert.doesNotMatch(late.checked[0], /цену снять не удалось/, "поезд вне окна прибытия — не «есть, но без цены»");
+  assert.match(r.checked[0], /^Казань: рейсы туда \(train\) на 2026-11-21 есть \(1\), но цену снять не удалось — Яндекс показал проверку «Вы не робот» — автоматически цену не снять; расписание и цены: https:\/\/rasp\.yandex\.ru\/search\/train\/\?x$/);
 });
