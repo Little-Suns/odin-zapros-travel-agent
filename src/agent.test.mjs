@@ -1260,6 +1260,7 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
     ["Иван Петров, 12.03.1990; Анна Сидорова, 05.05.1992", [{ name: "Иван Петров", birthDate: "1992-05-05" }, { name: "Анна Сидорова", birthDate: "1990-03-12" }], "даты перепутаны между людьми"],
     ["Иван Петров, 12.03.2000", [{ name: "Иван Петров", birthDate: "1900-03-12" }], "четырёхзначный год — целиком"],
     ["Иван Петров, 12.03.00", [{ name: "Иван Петров", birthDate: "1900-03-12" }], "«00» — 2000, не 1900"],
+    ["Иван Петров, 12.03.1990", [{ name: "Ивар Петров", birthDate: "1990-03-12" }], "«Ивар» — не падеж «Ивана»"],
   ]) {
     calls = 0;
     const r = await runTurn({ userText, history: askedNames, snapshot: loadSnapshot(), chat: named(travelers), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
