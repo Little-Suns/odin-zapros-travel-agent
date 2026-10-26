@@ -28,8 +28,8 @@
 | FlightRadar24 | Рейсы в реальном времени | Нет | Платный API | Подписка; парсинг ограничен | https://www.flightradar24.com/blog/b2b/flightradar24-api/ |
 | Аэрофлот, S7, Уральские, Nordwind | Рейсы и цены | Да | Публичного API нет — сайт | ToS не проверены | aeroflot.ru, s7.ru, uralairlines.ru, nordwindairlines.ru |
 | Trip.com | Рейсы (в т. ч. China Eastern — со слов автора), отели, поезда в Китае | Да | не проверено | не проверено; доступность из РФ не проверена | https://www.trip.com |
-| РЖД | Поезда и цены | Да | Публичного API нет | не проверено | https://ticket.rzd.ru |
-| Tutu | Поезда и цены | Да | Публичного API нет | не проверено | https://www.tutu.travel/poezda |
+| РЖД | Поезда и цены | Да | Публичного API нет | из нашей сети TLS зависает (2026-10-26) | https://ticket.rzd.ru |
+| Tutu | Поезда и цены | Да | Публичного API нет; поиск партнёрского виджета Travelpayouts `suggest.travelpayouts.com/search?service=tutu_trains` — цены «от» без даты (проверено 2026-10-26, используется) | рабочий | https://www.tutu.travel/poezda |
 | BUSFOR | Междугородние автобусы и цены | Да | Публичного API нет | не проверено | https://busfor.ru |
 
 ## Полная стоимость: жильё и местный транспорт

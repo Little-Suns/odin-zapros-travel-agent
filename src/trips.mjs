@@ -182,6 +182,7 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   if (l && l.freeCancelBefore === null) risks.push("жильё без бесплатной отмены — при смене планов деньги могут не вернуть");
   const stale = [v.out, v.back].map((o) => daysOld(o?.checkedAt?.slice(0, 10), now)).filter((d) => d !== null && d >= 2);
   if (stale.length > 0) risks.push(`цена билетов из кэша ${Math.max(...stale)} дн. назад — может измениться`);
+  if ([v.out, v.back].some((o) => /^Примерная цена Tutu/.test(o?.note ?? ""))) risks.push("цена поезда примерная — «от» по Tutu без привязки к дате, точная — по ссылке");
   if (!v.localTransport && l) risks.push("доезд до жилья не посчитан — его нет в сумме");
   return { why, sacrifices, risks };
 }
