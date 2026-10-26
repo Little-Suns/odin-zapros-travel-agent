@@ -211,7 +211,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     const noPrice = [];
     for (const date of days) {
       const { priced, unpriced } = await legs({ from, to: city.name, date, component: "transport_out" });
-      noPrice.push(...unpriced.filter((o) => modeOk(o, p.transport)));
+      noPrice.push(...unpriced.filter((o) => modeOk(o, p.transport) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter)));
       outs.push(
         ...priced
           .filter((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter))

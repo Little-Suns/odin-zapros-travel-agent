@@ -1036,6 +1036,18 @@ test("defaultChat: шлюз не ответил — повтор, затем р�
     assert.equal(r.content, "ок");
     assert.deepEqual(models, ["основная", "основная", "резерв"]);
 
+    // 401 — ключ не принят, повторы бесполезны; 404 модели — сразу резерв, без повтора той же.
+    for (const [status, expected] of [[401, ["основная"]], [404, ["основная", "резерв"]]]) {
+      models.length = 0;
+      globalThis.fetch = async (url, init) => {
+        const { model } = JSON.parse(init.body);
+        models.push(model);
+        return model === "резерв" ? slowGateway(["ок"], 0)(url, init) : new Response("нет", { status });
+      };
+      await defaultChat({ messages: [], tools: [], models: ["основная", "основная", "резерв"], pausesMs: [0, 0] }).catch(() => null);
+      assert.deepEqual(models, expected, `HTTP ${status}`);
+    }
+
     // Текст уже пошёл в чат, потом обрыв — повтор задвоил бы ответ.
     models.length = 0;
     globalThis.fetch = slowGateway(["нача"], 0, { breakAfter: true });
