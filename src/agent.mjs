@@ -2309,27 +2309,42 @@ function unnamedCity(name, args, convo) {
 }
 
 // Путешественников за пользователя не выдумываем (живой прогон 2026-10-27: на «как удобнее» модель сама вписала
-// «Иван Иванов, 1990-01-01»). Дата рождения — целиком среди дат из сообщений пользователя (дд.мм.гггг, дд.мм.гг,
-// ГГГГ-ММ-ДД, «12 марта 1990»); имя — по первым трём буквам слова: «Анну», «Павла» — те же люди (ревью Codex 2026-10-27).
+// «Иван Иванов, 1990-01-01»). Путешественник принимается, только если в одном сообщении пользователя перед его датой
+// рождения (дд.мм.гггг, дд.мм.гг, ГГГГ-ММ-ДД, «12 марта 1990») и после предыдущей даты есть каждое слово имени — целиком
+// или с другим окончанием: «Анну», «Петра» (ревью Codex 2026-10-27). Беглую гласную («Павла») не узнаём — агент переспросит.
 const MONTHS = ["январ", "феврал", "март", "апрел", "ма[йя]", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр"];
-function saidDates(text) {
-  const key = (d, m, y) => `${Number(d)}.${Number(m)}.${String(y).slice(-2)}`;
-  const dates = new Set();
-  for (const [, d, m, y] of text.matchAll(/(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/g)) dates.add(key(d, m, y));
-  for (const [, y, m, d] of text.matchAll(/(\d{4})-(\d{2})-(\d{2})/g)) dates.add(key(d, m, y));
-  for (const [, d, mon, y] of text.matchAll(new RegExp(`(\\d{1,2})\\s+(${MONTHS.join("|")})\\S*\\s+(\\d{4})`, "g")))
-    dates.add(key(d, MONTHS.findIndex((s) => new RegExp(`^${s}`).test(mon)) + 1, y));
-  return dates;
+const DATE_RE = new RegExp(
+  `(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4}|\\d{2})(?!\\d)|(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})\\s+(${MONTHS.join("|")})\\S*\\s+(\\d{4})`,
+  "g",
+);
+function saidTravelers(text) {
+  const people = [];
+  let from = 0;
+  for (const m of text.matchAll(DATE_RE)) {
+    const [d, mo, y] = m[1] ? [m[1], m[2], m[3]] : m[4] ? [m[6], m[5], m[4]] : [m[7], MONTHS.findIndex((s) => new RegExp(`^${s}`).test(m[8])) + 1, m[9]];
+    people.push({ words: text.slice(from, m.index).match(/[a-zа-я]+/g) ?? [], day: Number(d), month: Number(mo), year: String(y) });
+    from = m.index + m[0].length;
+  }
+  return people;
 }
+// Одно слово с другим окончанием: общее начало — всё, кроме последней буквы более длинного («Иван» ≠ «Иванов»).
+const sameWord = (a, b) => {
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i += 1;
+  return i >= 3 && i >= Math.max(a.length, b.length) - 1;
+};
 function unsaidTravelers(name, args, convo) {
   if (name !== "book_trip" || !Array.isArray(args?.travelers)) return undefined;
   const norm = (t) => String(t ?? "").toLowerCase().replace(/ё/g, "е");
-  const said = convo.filter((m) => m.role === "user").map((m) => norm(m.content)).join(" ");
-  const dates = saidDates(said);
+  const said = convo.filter((m) => m.role === "user").flatMap((m) => saidTravelers(norm(m.content)));
   const unsaid = args.travelers.filter((t) => {
     const words = norm(t?.name).split(/[\s-]+/).filter((w) => w.length >= 2);
     const [y, m, d] = String(t?.birthDate ?? "").split("-");
-    return words.length === 0 || words.some((w) => !said.includes(w.slice(0, 3))) || !dates.has(`${Number(d)}.${Number(m)}.${String(y).slice(-2)}`);
+    return !said.some(
+      (p) =>
+        p.day === Number(d) && p.month === Number(m) && (p.year.length === 4 ? p.year === y : String(y).slice(2) === p.year) &&
+        words.length > 0 && words.every((w) => p.words.some((u) => sameWord(w, u))),
+    );
   });
   if (unsaid.length === 0) return undefined;
   return {
