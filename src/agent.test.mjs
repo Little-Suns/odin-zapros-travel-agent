@@ -829,3 +829,10 @@ test("runTurn: suggest_destinations сам завершает ход вопро�
   assert.deepEqual(r.question.options, ["Аланья"]);
   assert.match(r.reply, /Аланья \(TR\): 2026-11-22[\s\S]*Куда едем\?/);
 });
+
+test("planTripTool: «с ребёнком» без возраста — модель получает вопрос для ask_user, а не ошибку", async () => {
+  const r = await planTripTool({ from: "Москва", to: "Сочи", dateFrom: "2026-11-22", stayNights: 7, children: 1 }, {});
+  assert.equal(r.status, "warning");
+  assert.match(r.summary, /Сколько лет ребёнку/);
+  assert.match(r.next, /ask_user/);
+});

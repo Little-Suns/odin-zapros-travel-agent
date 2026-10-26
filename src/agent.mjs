@@ -831,6 +831,12 @@ export async function searchLodgingLiveTool(args) {
 // ---- инструменты задач (решение автора 2026-09-14): перебор и расчёт в коде, модели — текст и карточка ----
 
 const rubText = (n) => `${Math.round(n)} ₽`;
+// Жильё одной строкой с тем, по чему его сравнивают (ТЗ О3): питание, отмена, тип места.
+const lodgingText = (o) =>
+  `${o.title} — ${rubText(o.price.amount)}` +
+  `${o.breakfast ? ", с завтраком" : ""}` +
+  `${o.freeCancelBefore ? `, бесплатная отмена до ${o.freeCancelBefore.slice(0, 10)}` : o.freeCancelBefore === null ? ", без бесплатной отмены" : ""}` +
+  `${o.privateRoom === false ? ", кровать в общем номере" : ""}`;
 const hoursText = (m) => `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`;
 
 // Карточка пакета для веб-чата — из тех же предложений, что описаны модели. В историю модели не попадает:
@@ -845,6 +851,14 @@ function packageOf(offers) {
 
 export async function planTripTool(args, deps) {
   const result = await planTrip(args ?? {}, deps);
+  if (result.ask) {
+    return {
+      status: "warning",
+      summary: result.ask,
+      next: "Задай этот вопрос через ask_user с allowFreeText: true и повтори plan_trip с childrenAges из ответа",
+      problem: result.problem,
+    };
+  }
   if (result.problem) {
     return {
       status: "error",
@@ -865,7 +879,8 @@ export async function planTripTool(args, deps) {
     (v) =>
       `${v.label}: ${rubText(v.totalRub)}, ${v.city}, в дороге ${hoursText(v.travelMinutes)}, ночей на месте ${v.nights}. ` +
       `Туда: ${v.out.title} — ${rubText(v.out.price.amount)}. Обратно: ${v.back.title} — ${rubText(v.back.price.amount)}.` +
-      (v.lodging ? ` Жильё: ${v.lodging.title} — ${rubText(v.lodging.price.amount)}.` : "") +
+      (v.travelers > 1 ? ` Путешественников: ${v.travelers}, билеты посчитаны на всех.` : "") +
+      (v.lodging ? ` Жильё: ${lodgingText(v.lodging)}.` : "") +
       (v.localTransport ? ` ${v.localTransport.title} — ${rubText(v.localTransport.price.amount)} (ориентировочно).` : "") +
       (v.dayPlan ? ` ${v.dayPlan.title}.` : "") +
       (v.notes.length > 0 ? ` Важно: ${v.notes.join("; ")}.` : ""),
@@ -958,7 +973,7 @@ export async function findLodgingTool(args) {
   if (result.offers.length === 0) {
     return {
       status: "warning",
-      summary: `Жилья по условиям нет (${result.region.name}, ${args?.checkIn} — ${result.checkOut})`,
+      summary: `Жилья по условиям нет (${result.region.name}, ${args?.checkIn} — ${result.checkOut})${result.dropped?.length ? `; отсеяно ${result.dropped.join(", ")}` : ""}`,
       next: "Предложи пользователю ослабить одно условие; варианты не выдумывай",
     };
   }
@@ -967,7 +982,7 @@ export async function findLodgingTool(args) {
     status: "ok",
     summary:
       `Жильё: ${result.region.name}, ${args?.checkIn} — ${result.checkOut}: ` +
-      shown.map((o) => `${o.title} — ${rubText(o.price.amount)}${o.privateRoom ? "" : ", кровать в общем номере"}`).join("; "),
+      shown.map(lodgingText).join("; "),
     next: "Покажи пользователю варианты этими числами; карточка самого дешёвого уже в чате. Цены примерные — проверить по ссылкам",
     package: packageOf([shown[0]]),
   };
@@ -1338,7 +1353,8 @@ async function dispatchTool(name, args, snapshot, askUserCount, tools = TOOLS, s
 export const TASK_PROMPT = `Ты — агент по подбору поездок сервиса «О!дин запрос». Отвечай по-русски, коротко, без разметки.
 Искать, складывать и проверять правила сам не пытайся — это делает код в инструментах. Твоя работа:
 1. Вытащи из сообщения параметры: откуда; куда или «любая другая страна»; дата или окно выезда; на сколько ночей или дата
-возвращения; сколько человек; багаж; отдельный номер; лимиты бюджета; окна времени; цель поездки; приоритет.
+возвращения; сколько взрослых; дети и их возраст (children, childrenAges); животные (withPets); багаж; отдельный номер;
+бесплатная отмена, завтрак; лимиты бюджета; окна времени; цель поездки; приоритет. «С ребёнком» — это children: 1.
 2. Если не хватает того, без чего поездку не собрать (откуда, когда, на сколько), — задай один вопрос через ask_user.
 Остальное бери по умолчанию: один человек, ручная кладь, приоритет — дешевле. «Дешево», «бюджетно» — приоритет уже назван.
 Вид транспорта из запроса («только самолётом», «без поездов», «на автобусе») передавай в transport — это жёсткое условие.
@@ -1381,7 +1397,12 @@ export const TASK_TOOLS = [
           ...TRIP_WHERE,
           stayNights: { type: "integer", minimum: 0, maximum: 14, description: "Сколько ночей провести на месте; 0 — вернуться в тот же день" },
           returnDate: { type: "string", description: "Дата выезда обратно, YYYY-MM-DD — вместо stayNights, если названа" },
-          guests: { type: "integer", minimum: 1, maximum: 6, description: "Число путешественников; по умолчанию 1" },
+          guests: { type: "integer", minimum: 1, maximum: 6, description: "Число взрослых; по умолчанию 1" },
+          children: { type: "integer", minimum: 0, maximum: 4, description: "Сколько детей едет, даже если возраст не назван" },
+          childrenAges: { type: "array", items: { type: "integer", minimum: 0, maximum: 17 }, maxItems: 4, description: "Возраст каждого ребёнка; с детьми номер только отдельный" },
+          withPets: { type: "boolean", description: "Едут с животным: «с собакой», «с котом» — только жильё, где можно с животными" },
+          freeCancellation: { type: "boolean", description: "Нужна бесплатная отмена" },
+          breakfast: { type: "boolean", description: "Нужен завтрак" },
           privateRoomOnly: { type: "boolean", description: "Жильё только отдельным номером" },
           maxLodgingPerNightRub: { type: "number", minimum: 0, description: "Лимит на жильё за ночь, ₽" },
           maxTransportRub: { type: "number", minimum: 0, description: "Лимит на дорогу туда и обратно, ₽" },
@@ -1421,7 +1442,11 @@ export const TASK_TOOLS = [
           city: { type: "string", description: "Город по-русски" },
           checkIn: { type: "string", description: "Дата заезда, YYYY-MM-DD" },
           nights: { type: "integer", minimum: 1, maximum: 30, description: "Число ночей" },
-          guests: { type: "integer", minimum: 1, maximum: 6, description: "Число гостей; по умолчанию 1" },
+          guests: { type: "integer", minimum: 1, maximum: 6, description: "Число взрослых; по умолчанию 1" },
+          childrenAges: { type: "array", items: { type: "integer", minimum: 0, maximum: 17 }, maxItems: 4, description: "Возраст каждого ребёнка; с детьми номер только отдельный" },
+          withPets: { type: "boolean", description: "Едут с животным: «с собакой», «с котом» — только жильё, где можно с животными" },
+          freeCancellation: { type: "boolean", description: "Нужна бесплатная отмена" },
+          breakfast: { type: "boolean", description: "Нужен завтрак" },
           privateRoomOnly: { type: "boolean", description: "Только отдельный номер" },
           maxDistanceKm: { type: "number", minimum: 0, description: "Не дальше этого расстояния от центра, км" },
         },
