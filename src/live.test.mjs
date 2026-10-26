@@ -131,19 +131,21 @@ test("liveSchedule: цена поезда — из Tutu по экспресс-к
       to: { title: "Казань", code: "s9623141", codes: { express: toExpress } },
       departure, arrival: departure.replace("T0", "T1"), tickets_info: { places: [] },
     });
-    return json({ segments: [seg("130Х", "2026-11-21T00:20:00+03:00", "2060500"), seg("999Я", "2026-11-21T05:00:00+03:00", "2060500")] });
+    const dated = { ...seg("002Й", "2026-11-21T20:40:00+03:00", "2060500"), tickets_info: { places: [{ price: { whole: 3100 }, currency: "RUB" }] } };
+    return json({ segments: [seg("130Х", "2026-11-21T00:20:00+03:00", "2060500"), seg("999Я", "2026-11-21T05:00:00+03:00", "2060500"), dated] });
   };
   const asked = [];
   const r = await liveSchedule(
     { from: "Москва", to: "Казань", date: "2026-11-21" },
     {
-      tutu: async (q) => (asked.push(q), { prices: new Map([["130Х", [{ name: "плацкарт", amount: 1683 }, { name: "купе", amount: 2368 }]]]), url: "https://www.tutu.ru/poezda/rasp_d.php?nnst1=2000003&nnst2=2060500" }),
+      tutu: async (q) => (asked.push(q), { prices: new Map([["130Х", [{ name: "плацкарт", amount: 1683 }, { name: "купе", amount: 2368 }]], ["002Й", [{ name: "купе", amount: 2616 }]]]), url: "https://www.tutu.ru/poezda/rasp_d.php?nnst1=2000003&nnst2=2060500" }),
       trainTariffs: async () => ({ problem: "капча" }),
       now: Date.parse("2026-11-20T00:00:00+03:00"),
     },
   );
   assert.deepEqual(asked, [{ fromStation: "2000003", toStation: "2060500" }], "один запрос на пару вокзалов");
-  const [priced, missing] = r.offers;
+  const [priced, missing, dated] = r.offers;
+  assert.deepEqual(dated.price, { amount: 3100, currency: "RUB" }, "цена Яндекса на дату не заменяется примерной Tutu");
   assert.deepEqual(priced.price, { amount: 1683, currency: "RUB" });
   assert.match(priced.note, /^Примерная цена Tutu — «от», без привязки к дате; точную на 2026-11-21 проверь по ссылке\. Классы: плацкарт от 1683 ₽, купе от 2368 ₽$/);
   assert.equal(priced.sourceUrl, "https://www.tutu.ru/poezda/rasp_d.php?nnst1=2000003&nnst2=2060500");
