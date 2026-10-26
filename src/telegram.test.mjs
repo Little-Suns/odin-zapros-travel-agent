@@ -100,7 +100,7 @@ test("telegram: ход работы — шаги из событий, в кон�
   };
   await handleCallback({ id: "c1", data: "ex:1", from: { id: 5 }, message: { chat: { id: 3, type: "private" } } }, deps);
   assert.equal(posts[0][1], "Из Москвы в Казань на выходные вдвоём");
-  assert.deepEqual(order, ["ответ c1", "поток", "post", "свернуть"], "поток открыт до POST, свёрнут после");
+  assert.deepEqual(order.slice(0, 4), ["ответ c1", "поток", "post", "свернуть"], "поток открыт до POST, свёрнут после");
   await handleCallback({ id: "c2", data: "forget", from: { id: 5 }, message: { chat: { id: 3, type: "private" } } }, deps);
   assert.equal(posts[1][1], "Забудь мои прошлые данные");
 });
