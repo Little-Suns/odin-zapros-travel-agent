@@ -560,10 +560,13 @@ export async function suggestDestinations(p = {}, deps = LIVE_SOURCES) {
       const month = d.departAt?.slice(0, 7) ?? p.departure.slice(0, 7);
       groups.set(month, [...(groups.get(month) ?? []), i]);
     });
-    for (const [month, idx] of groups) {
-      const got = await weatherOf(deps, idx.map((i) => items[i]), windowOf(month, p.stayNights), only);
-      idx.forEach((i, k) => (out[i] = got[k]));
-    }
+    // Месяцы независимы — запросы параллельно, а не друг за другом (ревью 2026-10-26).
+    await Promise.all(
+      [...groups].map(async ([month, idx]) => {
+        const got = await weatherOf(deps, idx.map((i) => items[i]), windowOf(month, p.stayNights), only);
+        idx.forEach((i, k) => (out[i] = got[k]));
+      }),
+    );
     return out;
   };
   const limit = p.limit ?? 5;
