@@ -496,6 +496,12 @@ test("liveEuropeTrains: самый дешёвый поезд дня с цено�
   assert.equal(o.arriveAt, "2026-11-01T04:47:00+01:00");
   assert.match(o.title, /^поезд 605-729, Берлин 23:29 → Мюнхен 04:47 \(\+1\), 5 ч 18 мин в пути, пересадок: 1$/);
   assert.deepEqual(o.price, { amount: 2324, currency: "RUB" });
+  // Ночь перевода часов (25.10.2026, 03:00 → 02:00): 23:00 летнего + 5 ч = 03:00 зимнего, а не 04:00.
+  const dstState = { moduleList: [{ props: { seoLowestPrice: [{ priceDay: 20261024, amount: { price: 10, currency: "USD" }, transportNumber: "N1", departureTime: "23:00", duration: 300, transfersCount: 0 }] } }] };
+  const dst = await liveEuropeTrains({ from: "Берлин", to: "Мюнхен", date: "2026-10-24" }, { ...deps, now: 0, page: async () => ({ html: `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialState: dstState } } })}</script>` }) });
+  assert.equal(dst.offers[0].departAt, "2026-10-24T23:00:00+02:00");
+  assert.equal(dst.offers[0].arriveAt, "2026-10-25T03:00:00+01:00");
+  assert.match((await liveEuropeTrains({ from: "Берлин", to: "Мюнхен", date: "2026-10-31" }, { ...deps, rate: async () => null })).say, /Курс ЦБ сейчас недоступен/);
   const far = await liveEuropeTrains({ from: "Берлин", to: "Мюнхен", date: "2026-11-20" }, deps);
   assert.match(far.say, /цены есть только до 31\.10; расписание и цены: https:\/\/www\.trip\.com\/trains\/germany\/route\/berlin-to-munich\//);
 });
