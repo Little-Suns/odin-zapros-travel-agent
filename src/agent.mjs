@@ -14,7 +14,7 @@ import { searchOffers, priceRub } from "./snapshot.mjs";
 import { pricePackage, comparePackages } from "./pricing.mjs";
 import { routeCost, departureBoard, nearbyDates, placesForGoal, PLACE_GOALS, DAY_MS } from "./sources.mjs";
 import { liveFlights, liveLodging, liveSchedule, liveScheduleAbroad } from "./live.mjs";
-import { findTickets, planTrip } from "./trips.mjs";
+import { findTickets, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
 
 // Защита от зацикливания, а не норма. Цель PRD «полный пакет не больше чем за 3 уточнения» мерит прогон
 // (scenarios/eval.mjs). Жёсткий запрет на четвёртый вопрос заставлял агента угадывать там, где по правилам
@@ -885,6 +885,44 @@ export async function planTripTool(args, deps) {
   };
 }
 
+export async function suggestDestinationsTool(args, deps) {
+  const result = await suggestDestinations(args ?? {}, deps);
+  if (result.problem) {
+    return {
+      status: "error",
+      summary: result.say,
+      next: "Проверь параметры по схеме и повтори один раз; если снова не выйдет — скажи пользователю, что подобрать направления сейчас не удалось",
+      problem: result.problem,
+    };
+  }
+  const checked = result.checked.length > 0 ? ` Отсеяно: ${result.checked.join("; ")}.` : "";
+  if (result.destinations.length === 0) {
+    return {
+      status: "warning",
+      summary: `Подходящих направлений не нашлось.${checked}`,
+      next: "Скажи пользователю, что отсеяно и почему, и предложи ослабить одно условие (месяц, время в пути, бюджет); города не выдумывай",
+    };
+  }
+  // Текст и кнопки собирает код, а не модель: в живом прогоне 2026-10-26 модель назвала перелёт «поездом», холодное море —
+  // подходящим под «тёплое», и вопрос задала текстом без кнопок. Ход завершается этим вопросом, как после ask_user.
+  const ds = result.destinations;
+  const place = (d) => `${d.city}${d.countryCode ? ` (${d.countryCode})` : ""}`;
+  const warm = ds.filter((d) => d.warmSea === true).length;
+  const seaLine = args?.warmSea !== true ? "" : warm === 0 ? `Тёплого моря (${WARM_SEA_LABEL}) с такими условиями не нашлось — ниже ближайшее, что есть.` : `Тёплое море (${WARM_SEA_LABEL}): ${warm} из ${ds.length}.`;
+  const text = [
+    `Подобрал направления по самым дешёвым билетам туда-обратно. Цены — из кэша Aviasales, полная сумма с жильём будет после выбора.${seaLine ? ` ${seaLine}` : ""}`,
+    ...ds.map((d, i) => `${i + 1}. ${place(d)}: ${d.why.join("; ")}. Цена билетов: ${d.sourceUrl}`),
+    "Куда едем?",
+  ].join("\n\n");
+  return {
+    status: "ok",
+    summary: ds.map((d, i) => `${i + 1}. ${place(d)}: ${d.why.join("; ")}`).join(" | ") + checked,
+    next: "Ход завершён вопросом «Куда едем?». После выбора — plan_trip с to = выбранный город, dateFrom = дата выезда из его строки и stayNights из этого вызова",
+    question: text,
+    options: ds.map((d) => d.city),
+  };
+}
+
 export async function findTicketsTool(args, deps) {
   const result = await findTickets(args ?? {}, deps);
   if (result.problem) {
@@ -1240,7 +1278,7 @@ export function validateToolArgs(name, args) {
   return schema ? schemaProblems(schema, args ?? {}) : [];
 }
 
-async function dispatchTool(name, args, snapshot, askUserCount, tools = TOOLS) {
+async function dispatchTool(name, args, snapshot, askUserCount, tools = TOOLS, sources) {
   // Модель может назвать инструмент не из своего набора (старый мелкий поиск) — выполнять его нельзя.
   if (!tools.some((t) => t.function.name === name)) {
     return { status: "error", summary: `Неизвестный инструмент «${name}»`, next: "Используй только инструменты из своего списка" };
@@ -1275,11 +1313,13 @@ async function dispatchTool(name, args, snapshot, askUserCount, tools = TOOLS) {
     case "search_lodging_live":
       return searchLodgingLiveTool(args);
     case "plan_trip":
-      return planTripTool(args);
+      return planTripTool(args, sources);
     case "find_tickets":
-      return findTicketsTool(args);
+      return findTicketsTool(args, sources);
     case "find_lodging":
-      return findLodgingTool(args);
+      return findLodgingTool(args, sources);
+    case "suggest_destinations":
+      return suggestDestinationsTool(args, sources);
     case "ask_user":
       return askUserTool(args, askUserCount);
     default:
@@ -1304,6 +1344,7 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 Вид транспорта из запроса («только самолётом», «без поездов», «на автобусе») передавай в transport — это жёсткое условие.
 3. Поездка туда и обратно — plan_trip; только билеты — find_tickets; только жильё — find_lodging. Визаран — выезд в другую
 страну и обратно: plan_trip с abroadOnly и без to. «Выехать до 17-го» — окно выезда с ближайшего дня по 16-е.
+Не знает, куда ехать («к тёплому морю», «куда-нибудь недорого») — suggest_destinations; город сам не придумывай.
 4. Покажи результат: варианты, их суммы, разницу в рублях и часах, что не посчитано и почему. Все числа, даты и названия —
 только из результата инструмента. Цены живые и примерные: перед покупкой их надо проверить по ссылкам в карточке.
 5. Если в результате есть «Важно: спроси…» — задай этот вопрос через ask_user и повтори вызов с ответом.
@@ -1389,6 +1430,31 @@ export const TASK_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "suggest_destinations",
+      description:
+        "Когда пользователь не назвал, куда ехать: подбирает 3–5 направлений из самых дешёвых билетов туда-обратно и для каждого " +
+        "считает цену, время в пути и погоду на даты (для моря — температуру воды). Порядок и причины считает код.",
+      parameters: {
+        type: "object",
+        properties: {
+          from: { type: "string", description: "Город отправления по-русски" },
+          departure: { type: "string", description: "Когда выезд: день YYYY-MM-DD или месяц YYYY-MM («в ноябре» — месяц)" },
+          stayNights: { type: "integer", minimum: 1, maximum: 30, description: "Сколько ночей на месте" },
+          warmSea: { type: "boolean", description: "Нужно тёплое море: «к морю», «пляж», «купаться»" },
+          shortTravel: { type: "boolean", description: "«Без долгих перелётов», «недалеко» без числа часов" },
+          maxTravelHours: { type: "number", minimum: 1, description: "Названный предел времени в пути в одну сторону, ч" },
+          maxTicketsRub: { type: "number", minimum: 0, description: "Лимит на билеты туда-обратно на человека, ₽" },
+          abroadOnly: { type: "boolean", description: "Только за границу" },
+          transport: TRIP_WHERE.transport,
+        },
+        required: ["from", "departure", "stayNights"],
+        additionalProperties: false,
+      },
+    },
+  },
   TOOLS.find((t) => t.function.name === "ask_user"),
 ];
 
@@ -1396,6 +1462,7 @@ const TOOL_PROGRESS = {
   plan_trip: "Собираю поездку: дорога, жильё, варианты",
   find_tickets: "Ищу поезда, автобусы и билеты",
   find_lodging: "Ищу жильё",
+  suggest_destinations: "Подбираю направления: цены, дорога, погода",
   search_offers: "Ищу предложения в снимке",
   price_package: "Считаю пакет",
   route_cost: "Считаю доезд",
@@ -1591,6 +1658,8 @@ export async function runTurn({
   // Набор инструментов и промпт: сервер отдаёт TASK_TOOLS и TASK_PROMPT, прогон метрик пока — прежние TOOLS и SYSTEM_PROMPT.
   tools = TOOLS,
   systemPrompt = SYSTEM_PROMPT,
+  // Живые источники инструментов задач; тесты подставляют свои, по умолчанию — настоящие.
+  sources,
   onEvent = () => {},
   // Ходов на полный пакет стало больше: к поиску и расчёту добавились план по дням (find_places)
   // и сравнение вариантов (compare_packages), которых PRD требует, а раньше не было. На восьми
@@ -1703,7 +1772,7 @@ export async function runTurn({
             "если снова не получится — не повторяй ещё раз, отвечай без этого инструмента",
         };
       }
-      if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools);
+      if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources);
 
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,
       // иначе пользователь увидит только текст ответа без проверяемого пакета.
@@ -1715,6 +1784,8 @@ export async function runTurn({
         askUserCount += 1;
         askedQuestion = result;
       }
+      // Выбор направления — тоже вопрос с кнопками, но не уточнение: в лимит уточнений не идёт.
+      if (name === "suggest_destinations" && result.status === "ok") askedQuestion = result;
       if (Array.isArray(result.problems)) problems.push(...result.problems.map((p) => `${name}: ${p}`));
       if (typeof result.problem === "string") problems.push(`${name}: ${result.problem}`);
 

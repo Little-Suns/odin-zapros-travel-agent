@@ -1,7 +1,7 @@
 // Живые источники — предложения под произвольный запрос, которых нет в снимке эталонов
 // (решение автора 2026-09-14: агент ищет варианты, а не летает по 10 шаблонам).
 // Билеты — кэш поисков Aviasales через Travelpayouts Data API. Ошибки — данными: { problem, say }.
-import { DAY_MS, routeCost } from "./sources.mjs";
+import { DAY_MS, isIsoDate, routeCost } from "./sources.mjs";
 
 const TIMEOUT_MS = 25_000;
 const PRICES_URL = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates";
@@ -197,6 +197,75 @@ export async function liveFlights({ from, to, date, dateTo, component = "transpo
   }
   const offers = [...byId.values()].sort((a, b) => a.price.amount - b.price.amount);
   return { offers, origin, destination, days };
+}
+
+// ---- Вдохновение: самые дешёвые направления туда и обратно, когда город назначения не назван ----
+// Решение автора 2026-10-26: кандидаты — из кэша билетов, не из головы модели. Запрос на весь месяц без обратной даты отдаёт
+// 900 самых дешёвых поездок любой длины — 38 городов дешевле 15 тыс. ₽, Анталья только поездками на 50 дней (проверено
+// 2026-10-26). Поэтому спрашиваем точную поездку: выезд и обратно через stayNights, unique=true — по варианту на город
+// (~150 городов из Москвы). Месяц — четыре выезда: 1, 8, 15 и 22 числа.
+// ponytail: четыре выезда в месяц — выборка, а не каждый день; дешёвый вылет 3-го числа может не попасть.
+const MONTH_DEPARTURE_DAYS = ["01", "08", "15", "22"];
+
+/**
+ * from — город вылета по-русски; departure — день YYYY-MM-DD или месяц YYYY-MM; stayNights — ночей на месте.
+ * Успех: { origin, destinations: [{ city, countryCode, coordinates, priceRub, departAt, returnAt, nights, minutesTo,
+ * minutesBack, transfers, transfersBack, sourceUrl, checkedAt }] } — по одному самому дешёвому варианту на город, по возрастанию цены.
+ * Неудача: { problem, say }.
+ */
+export async function cheapDestinations({ from, departure, stayNights, abroadOnly = false } = {}) {
+  const token = process.env.TRAVELPAYOUTS_TOKEN;
+  if (!token) return { problem: "нет TRAVELPAYOUTS_TOKEN в переменных окружения", say: "Живой поиск направлений сейчас недоступен." };
+  if (typeof from !== "string" || !from.trim()) return { problem: "from — нужен город вылета", say: "Не понял, откуда лететь." };
+  if (!(isIsoDate(departure) || isIsoDate(`${departure}-01`) && departure?.length === 7)) {
+    return { problem: "departure — YYYY-MM-DD или YYYY-MM, настоящая дата", say: "Не понял, когда ехать." };
+  }
+  if (!Number.isInteger(stayNights) || stayNights < 1) return { problem: "stayNights — целое от 1", say: "Не понял, на сколько поездка." };
+
+  const today = new Date().toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.parse(today) + DAY_MS).toISOString().slice(0, 10);
+  // Текущий месяц после 22-го: выборка пуста, но завтра ещё можно уехать (ревью 2026-10-26).
+  const sample = [...MONTH_DEPARTURE_DAYS.map((d) => `${departure}-${d}`), ...(tomorrow.startsWith(departure) ? [tomorrow] : [])];
+  const days = departure.length === 10 ? [departure] : [...new Set(sample)].filter((d) => d > today).sort();
+  if (days.length === 0) return { problem: `месяц ${departure} уже прошёл`, say: "Этот месяц уже почти прошёл — назови следующий." };
+  const [origin, cities] = await Promise.all([findCity(from), cityDirectory()]);
+  if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
+  if (cities.problem) return { problem: cities.problem, say: "Справочник городов сейчас не ответил — повтори чуть позже." };
+  const answers = await Promise.all(
+    days.map((d) =>
+      getJson(
+        `${PRICES_URL}?origin=${origin.code}&departure_at=${d}&return_at=${new Date(Date.parse(d) + stayNights * DAY_MS).toISOString().slice(0, 10)}` +
+          `&one_way=false&unique=true&sorting=price&limit=1000&currency=rub&token=${token}`,
+      ),
+    ),
+  );
+  const ok = answers.filter((a) => a.json?.success === true);
+  if (ok.length === 0) return { problem: `направления: ${answers[0]?.problem ?? "источник ответил без success"}`, say: "Живой источник билетов не ответил." };
+
+  const best = new Map();
+  for (const f of ok.flatMap((a) => a.json.data ?? [])) {
+    if (typeof f?.price !== "number" || typeof f.departure_at !== "string" || typeof f.return_at !== "string" || typeof f.link !== "string") continue;
+    if (Date.parse(f.departure_at) <= Date.now() || f.destination === origin.code) continue;
+    const city = cities.get(f.destination);
+    if (abroadOnly && (!city?.countryCode || city.countryCode === origin.countryCode)) continue;
+    if (best.has(f.destination) && best.get(f.destination).priceRub <= f.price) continue;
+    best.set(f.destination, {
+      city: city?.name ?? f.destination,
+      countryCode: city?.countryCode ?? null,
+      coordinates: city?.coordinates ?? null,
+      priceRub: f.price,
+      departAt: f.departure_at,
+      returnAt: f.return_at,
+      nights: Math.round((Date.parse(f.return_at.slice(0, 10)) - Date.parse(f.departure_at.slice(0, 10))) / DAY_MS),
+      minutesTo: Number(f.duration_to ?? NaN),
+      minutesBack: Number(f.duration_back ?? NaN),
+      transfers: f.transfers ?? null,
+      transfersBack: f.return_transfers ?? null,
+      sourceUrl: `https://www.aviasales.ru${f.link}`,
+      checkedAt: parseLink(f.link).cacheDate,
+    });
+  }
+  return { origin, destinations: [...best.values()].sort((a, b) => a.priceRub - b.priceRub) };
 }
 
 // ---- Яндекс Расписания: поезда, автобусы и рейсы между городами, в том числе между странами ----

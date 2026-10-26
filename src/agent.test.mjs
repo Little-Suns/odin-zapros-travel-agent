@@ -29,6 +29,7 @@ import {
   TASK_PROMPT,
   TASK_TOOLS,
   planTripTool,
+  suggestDestinationsTool,
   buildPackage,
   defaultChat,
   searchFlightsLiveTool,
@@ -705,7 +706,27 @@ test("runTurn: служебная разметка gpt-oss в имени инс�
 });
 
 test("TASK_TOOLS: у модели только инструменты задач и уточнение", () => {
-  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "find_lodging", "find_tickets", "plan_trip"]);
+  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "find_lodging", "find_tickets", "plan_trip", "suggest_destinations"]);
+  assert.deepEqual(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, shortTravel: true }), []);
+  assert.match(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11" })[0], /stayNights/);
+});
+
+test("suggestDestinationsTool: города и числа — из результата кода, сбой источника — ошибкой с причиной", async () => {
+  const deps = {
+    cheapDestinations: async () => ({
+      destinations: [{ city: "Анталья", countryCode: "TR", coordinates: { lat: 36.9, lon: 30.7 }, priceRub: 20000, sourceUrl: "https://www.aviasales.ru/search/MOW1011AYT17111", departAt: "2026-11-10T08:00:00+03:00", returnAt: "2026-11-17T20:00:00+03:00", nights: 7, minutesTo: 240, transfers: 0, checkedAt: "2026-10-25" }],
+    }),
+    weatherFor: async ({ only }) => ({ results: [only === "sea" ? { sea: { c: 24, basis: "прогноз" } } : { air: { maxC: 22, rainyDays: 1, days: 8, basis: "прогноз" } }] }),
+  };
+  const ok = await suggestDestinationsTool({ from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true }, deps);
+  assert.equal(ok.status, "ok");
+  assert.match(ok.summary, /Анталья \(TR\).*20000 ₽.*море 24 °C/);
+  assert.match(ok.question, /Тёплое море \(от 24 °C\): 1 из 1\.[\s\S]*1\. Анталья \(TR\): .*туда 4 ч, прямой[\s\S]*Куда едем\?$/);
+  assert.deepEqual(ok.options, ["Анталья"]);
+  assert.match(ok.question, /Цена билетов: https:\/\/www\.aviasales\.ru\/search\/MOW1011AYT17111/, "у цены — ссылка на источник");
+  const down = await suggestDestinationsTool({ from: "Москва", departure: "2026-11", stayNights: 7 }, { cheapDestinations: async () => ({ problem: "HTTP 500", say: "Живой источник билетов не ответил." }) });
+  assert.equal(down.status, "error");
+  assert.equal(down.problem, "HTTP 500");
 });
 
 test("runTurn с инструментами задач: старый мелкий поиск модели недоступен", async () => {
@@ -786,4 +807,21 @@ test("живой билет находится по id в расчёте пак�
     if (realToken === undefined) delete process.env.TRAVELPAYOUTS_TOKEN;
     else process.env.TRAVELPAYOUTS_TOKEN = realToken;
   }
+});
+test("runTurn: suggest_destinations сам завершает ход вопросом с кнопками — модель не пересказывает направления", async () => {
+  let calls = 0;
+  const chat = async () => {
+    calls += 1;
+    return { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "suggest_destinations", arguments: JSON.stringify({ from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true }) } }] };
+  };
+  const sources = {
+    cheapDestinations: async () => ({
+      destinations: [{ city: "Аланья", countryCode: "TR", coordinates: { lat: 36.5, lon: 32 }, priceRub: 23072, departAt: "2026-11-22T08:00:00+03:00", returnAt: "2026-11-29T20:00:00+03:00", nights: 7, minutesTo: 295, transfers: 0, checkedAt: "2026-10-24" }],
+    }),
+    weatherFor: async ({ only }) => ({ results: [only === "sea" ? { sea: { c: 24, basis: "среднее" } } : { air: { maxC: 22, rainyDays: 8, days: 30, basis: "среднее" } }] }),
+  };
+  const r = await runTurn({ userText: "хочу к тёплому морю в ноябре", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources });
+  assert.equal(calls, 1, "после выбора направлений модель второй раз не зовётся");
+  assert.deepEqual(r.question.options, ["Аланья"]);
+  assert.match(r.reply, /Аланья \(TR\): 2026-11-22[\s\S]*Куда едем\?/);
 });
