@@ -137,7 +137,7 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
     const heard = await transcribe(msg.voice.file_id);
     if (!heard.text) return send(chatId, `Не разобрал голосовое: ${heard.problem}. Попробуйте ещё раз или напишите текстом.`, {});
     text = heard.text;
-    await send(chatId, `🎙 ${text}`, {});
+    for (const part of chunks(`🎙 ${text}`)) await send(chatId, part, {});
   }
   if (!text) return send(chatId, "Я понимаю текст и голосовые — опишите поездку словами.", {});
   if (text === "/start" || text === "/help" || text === "/menu") return send(chatId, START_TEXT, { reply_markup: MENU });
