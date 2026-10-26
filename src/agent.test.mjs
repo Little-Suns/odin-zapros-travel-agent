@@ -23,6 +23,7 @@ import {
   departureBoardTool,
   validateToolArgs,
   compactHistory,
+  findLodgingTool,
 } from "./agent.mjs";
 import {
   ASK_USER_GUARD,
@@ -727,9 +728,9 @@ test("suggestDestinationsTool: города и числа — из резуль�
   const ok = await suggestDestinationsTool({ from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true }, deps);
   assert.equal(ok.status, "ok");
   assert.match(ok.summary, /Анталья \(TR\).*20000 ₽.*море 24 °C/);
-  assert.match(ok.question, /Тёплое море \(от 24 °C\): 1 из 1\.[\s\S]*1\. Анталья \(TR\): .*туда 4 ч, прямой[\s\S]*Куда едем\?$/);
+  assert.match(ok.question, /Тёплое море \(от 24 °C\): 1 из 1\.[\s\S]*\*\*1\. Анталья \(TR\)\*\*\n[\s\S]*туда 4 ч, прямой[\s\S]*Куда едем\?$/);
   assert.deepEqual(ok.options, ["Анталья"]);
-  assert.match(ok.question, /Цена билетов: https:\/\/www\.aviasales\.ru\/search\/MOW1011AYT17111/, "у цены — ссылка на источник");
+  assert.match(ok.question, /цена билетов: https:\/\/www\.aviasales\.ru\/search\/MOW1011AYT17111/, "у цены — ссылка на источник");
   const down = await suggestDestinationsTool({ from: "Москва", departure: "2026-11", stayNights: 7 }, { cheapDestinations: async () => ({ problem: "HTTP 500", say: "Живой источник билетов не ответил." }) });
   assert.equal(down.status, "error");
   assert.equal(down.problem, "HTTP 500");
@@ -841,7 +842,7 @@ test("runTurn: suggest_destinations сам завершает ход вопро�
   const r = await runTurn({ userText: "хочу к тёплому морю в ноябре", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources });
   assert.equal(calls, 1, "после выбора направлений модель второй раз не зовётся");
   assert.deepEqual(r.question.options, ["Аланья"]);
-  assert.match(r.reply, /Аланья \(TR\): 2026-11-22[\s\S]*Куда едем\?/);
+  assert.match(r.reply, /Аланья \(TR\)\*\*\n- 2026-11-22[\s\S]*Куда едем\?/);
 });
 
 test("planTripTool: «с ребёнком» без возраста — модель получает вопрос для ask_user, а не ошибку", async () => {
@@ -1281,4 +1282,12 @@ test("город за пользователя не выбирается; null �
   const s2 = await runTurn({ userText: "к морю", snapshot: loadSnapshot(), chat: suggest, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources });
   assert.doesNotMatch(s2.history.find((m) => m.role === "tool").content, /дороже null/, "null не превращается в фильтр");
   assert.equal(got.departure, "2026-12");
+});
+
+test("findLodgingTool: в сводке — названия и ссылки, а не номера по порядку (Telegram 2026-10-26: «0 — 7164 ₽»)", async () => {
+  const r = await findLodgingTool({ city: "Сочи", checkIn: "2026-11-10", nights: 2 });
+  assert.equal(r.status, "ok");
+  assert.doesNotMatch(r.summary, /: 0 — /);
+  assert.match(r.summary, new RegExp(r.package.breakdown[0].title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(r.summary, /ссылка: https?:\/\//);
 });

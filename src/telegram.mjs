@@ -81,12 +81,15 @@ export function stampText(checkedAt, demo = false) {
 export function packageText(pkg) {
   const line = (b, price) => {
     const stamp = stampText(b.checkedAt, b.demo);
-    return `${COMPONENTS[b.component] ?? b.component}: ${b.title} — ${price}${stamp ? ` (${stamp})` : ""}${b.sourceUrl ? `\nПроверить сейчас: ${b.sourceUrl}` : ""}`;
+    // Название из источника — без знаков разметки: карточка идёт через formatted, и чужое «[текст](адрес)» стало бы ссылкой.
+    const title = String(b.title ?? "").replace(/[[\]*`|#]/g, "");
+    const link = b.sourceUrl ? `\n[проверить сейчас](${b.sourceUrl})` : "";
+    return `**${COMPONENTS[b.component] ?? b.component}** — ${price}\n${title}${stamp ? `\n*${stamp}*` : ""}${link}`;
   };
   const parts = (pkg?.breakdown ?? []).map((b) => line(b, rub(b.rub)));
   const reference = (pkg?.reference ?? []).map((b) => line(b, typeof b.rub === "number" ? `${rub(b.rub)}, вне суммы` : "вне суммы"));
   if (parts.length + reference.length === 0) return "";
-  return [`Пакет поездки`, ...parts, `Итого: ${rub(pkg.totalRub)}`, ...(reference.length ? ["Справочно:", ...reference] : [])].join("\n\n");
+  return [`🧳 **Пакет поездки**`, ...parts, `💰 **Итого: ${rub(pkg.totalRub)}**`, ...(reference.length ? ["**Справочно:**", ...reference] : [])].join("\n\n");
 }
 
 /**
@@ -95,17 +98,33 @@ export function packageText(pkg) {
  * Смещения — в UTF-16, как индексы строки JS.
  */
 export function formatted(text) {
+  // Полотно читать тяжело (отзыв автора 2026-10-26): таблиц в Telegram нет — строки ячеек через «·», разделитель таблицы
+  // выбрасываем; пункты списка — «•». Как renderMarkdown веб-чата.
+  text = String(text ?? "")
+    .split("\n")
+    .filter((l) => !/^\s*\|[\s|:-]+\|\s*$/.test(l))
+    .map((l) => (/^\s*\|.*\|\s*$/.test(l) ? l.split("|").map((c) => c.trim()).filter(Boolean).join(" · ") : l.replace(/^(\s*)[-*]\s+/, "$1• ")))
+    .join("\n");
   let out = "";
   const entities = [];
-  const re = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|^#{1,6}\s+(.+)$/gm;
+  const re = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|^#{1,6}\s+(.+)$|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"]+)|(?<![*\p{L}\d])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![*\p{L}\d])/gmu;
   let last = 0;
   let m;
   while ((m = re.exec(text))) {
     out += text.slice(last, m.index);
-    const inner = m[3] !== undefined ? m[3].replace(/\*\*/g, "") : m[1] ?? m[2]; // внутри `кода` звёздочки — буквально
-    entities.push({ type: m[2] !== undefined ? "code" : "bold", offset: out.length, length: inner.length });
-    out += inner;
     last = re.lastIndex;
+    let inner;
+    let entity;
+    if (m[4] !== undefined) [inner, entity] = [m[4].replace(/\*\*/g, ""), { type: "text_link", url: m[5] }];
+    else if (m[6] !== undefined) {
+      // Адрес источника — короткой ссылкой «проверить», как в веб-чате: полный адрес Aviasales — три строки мусора.
+      const url = m[6].replace(/[.,;:!?)]+$/, "");
+      last -= m[6].length - url.length; // хвостовая пунктуация — обычным текстом
+      [inner, entity] = ["проверить", { type: "text_link", url }];
+    } else if (m[7] !== undefined) [inner, entity] = [m[7], { type: "italic" }];
+    else [inner, entity] = [m[3] !== undefined ? m[3].replace(/\*\*/g, "") : m[1] ?? m[2], { type: m[2] !== undefined ? "code" : "bold" }]; // внутри `кода` звёздочки — буквально
+    entities.push({ ...entity, offset: out.length, length: inner.length });
+    out += inner;
   }
   return { text: out + text.slice(last), entities };
 }
@@ -164,7 +183,7 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
   // Вопрос с вариантами: текст — question.text (в reply те же варианты пронумерованы для каналов без кнопок), варианты — кнопками.
   const options = question?.options?.length ? question.options : null;
   // Режем до разметки: ** не переходят через абзац, а смещения сущностей считаются уже внутри своего сообщения.
-  const messages = [...chunks(options ? question.text : reply).map(formatted), ...chunks(packageText(pkg)).map((text) => ({ text, entities: [] }))];
+  const messages = [...chunks(options ? question.text : reply).map(formatted), ...chunks(packageText(pkg)).map(formatted)];
   const keyboard = options
     ? { reply_markup: { keyboard: options.map((o) => [{ text: o }]), one_time_keyboard: true, resize_keyboard: true } }
     : { reply_markup: { remove_keyboard: true } };
@@ -245,7 +264,7 @@ async function main() {
   // Telegram отвечает ok: false и на 429 — ждём retry_after и повторяем; не вышло — в журнал, а не молча (ревью 2026-10-26).
   const send = async (chatId, text, extra) => {
     for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const r = await telegram(token, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, ...extra });
+      const r = await telegram(token, "sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...extra });
       if (r.ok) return r;
       if (attempt === 3 || !r.parameters?.retry_after) {
         console.error(`чат ${chatId}: сообщение не доставлено — ${r.description}`);
@@ -357,7 +376,7 @@ async function main() {
               draft += event.text;
               if (Date.now() - lastDraft > 800 && draft.length <= 4096) {
                 lastDraft = Date.now();
-                telegram(token, "sendMessageDraft", { chat_id: chatId, draft_id: draftId, text: draft });
+                telegram(token, "sendMessageDraft", { chat_id: chatId, draft_id: draftId, ...formatted(draft) });
               }
               continue;
             }

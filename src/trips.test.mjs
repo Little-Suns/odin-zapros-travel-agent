@@ -159,6 +159,23 @@ test("suggestDestinations: без моря — вон, прохладное — 
   assert.equal(anySea.destinations.length, 5);
 });
 
+test("suggestDestinations: названа страна — только её города; нет таких — пометка, а не чужие (Telegram 2026-10-26, Казахстан)", async () => {
+  const deps = fakeDestinations();
+  const inner = deps.cheapDestinations;
+  deps.cheapDestinations = async (q) => {
+    const r = await inner(q);
+    return { destinations: r.destinations.map((d) => ({ ...d, countryCode: "RU" })).concat([
+      { ...r.destinations[0], city: "Алматы", countryCode: "KZ", priceRub: 30000 }, { ...r.destinations[0], city: "Астана", countryCode: "KZ", priceRub: 25000 },
+    ]).sort((a, b) => a.priceRub - b.priceRub) };
+  };
+  const kz = await suggestDestinations({ from: "Екатеринбург", departure: "2026-11-10", stayNights: 2, country: "kz" }, deps);
+  assert.deepEqual(kz.destinations.map((x) => x.city), ["Астана", "Алматы"]);
+  const none = await suggestDestinations({ from: "Екатеринбург", departure: "2026-11-10", stayNights: 2, country: "UZ" }, deps);
+  assert.deepEqual(none.destinations, []);
+  assert.match(none.checked.join(), /в UZ на эти даты направлений в кэше билетов нет/);
+  assert.match((await suggestDestinations({ from: "Екатеринбург", departure: "2026-11-10", stayNights: 2, country: "Казахстан" }, deps)).problem, /двухбуквенный/);
+});
+
 test("suggestDestinations: сбой источника — данными с причиной", async () => {
   const r = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7 }, { cheapDestinations: async () => ({ problem: "HTTP 500", say: "Живой источник билетов не ответил." }) });
   assert.deepEqual(r, { problem: "HTTP 500", say: "Живой источник билетов не ответил." });

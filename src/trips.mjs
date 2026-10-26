@@ -584,6 +584,10 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
       say: "Подбирать направления я умею только по авиабилетам. Назови город — соберу поездку поездом или автобусом.",
     };
   }
+  const country = p.country === undefined ? null : String(p.country).trim().toUpperCase();
+  if (country !== null && !/^[A-Z]{2}$/.test(country)) {
+    return { problem: "country — двухбуквенный код страны ISO, например KZ", say: "Не понял, в какой стране искать." };
+  }
   const limitHours = p.maxTravelHours ?? (p.shortTravel === true ? SHORT_TRAVEL_HOURS : null);
   const offers = await deps.cheapDestinations({ from: p.from, departure: p.departure, stayNights: p.stayNights, abroadOnly: p.abroadOnly === true, maxMinutes: limitHours ? limitHours * 60 : null, departureUntil: p.departureUntil ?? null });
   if (offers.problem) return { problem: offers.problem, say: offers.say };
@@ -594,7 +598,13 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
     return pool.filter(keep);
   };
   const limitH = p.maxTravelHours ?? (p.shortTravel === true ? SHORT_TRAVEL_HOURS : null);
+  // «Куда угодно в Казахстане» (Telegram 2026-10-26: без фильтра агент выдал Самару, Уфу и Москву) — только эта страна.
+  // Отсеянные города других стран не перечисляем: их сотни.
   let pool = offers.destinations;
+  if (country) {
+    pool = pool.filter((d) => d.countryCode === country);
+    if (pool.length === 0) checked.push(`в ${country} на эти даты направлений в кэше билетов нет`);
+  }
   // Предел — в каждую сторону: короткий рейс туда и 12 часов обратно — это «долгий перелёт» (ревью 2026-10-26).
   if (limitH) pool = drop(pool, (d) => d.minutesTo <= limitH * 60 && d.minutesBack <= limitH * 60, `дольше ${limitH} ч в пути`);
   if (p.maxTicketsRub !== undefined) pool = drop(pool, (d) => d.priceRub <= p.maxTicketsRub, `билеты дороже ${p.maxTicketsRub} ₽`);
