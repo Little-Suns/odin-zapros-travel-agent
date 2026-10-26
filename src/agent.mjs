@@ -1822,8 +1822,8 @@ export async function defaultChat({ onDelta, models = MODEL_CHAIN, pausesMs = RE
     } catch (e) {
       // Текст ответа уже ушёл пользователю — повтор задвоил бы его; честнее отдать ошибку. Ключ не принят — не починит никто.
       if (streamed || i === models.length - 1 || e.status === 401 || e.status === 403) throw e;
-      // Остальные 4xx (кроме 429) — запрос не по вкусу этой модели: её повтор не поможет, сразу следующая.
-      if (e.status >= 400 && e.status < 500 && e.status !== 429) {
+      // Остальные 4xx (кроме 408 и 429 — они временные) — запрос не по вкусу этой модели: её повтор не поможет, сразу следующая.
+      if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
         while (i + 1 < models.length - 1 && models[i + 1] === models[i]) i += 1;
         continue;
       }

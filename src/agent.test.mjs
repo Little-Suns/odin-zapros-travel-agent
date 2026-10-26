@@ -1037,7 +1037,7 @@ test("defaultChat: шлюз не ответил — повтор, затем р�
     assert.deepEqual(models, ["основная", "основная", "резерв"]);
 
     // 401 — ключ не принят, повторы бесполезны; 404 модели — сразу резерв, без повтора той же.
-    for (const [status, expected] of [[401, ["основная"]], [404, ["основная", "резерв"]]]) {
+    for (const [status, expected] of [[401, ["основная"]], [404, ["основная", "резерв"]], [408, ["основная", "основная", "резерв"]]]) {
       models.length = 0;
       globalThis.fetch = async (url, init) => {
         const { model } = JSON.parse(init.body);
