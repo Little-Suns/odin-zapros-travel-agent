@@ -3,7 +3,7 @@
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
 import { DAY_MS, PLACE_GOALS, placesForGoal, weatherFor } from "./sources.mjs";
-import { airportCoordinates, cheapDestinations, findCity, liveFlights, liveLodging, liveRoundTrips, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
+import { airportCoordinates, cheapDestinations, findCity, liveChinaTrains, liveFlights, liveLodging, liveRoundTrips, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_WINDOW_DAYS = 4;
@@ -15,7 +15,7 @@ const inWindow = (iso, notBefore, notAfter) =>
 
 export const LIVE_SOURCES = {
   liveFlights, liveLodging, liveSchedule, nearestForeignCities, placesForGoal, findCity, liveTaxi, airportCoordinates, cheapDestinations, weatherFor,
-  liveRoundTrips,
+  liveRoundTrips, liveChinaTrains,
 };
 
 // Откуда и куда едет такси: аэропорт — по коду из справочника; вокзал и автовокзал — центр города с пометкой,
@@ -52,8 +52,9 @@ function legFinder(deps) {
     if (!memo.has(key)) {
       memo.set(
         key,
-        Promise.all([deps.liveSchedule(q), deps.liveFlights(q)]).then(([ground, air]) => ({
-          priced: [...(ground.offers ?? []), ...(air.offers ?? [])].filter((o) => rub(o) !== null).sort((a, b) => rub(a) - rub(b)),
+        // Поезда Китая — trip.com (у Расписаний их нет); не Китай — источник сразу отвечает пустым списком.
+        Promise.all([deps.liveSchedule(q), deps.liveFlights(q), deps.liveChinaTrains?.(q) ?? { offers: [] }]).then(([ground, air, china]) => ({
+          priced: [...(ground.offers ?? []), ...(air.offers ?? []), ...(china.offers ?? [])].filter((o) => rub(o) !== null).sort((a, b) => rub(a) - rub(b)),
           unpriced: (ground.offers ?? []).filter((o) => rub(o) === null),
         })),
       );
@@ -183,6 +184,7 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   const stale = [v.out, v.back].map((o) => daysOld(o?.checkedAt?.slice(0, 10), now)).filter((d) => d !== null && d >= 2);
   if (stale.length > 0) risks.push(`цена билетов из кэша ${Math.max(...stale)} дн. назад — может измениться`);
   if ([v.out, v.back].some((o) => /^Примерная цена Tutu/.test(o?.note ?? ""))) risks.push("цена поезда примерная — «от» по Tutu без привязки к дате, точная — по ссылке");
+  if ([v.out, v.back].some((o) => /^Поезд и цена — как сегодня/.test(o?.note ?? ""))) risks.push("поезд по Китаю — время и цена как сегодня по trip.com, расписание на вашу дату проверьте по ссылке");
   if (!v.localTransport && l) risks.push("доезд до жилья не посчитан — его нет в сумме");
   return { why, sacrifices, risks };
 }

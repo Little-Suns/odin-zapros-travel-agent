@@ -691,14 +691,15 @@ export async function serpFromPage(url) {
     const first = page.waitForResponse(isSerp, { timeout: 45_000 }).catch(() => null);
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 40_000 });
     await first;
-    // Цены могут досчитываться несколькими ответами — ждём ответ с search_finished, но не дольше 15 с.
-    for (let i = 0; i < 15; i += 1) {
+    // Цены могут досчитываться несколькими ответами — ждём ответ с search_finished, но не дольше 30 с: Шанхай досчитался
+    // за 17,8 с (2026-10-26), и при прежних 15 с недосчитанный ответ без отелей выглядел как «жилья нет».
+    for (let i = 0; i < 30; i += 1) {
       if ((await Promise.all(answers)).some((j) => j?.search_finished)) break;
       await page.waitForTimeout(1000);
     }
     const got = (await Promise.all(answers)).filter(Boolean);
-    const serp = got.findLast((j) => j.search_finished) ?? got.at(-1);
-    return serp ? { serp } : { problem: "страница выдачи Ostrovok не прислала отели" };
+    const serp = got.findLast((j) => j.search_finished);
+    return serp ? { serp } : { problem: got.length > 0 ? "выдача Ostrovok не досчиталась за 30 с" : "страница выдачи Ostrovok не прислала отели" };
   } catch (e) {
     return { problem: `страница выдачи Ostrovok: ${String(e.message).split("\n")[0]}` };
   } finally {
@@ -904,3 +905,77 @@ export async function liveTaxi({ city, arrival, departure, lodging }, deps = { t
     },
   };
 }
+
+// ---- Поезда Китая: страница маршрута trip.com (решение автора 2026-10-26) ----
+// Проверено 2026-10-26: /trains/china/route/<a>-to-<b>/ открыта в robots.txt и отдаёт __NEXT_DATA__ обычным запросом.
+// В TrainList.todayRoutes — ближайшие ~10 поездов от текущего момента (номер, время, длительность, цена от, USD), в RouteDetail —
+// сводка (первый и последний поезд, поездов в день). Расписания на дату в открытом доступе нет: поиск trip.com на дату — за
+// защитой от роботов, 12306 — тоже. Решение автора: поезда «как сегодня» ставим на нужную дату с пометкой.
+const TRIP_TRAINS = "https://www.trip.com/trains/china/route";
+async function tripComPage(url) {
+  try {
+    const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0", "Accept-Language": "en-US" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (res.status === 404) return { problem: `маршрута нет на trip.com: ${url}`, notFound: true };
+    if (!res.ok) return { problem: `trip.com ответил HTTP ${res.status}` };
+    return { html: await res.text() };
+  } catch (e) {
+    return { problem: `trip.com: ${e.message}` };
+  }
+}
+const durationMin = (s) => (Number(s.match(/(\d+)h/)?.[1] ?? 0) * 60) + Number(s.match(/(\d+)m/)?.[1] ?? 0);
+
+export async function liveChinaTrains({ from, to, date, component = "transport_out" } = {}, { page = tripComPage, rate = rubPerUnit, cities = cityDirectory, now = Date.now() } = {}) {
+  if (!ISO_DAY.test(date ?? "")) return { problem: "date — нужна дата YYYY-MM-DD", say: "Не понял дату поездки." };
+  const [a, b] = await Promise.all([findCity(from), findCity(to)]);
+  if (a.problem || b.problem || a.countryCode !== "CN" || b.countryCode !== "CN") return { offers: [] }; // не Китай — не наш источник
+  const dir = await cities();
+  const slug = (c) => (dir.problem ? null : dir.get(c.code)?.nameEn?.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, ""));
+  const [sa, sb] = [slug(a), slug(b)];
+  if (!sa || !sb) return { problem: "нет английского названия города для адреса trip.com", say: "Поезда Китая сейчас не найти." };
+  const url = `${TRIP_TRAINS}/${sa}-to-${sb}/`;
+  const got = await page(url);
+  if (got.problem) return { problem: got.problem, say: got.notFound ? "У trip.com нет поездов на этом маршруте." : "trip.com сейчас не ответил." };
+  let state;
+  try {
+    state = JSON.parse(got.html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)[1]).props.pageProps.initialState;
+  } catch {
+    return { problem: "trip.com: на странице нет данных маршрута", say: "trip.com сейчас не ответил." };
+  }
+  const list = state.components?.find((c) => Array.isArray(c?.props?.todayRoutes))?.props;
+  const s = state.components?.find((c) => c?.props?.routeSummaries)?.props?.routeSummaries ?? {};
+  const usd = await rate("USD");
+  if (!list || !usd) return { problem: !list ? "trip.com: нет списка поездов" : "нет курса USD", say: "Поезда Китая сейчас не найти." };
+  const summary = [s.TrainNumPerDay && `поездов в день: ${s.TrainNumPerDay.value}`, s.FirstTrain && `первый ${s.FirstTrain.value}, последний ${s.LastTrain?.value}`]
+    .filter(Boolean).join(", ");
+  const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
+  const seen = new Set();
+  const offers = list.todayRoutes
+    .filter((t) => typeof t?.trainNumber === "string" && /^\d\d:\d\d$/.test(t.departTime ?? "") && typeof t.lowestPrice?.price === "number" && t.lowestPrice.currency === "USD")
+    .filter((t) => !seen.has(t.trainNumber) && seen.add(t.trainNumber))
+    .map((t) => {
+      const departAt = `${date}T${t.departTime}:00+08:00`;
+      const minutes = durationMin(t.interval ?? "");
+      const arriveAt = new Date(Date.parse(departAt) + minutes * 60_000 + 8 * 3_600_000).toISOString().slice(0, 19) + "+08:00";
+      const days = arriveAt.slice(0, 10) > date ? " (+1)" : "";
+      return {
+        id: `live_tripcom_${component === "transport_back" ? "back" : "out"}_${t.trainNumber}_${date}`,
+        component,
+        title: `поезд ${t.trainNumber}, ${t.departName} ${t.departTime} → ${t.arrivalName} ${arriveAt.slice(11, 16)}${days}, ${minutes >= 60 ? `${Math.floor(minutes / 60)} ч ` : ""}${minutes % 60 ? `${minutes % 60} мин ` : ""}в пути`,
+        route: { from: a.name, to: b.name },
+        country: "CN",
+        transport: "train",
+        number: t.trainNumber,
+        departAt,
+        arriveAt,
+        price: { amount: Math.round(t.lowestPrice.price * usd), currency: "RUB" },
+        priceCovers: { travelers: 1, date },
+        note: `Поезд и цена — как сегодня (${list.todayDate?.slice(0, 10)}) по trip.com: ${t.lowestPrice.showPrice} за самое дешёвое место; на ${date} расписание и цену проверь по ссылке${summary ? `. Маршрут: ${summary}` : ""}`,
+        sourceUrl: url,
+        checkedAt,
+        live: true,
+      };
+    })
+    .filter((o) => minutesOk(o) && Date.parse(o.departAt) > now);
+  return { offers, origin: a, destination: b };
+}
+const minutesOk = (o) => Date.parse(o.arriveAt) > Date.parse(o.departAt);
