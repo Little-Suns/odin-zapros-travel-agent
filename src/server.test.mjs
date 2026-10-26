@@ -37,15 +37,23 @@ const SERVER_PATH = join(here, "server.mjs");
 // server.mjs читает SESSIONS_DB_FILE один раз при импорте — задаём ДО импорта, как и
 // src/contract.test.mjs, чтобы самопроверка не писала в настоящий data/sessions.db приложения.
 process.env.SESSIONS_DB_FILE = ":memory:";
+process.env.TELEGRAM_API_KEY = "токен-бота-для-теста"; // ключ бота сервер считает при импорте
 const { createApp, processMessage } = await import("./server.mjs");
+const { botKey } = await import("./auth.mjs");
 
 
-function postJson(base, path, payload) {
+// Чат — только после входа (решение автора 2026-10-26): тесты входят один раз и шлют куку.
+let cookie = "";
+function postJson(base, path, payload, headers = {}) {
   return fetch(`${base}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}), ...headers },
     body: JSON.stringify(payload),
   });
+}
+async function registerAs(login) {
+  const res = await fetch(`${base}/auth/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login, password: "пароль-для-теста" }) });
+  return { res, cookie: (res.headers.get("set-cookie") ?? "").split(";")[0] };
 }
 
 // ==== часть 1: приём сообщения, поток событий, статика — createApp({runTurn}) в этом же процессе ====
@@ -72,6 +80,7 @@ async function fakeRunTurn({ userText, history = [], onEvent }) {
 const app = createApp({ runTurn: fakeRunTurn });
 await new Promise((resolve) => app.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${app.address().port}`;
+cookie = (await registerAs(`tester${Date.now()}`)).cookie;
 
 await test("POST /message — приём сообщения: reply от подделки модели, история копится в SQLite между запросами", async () => {
   const sid = `msg-${randomUUID()}`;
@@ -103,7 +112,7 @@ await test("POST /message — кириллица, разрезанная TCP-ч�
   const port = app.address().port;
   const raw = await new Promise((resolve, reject) => {
     const sock = connect(port, "127.0.0.1", () => {
-      sock.write(`POST /message HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`);
+      sock.write(`POST /message HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nCookie: ${cookie}\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`);
       sock.write(body.subarray(0, cut));
       setTimeout(() => sock.write(body.subarray(cut)), 30);
     });
@@ -126,7 +135,7 @@ await test("POST /message — без sessionId это 400, а не падени�
 await test("GET /stream — события хода доходят как есть (включая недокументированный тип) и совпадают с ответом POST; обрыв клиентом не роняет сервер", async () => {
   const sid = `sse-${randomUUID()}`;
   const controller = new AbortController();
-  const streamRes = await fetch(`${base}/stream?sessionId=${sid}`, { signal: controller.signal });
+  const streamRes = await fetch(`${base}/stream?sessionId=${sid}`, { signal: controller.signal, headers: { Cookie: cookie } });
   assert.equal(streamRes.status, 200);
   assert.match(streamRes.headers.get("content-type") ?? "", /text\/event-stream/);
 
@@ -185,6 +194,50 @@ await test("POST /message — тело больше MAX_BODY_BYTES: чистый
   // Сервер и это же соединение(-пул) пережили обрыв — следующий обычный запрос отрабатывает штатно
   const after = await postJson(base, "/message", { sessionId: sid, text: "обычное сообщение" });
   assert.equal(after.status, 200);
+});
+
+await test("вход: без куки — 401; регистрация, вход, выход; чужой Origin и не-JSON — отказ; чужой аккаунт не видит разговор", async () => {
+  const anon = await fetch(`${base}/message`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: "s", text: "привет" }) });
+  assert.equal(anon.status, 401);
+  assert.equal((await fetch(`${base}/stream?sessionId=s`)).status, 401);
+
+  const login = `user${Date.now()}`;
+  const reg = await registerAs(login);
+  assert.equal(reg.res.status, 201);
+  assert.match(reg.res.headers.get("set-cookie") ?? "", /HttpOnly; SameSite=Strict/);
+  assert.equal((await registerAs(login)).res.status, 409, "логин занят");
+  const me = await fetch(`${base}/auth/me`, { headers: { Cookie: reg.cookie } });
+  assert.deepEqual(await me.json(), { login });
+  const bad = await fetch(`${base}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login, password: "неверный-пароль" }) });
+  assert.equal(bad.status, 401);
+  const good = await fetch(`${base}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login, password: "пароль-для-теста" }) });
+  assert.equal(good.status, 200);
+
+  const cross = await postJson(base, "/message", { sessionId: "s", text: "привет" }, { Origin: "https://evil.example" });
+  assert.equal(cross.status, 403, "запрос с чужого сайта");
+  const plain = await fetch(`${base}/message`, { method: "POST", headers: { "Content-Type": "text/plain", Cookie: cookie }, body: JSON.stringify({ sessionId: "s", text: "привет" }) });
+  assert.equal(plain.status, 415);
+
+  // Один и тот же sessionId у двух аккаунтов — два разных разговора.
+  const shared = `shared-${randomUUID()}`;
+  await postJson(base, "/message", { sessionId: shared, text: "секрет первого" });
+  await postJson(base, "/message", { sessionId: shared, text: "второй пишет" }, { Cookie: reg.cookie });
+  const second = runTurnCalls.find((c) => c.userText === "второй пишет");
+  assert.equal(second.history.length, 0, "чужая история не видна");
+
+  await fetch(`${base}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: reg.cookie }, body: "{}" });
+  assert.equal((await fetch(`${base}/auth/me`, { headers: { Cookie: reg.cookie } })).status, 401, "после выхода кука не действует");
+});
+
+await test("бот входит ключом от токена: аккаунт — хэш пользователя Telegram; чужой ключ или голый id — 401", async () => {
+  const key = botKey("токен-бота-для-теста");
+  const tg = "tg-" + "a".repeat(32);
+  const ok = await fetch(`${base}/message`, { method: "POST", headers: { "Content-Type": "application/json", "X-Bot-Key": key }, body: JSON.stringify({ sessionId: "tg:1", text: "привет", userId: tg }) });
+  assert.equal(ok.status, 200);
+  const wrongKey = await fetch(`${base}/message`, { method: "POST", headers: { "Content-Type": "application/json", "X-Bot-Key": "0".repeat(64) }, body: JSON.stringify({ sessionId: "tg:1", text: "привет", userId: tg }) });
+  assert.equal(wrongKey.status, 401);
+  const bareId = await fetch(`${base}/message`, { method: "POST", headers: { "Content-Type": "application/json", "X-Bot-Key": key }, body: JSON.stringify({ sessionId: "tg:1", text: "привет", userId: "12345" }) });
+  assert.equal(bareId.status, 401, "голый id Telegram — не аккаунт");
 });
 
 await test("статика: GET / отдаёт web/index.html", async () => {
@@ -327,17 +380,20 @@ await test("сессия переживает перезапуск процес�
   const sid = `restart-${randomUUID()}`;
 
   const a = await spawnServer();
-  const r1 = await postJson(a.base, "/message", { sessionId: sid, text: "первый ход перед перезапуском" });
+  // Вход — в базе дочернего процесса: кука переживает перезапуск вместе с файлом.
+  const reg = await fetch(`${a.base}/auth/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login: `restart${Date.now()}`, password: "пароль-для-теста" }) });
+  const own = { Cookie: (reg.headers.get("set-cookie") ?? "").split(";")[0] };
+  const r1 = await postJson(a.base, "/message", { sessionId: sid, text: "первый ход перед перезапуском" }, own);
   assert.equal(r1.status, 200); // модель недоступна — но это данные (200 + текст), не сбой HTTP
   await a.stop(); // настоящее завершение процесса: SIGTERM → db.close() → exit
 
   const b = await spawnServer(); // новый процесс, новый DatabaseSync-коннект к тому же файлу
-  const r2 = await postJson(b.base, "/message", { sessionId: sid, text: "второй ход после перезапуска" });
+  const r2 = await postJson(b.base, "/message", { sessionId: sid, text: "второй ход после перезапуска" }, own);
   assert.equal(r2.status, 200);
   await b.stop();
 
   const checkDb = new DatabaseSync(dbFile);
-  const row = checkDb.prepare("SELECT history FROM sessions WHERE id = ?").get(sid);
+  const row = checkDb.prepare("SELECT history FROM sessions WHERE id LIKE ?").get(`%|${sid}`); // разговор — внутри аккаунта
   checkDb.close();
   assert.ok(row, "строка сессии должна остаться в файле после ходов в двух разных процессах");
   const history = JSON.parse(row.history);

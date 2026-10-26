@@ -3,6 +3,7 @@
 // возвращаются как данные; здесь это же правило распространено на весь HTTP-слой —
 // один упавший запрос не должен положить сервер для остальных сессий.
 import { createServer } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { mkdir } from "node:fs/promises";
 import { createReadStream } from "node:fs";
@@ -10,6 +11,7 @@ import { extname, join, normalize, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS, useTripStore } from "./agent.mjs";
+import { botKey, makeAuth } from "./auth.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_ROOT = join(ROOT, "web");
@@ -131,7 +133,13 @@ function saveSession(sessionId, history, problems) {
   upsertSessionStmt.run(sessionId, JSON.stringify(history), JSON.stringify(problems ?? []), Date.now());
 }
 
+// Вход (решение автора 2026-10-26): чат только после входа, разговоры, память и заказы — на аккаунт.
+const auth = makeAuth(db);
+const BOT_KEY = botKey(process.env.TELEGRAM_API_KEY);
+
 function cleanupStaleSessions() {
+  auth.cleanup();
+  for (const [k, list] of recent) if (list.every((t) => Date.now() - t > HOUR_MS)) recent.delete(k);
   const cutoff = Date.now() - SESSION_TTL_MS;
   const { changes } = deleteStaleStmt.run(cutoff);
   deleteStaleVariantsStmt.run(); // после сессий: варианты стёртых сессий, кроме оформленных — по ним меняют даты
@@ -205,7 +213,8 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     // SSE-слушателям всё равно нужен "done", иначе прогресс-бар на клиенте зависнет навсегда.
     const reply = "Внутренняя ошибка обработки хода. Попробуйте повторить сообщение.";
     publish(sessionId, { type: "done", reply });
-    return { error: { code: "internal_error", message: e.message } };
+    console.error(`ход ${sessionId}: ${e.stack ?? e.message}`);
+    return { error: { code: "internal_error", message: "внутренняя ошибка сервера" } }; // подробности — в журнал, не клиенту
   } finally {
     busySessions.delete(sessionId);
   }
@@ -272,52 +281,139 @@ function sendJson(res, status, body) {
 
 const ERROR_STATUS = { turn_in_progress: 409, internal_error: 500 };
 
-async function handleMessageRequest(req, res, runTurnImpl) {
+// --- Вход и лимиты (ревью Codex 2026-10-26) ----------------------------------
+// Без лимитов любой, кто достучался до сервера, разными sessionId запускает сколько угодно ходов модели и браузеров.
+// ponytail: счётчики в памяти процесса — для одного сервера хватает; несколько процессов — общий счётчик в SQLite.
+const HOUR_MS = 3_600_000;
+const LIMITS = { turns: 6, messages: 30, messagesWindowMs: 10 * 60_000, streams: 5, loginFails: 10, registrations: 5, textChars: 4000, sessionChars: 200 };
+let activeTurns = 0;
+const recent = new Map(); // ключ → метки времени последних событий
+const streamCount = new Map(); // аккаунт → открытых /stream
+const hits = (key, windowMs) => (recent.get(key) ?? []).filter((t) => Date.now() - t < windowMs);
+const hit = (key, windowMs) => recent.set(key, [...hits(key, windowMs), Date.now()]);
+const COOKIE = "oz_session";
+const cookieOf = (req) => (req.headers.cookie ?? "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === COOKIE)?.[1];
+const setCookie = (res, token, maxAge) =>
+  res.setHeader("Set-Cookie", `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}`);
+
+/** Чей запрос: веб — по куке входа; бот — по ключу от токена Telegram и хэшу пользователя Telegram. */
+function accountOf(req, userIdFromBot) {
+  const key = req.headers["x-bot-key"];
+  if (BOT_KEY && typeof key === "string" && key.length === BOT_KEY.length && timingSafeEqual(Buffer.from(key), Buffer.from(BOT_KEY))) {
+    return typeof userIdFromBot === "string" && /^tg-[0-9a-f]{32}$/.test(userIdFromBot) ? { id: `tg:${userIdFromBot}`, login: "telegram" } : null;
+  }
+  return auth.userByToken(cookieOf(req));
+}
+
+// Запрос с чужого сайта браузер шлёт и без CORS — ответ не прочитать, но ход уже запущен. Чужой Origin не пускаем.
+function crossSite(req) {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    return new URL(origin).host !== req.headers.host;
+  } catch {
+    return true;
+  }
+}
+
+async function readJson(req, res) {
+  if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+    sendJson(res, 415, { error: { code: "unsupported_media_type", message: "нужен Content-Type: application/json" } });
+    return null;
+  }
   let raw;
   try {
     raw = await readBody(req);
   } catch (e) {
-    // Обрыв сокета клиентом — не «слишком большое тело», а недочитанный запрос (400 по контракту)
-    if (e.code === "payload_too_large") sendJson(res, 413, { error: { code: "payload_too_large", message: e.message } });
-    else sendJson(res, 400, { error: { code: "invalid_request", message: `тело запроса не дочиталось: ${e.message}` } });
-    return;
+    if (e.code === "payload_too_large") {
+      sendJson(res, 413, { error: { code: "payload_too_large", message: e.message } });
+      res.on("finish", () => req.destroy()); // ответ ушёл — хвост тела не дочитываем
+    } else sendJson(res, 400, { error: { code: "invalid_request", message: "тело запроса не дочиталось" } });
+    return null;
   }
-
-  let body;
   try {
-    body = JSON.parse(raw || "{}");
-  } catch (e) {
-    sendJson(res, 400, { error: { code: "invalid_request", message: `тело не разобралось как JSON: ${e.message}` } });
-    return;
+    const body = JSON.parse(raw || "{}");
+    if (body && typeof body === "object" && !Array.isArray(body)) return body;
+  } catch {
+    // ниже — общий ответ
   }
-
-  const { sessionId, text } = body ?? {};
-  if (typeof sessionId !== "string" || !sessionId.trim()) {
-    sendJson(res, 400, { error: { code: "invalid_request", message: "нужен непустой sessionId (строка)" } });
-    return;
-  }
-  if (typeof text !== "string" || !text.trim()) {
-    sendJson(res, 400, { error: { code: "invalid_request", message: "нужен непустой text (строка)" } });
-    return;
-  }
-
-  // userId — необязательный: канал без постоянного пользователя памяти между разговорами просто не получает.
-  // Входа нет, поэтому userId — секрет канала, а не имя: веб шлёт случайный UUID, бот — хэш от своего токена и id
-  // пользователя; голый id Telegram угадывается, и по нему чужой открыл бы или стёр профиль (ревью 2026-10-26).
-  const { userId } = body;
-  if (userId !== undefined && (typeof userId !== "string" || !userId.trim() || userId.length > 200)) {
-    sendJson(res, 400, { error: { code: "invalid_request", message: "userId — непустая строка до 200 символов, если передан" } });
-    return;
-  }
-  const result = await processMessage(sessionId, text, runTurnImpl, userId ?? null);
-  sendJson(res, result.error ? ERROR_STATUS[result.error.code] ?? 500 : 200, result);
+  sendJson(res, 400, { error: { code: "invalid_request", message: "тело не разобралось как JSON-объект" } });
+  return null;
 }
 
-function handleStreamRequest(req, res, sessionId) {
-  if (typeof sessionId !== "string" || !sessionId.trim()) {
+async function handleAuthRequest(req, res, action) {
+  if (action === "me") {
+    const user = auth.userByToken(cookieOf(req));
+    return user ? sendJson(res, 200, { login: user.login }) : sendJson(res, 401, { error: { code: "unauthorized", message: "нужно войти" } });
+  }
+  if (action === "logout") {
+    auth.logout(cookieOf(req));
+    setCookie(res, "", 0);
+    return sendJson(res, 200, { ok: true });
+  }
+  const body = await readJson(req, res);
+  if (!body) return;
+  if (action === "register") {
+    const ip = `reg:${req.socket.remoteAddress}`;
+    if (hits(ip, HOUR_MS).length >= LIMITS.registrations) return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много регистраций — попробуйте через час" } });
+    hit(ip, HOUR_MS);
+  }
+  const failsKey = `fail:${String(body.login ?? "").toLowerCase()}`;
+  if (action === "login" && hits(failsKey, 15 * 60_000).length >= LIMITS.loginFails) {
+    return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много неудачных попыток — подождите 15 минут" } });
+  }
+  const r = action === "register" ? auth.register(body.login, body.password) : auth.login(body.login, body.password);
+  if (r.error) {
+    if (action === "login") hit(failsKey, 15 * 60_000);
+    return sendJson(res, { login_taken: 409, bad_credentials: 401 }[r.error.code] ?? 400, r);
+  }
+  setCookie(res, r.token, 30 * 24 * 3600);
+  sendJson(res, action === "register" ? 201 : 200, { login: r.user.login });
+}
+
+async function handleMessageRequest(req, res, runTurnImpl) {
+  const body = await readJson(req, res);
+  if (!body) return;
+  const { sessionId, text } = body;
+  if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > LIMITS.sessionChars) {
+    sendJson(res, 400, { error: { code: "invalid_request", message: `нужен непустой sessionId (строка до ${LIMITS.sessionChars} символов)` } });
+    return;
+  }
+  if (typeof text !== "string" || !text.trim() || text.length > LIMITS.textChars) {
+    sendJson(res, 400, { error: { code: "invalid_request", message: `нужен непустой text (до ${LIMITS.textChars} символов)` } });
+    return;
+  }
+  const account = accountOf(req, body.userId);
+  if (!account) return sendJson(res, 401, { error: { code: "unauthorized", message: "нужно войти" } });
+  const quota = `msg:${account.id}`;
+  if (hits(quota, LIMITS.messagesWindowMs).length >= LIMITS.messages) {
+    return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много сообщений подряд — подождите несколько минут" } });
+  }
+  if (activeTurns >= LIMITS.turns) return sendJson(res, 503, { error: { code: "busy", message: "агент сейчас занят другими запросами — повторите через минуту" } });
+  hit(quota, LIMITS.messagesWindowMs);
+  activeTurns += 1;
+  try {
+    // Разговор — внутри аккаунта: чужой sessionId, даже угаданный, ведёт в свой, пустой разговор (ревью Codex 2026-10-26).
+    const result = await processMessage(`${account.id}|${sessionId}`, text, runTurnImpl, account.id);
+    sendJson(res, result.error ? ERROR_STATUS[result.error.code] ?? 500 : 200, result);
+  } finally {
+    activeTurns -= 1;
+  }
+}
+
+function handleStreamRequest(req, res, url) {
+  const sessionId = url.searchParams.get("sessionId");
+  if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > LIMITS.sessionChars) {
     sendJson(res, 400, { error: { code: "invalid_request", message: "нужен непустой sessionId в query-строке" } });
     return;
   }
+  const account = accountOf(req, url.searchParams.get("userId"));
+  if (!account) return sendJson(res, 401, { error: { code: "unauthorized", message: "нужно войти" } });
+  if ((streamCount.get(account.id) ?? 0) >= LIMITS.streams) {
+    return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много открытых потоков" } });
+  }
+  streamCount.set(account.id, (streamCount.get(account.id) ?? 0) + 1);
+  const key = `${account.id}|${sessionId}`;
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",
@@ -334,7 +430,7 @@ function handleStreamRequest(req, res, sessionId) {
       // сокет мог закрыться в промежутке между событиями — 'close' ниже сам подчистит подписку
     }
   };
-  subscribe(sessionId, send);
+  subscribe(key, send);
 
   // Без пинга простаивающее соединение рвут через 30-60с браузер/прокси по тайм-ауту простоя.
   const heartbeat = setInterval(() => {
@@ -347,9 +443,15 @@ function handleStreamRequest(req, res, sessionId) {
 
   // 'close' у обоих объектов срабатывает и на штатное завершение, и на обрыв клиентом —
   // одного обработчика достаточно, слушателей на каждый connect больше не копится
+  let closed = false;
   const cleanup = () => {
+    if (closed) return; // 'close' приходит и от req, и от res — счётчик уменьшаем один раз
+    closed = true;
     clearInterval(heartbeat);
-    unsubscribe(sessionId, send);
+    unsubscribe(key, send);
+    const left = (streamCount.get(account.id) ?? 1) - 1;
+    if (left > 0) streamCount.set(account.id, left);
+    else streamCount.delete(account.id);
   };
   req.on("close", cleanup);
   res.on("close", cleanup);
@@ -404,18 +506,32 @@ function serveStatic(res, pathname) {
 export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
   return createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    const fail = (e) => {
+      // Последняя сеть: сюда дойти не должны (все внутренние сбои — данные); подробности — в журнал, не клиенту.
+      console.error(`${req.method} ${url.pathname}: ${e.stack ?? e.message}`);
+      sendJson(res, 500, { error: { code: "internal_error", message: "внутренняя ошибка сервера" } });
+    };
+
+    if (req.method === "POST" && crossSite(req)) {
+      sendJson(res, 403, { error: { code: "forbidden", message: "запрос с чужого сайта" } });
+      return;
+    }
 
     if (req.method === "POST" && url.pathname === "/message") {
-      handleMessageRequest(req, res, runTurnImpl).catch((e) => {
-        // Последняя сеть: сюда дойти не должны (все внутренние сбои — данные), но если дошли —
-        // отвечаем как данные, не роняем процесс
-        sendJson(res, 500, { error: { code: "internal_error", message: e.message } });
-      });
+      handleMessageRequest(req, res, runTurnImpl).catch(fail);
+      return;
+    }
+
+    const authAction = url.pathname.match(/^\/auth\/(register|login|logout|me)$/)?.[1];
+    if (authAction && (req.method === "POST") === (authAction !== "me")) {
+      handleAuthRequest(req, res, authAction).catch(fail);
       return;
     }
 
     if (req.method === "GET" && url.pathname === "/stream") {
-      handleStreamRequest(req, res, url.searchParams.get("sessionId"));
+      handleStreamRequest(req, res, url);
       return;
     }
 

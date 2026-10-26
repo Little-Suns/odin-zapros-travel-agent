@@ -7,7 +7,21 @@ const TIMEOUT_MS = 25_000;
 const PRICES_URL = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates";
 const PLACES_URL = "https://autocomplete.travelpayouts.com/places2";
 const CITIES_URL = "https://api.travelpayouts.com/data/ru/cities.json";
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+// Строгая дата: 2026-02-31 шаблон проходит, а Date.parse молча уводит её в март (ревью Codex 2026-10-26).
+const ISO_DAY = { test: (v) => isIsoDate(v) };
+// Названия и адреса из источников попадают в контекст модели и в ответ: без управляющих символов, обратных кавычек и
+// угловых скобок, не длиннее разумного — длинная «инструкция» в названии отеля не пройдёт целиком (ревью 2026-10-26).
+export const clean = (v, max = 160) =>
+  String(v ?? "").replace(/[\u0000-\u001f\u007f\u2028\u2029`<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+// Ссылка из Travelpayouts — относительный путь; «@evil.example/…» дал бы чужой хост — такие отбрасываем.
+const aviasalesUrl = (link) => {
+  try {
+    const u = new URL(link, "https://www.aviasales.ru");
+    return u.origin === "https://www.aviasales.ru" && link.startsWith("/") ? u.href : "https://www.aviasales.ru/";
+  } catch {
+    return "https://www.aviasales.ru/";
+  }
+};
 const MAX_DAYS = 7;
 
 // Один повтор при 5xx и сбое сети: Расписания отвечали 500 на обычный запрос, и агент бросал направление
@@ -142,7 +156,7 @@ function toOffer(f, component, origin, cities) {
     note:
       `Цена из кэша поисков Aviasales (Travelpayouts), кэш обновлён ${cacheDate ?? "— дата не указана"}; ` +
       `перед покупкой проверь по ссылке${f.gate ? `. Продавец в кэше: ${f.gate}` : ""}`,
-    sourceUrl: `https://www.aviasales.ru${f.link}`,
+    sourceUrl: aviasalesUrl(f.link),
     // Решение автора 2026-09-14: показываем, когда обновлялся кэш, а не время нашего запроса.
     checkedAt: cacheDate,
     foundVia: "aggregator",
@@ -336,7 +350,7 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
       minutesBack: Number(f.duration_back ?? NaN),
       transfers: f.transfers ?? null,
       transfersBack: f.return_transfers ?? null,
-      sourceUrl: `https://www.aviasales.ru${f.link}`,
+      sourceUrl: aviasalesUrl(f.link),
       checkedAt: parseLink(f.link).cacheDate,
     });
   }
@@ -642,7 +656,7 @@ export function lodgingOffersFrom(
     offers.push({
       id: `live_hotel_${v.master_id ?? v.otahotel_id}_${checkIn.replace(/-/g, "")}_${nights}n_g${guestsParam(guests, childrenAges)}${privateRoomOnly ? "_private" : ""}`,
       component: "lodging",
-      title: `${v.name}${v.address ? `, ${v.address}` : ""} — ${room}${distance ? `, ${distance} от центра` : ""}`,
+      title: `${clean(v.name)}${v.address ? `, ${clean(v.address)}` : ""} — ${clean(room, 120)}${distance ? `, ${distance} от центра` : ""}`,
       lodgingType: String(v.kind ?? "").toLowerCase() || null,
       privateRoom: !SHARED_BED.test(room),
       sharedBathroom: /общая ванная/i.test(room),
@@ -964,7 +978,7 @@ export async function liveChinaTrains({ from, to, date, component = "transport_o
       return {
         id: `live_tripcom_${component === "transport_back" ? "back" : "out"}_${t.trainNumber}_${date}_${`${t.departName}_${t.arrivalName}`.replace(/[^A-Za-z0-9]+/g, "")}`,
         component,
-        title: `поезд ${t.trainNumber}, ${t.departName} ${t.departTime} → ${t.arrivalName} ${arriveAt.slice(11, 16)}${days}, ${minutes >= 60 ? `${Math.floor(minutes / 60)} ч ` : ""}${minutes % 60 ? `${minutes % 60} мин ` : ""}в пути`,
+        title: `поезд ${t.trainNumber}, ${clean(t.departName, 60)} ${t.departTime} → ${clean(t.arrivalName, 60)} ${arriveAt.slice(11, 16)}${days}, ${minutes >= 60 ? `${Math.floor(minutes / 60)} ч ` : ""}${minutes % 60 ? `${minutes % 60} мин ` : ""}в пути`,
         route: { from: a.name, to: b.name },
         country: "CN",
         transport: "train",
