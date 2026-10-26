@@ -928,7 +928,7 @@ const CONDITION = {
   from: "откуда", to: "куда", abroadOnly: "любая другая страна", dateFrom: "выезд", dateTo: "выезд не позже", returnDate: "обратно",
   stayNights: "ночей", guests: "взрослых", childrenAges: "возраст детей", withPets: "с животным", freeCancellation: "бесплатная отмена",
   breakfast: "завтрак", privateRoomOnly: "отдельный номер", maxLodgingPerNightRub: "лимит на жильё за ночь, ₽", maxTransportRub: "лимит на дорогу, ₽",
-  maxTotalRub: "общий лимит, ₽", transport: "транспорт", baggage: "багаж", priority: "приоритет", goal: "цель",
+  maxTotalRub: "общий лимит, ₽", transport: "транспорт", baggage: "багаж", priority: "приоритет", goal: "цель", passport: "паспорт",
 };
 const shown = (x) => (x === undefined ? "—" : x === true ? "да" : x === false ? "нет" : Array.isArray(x) ? x.join(", ") || "—" : String(x));
 const signed = (n, fmt) => (n === 0 ? "без изменений" : `${n > 0 ? "+" : "−"}${fmt(Math.abs(n))}`);
@@ -1699,7 +1699,8 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 Искать, складывать и проверять правила сам не пытайся — это делает код в инструментах. Твоя работа:
 1. Вытащи из сообщения параметры: откуда; куда или «любая другая страна»; дата или окно выезда; на сколько ночей или дата
 возвращения; сколько взрослых; дети и их возраст (children, childrenAges); животные (withPets); багаж; отдельный номер;
-бесплатная отмена, завтрак; лимиты бюджета; окна времени; цель поездки; приоритет. «С ребёнком» — это children: 1.
+бесплатная отмена, завтрак; лимиты бюджета; окна времени; цель поездки; приоритет; гражданство (passport), если названо.
+«С ребёнком» — это children: 1.
 2. Если не хватает того, без чего поездку не собрать (откуда, когда, на сколько), — задай один вопрос через ask_user.
 Остальное бери по умолчанию: один человек, ручная кладь, приоритет — дешевле. «Дешево», «бюджетно» — приоритет уже назван.
 Вид транспорта из запроса («только самолётом», «без поездов», «на автобусе») передавай в transport — это жёсткое условие.
@@ -1742,6 +1743,9 @@ const TRIP_WHERE = {
   arriveNotAfter: { type: "string", description: "Прибыть не позже, ISO со смещением" },
 };
 
+// Решение автора 2026-10-26: паспорт по умолчанию — РФ; названный запоминается в памяти аккаунта.
+const PASSPORT = { type: "string", description: "Гражданство (паспорт), код ISO-2: RU, KZ, BY…; не назван — не указывай, считается RU" };
+
 export const TASK_TOOLS = [
   {
     type: "function",
@@ -1772,6 +1776,7 @@ export const TASK_TOOLS = [
           nightBefore: { type: "boolean", description: "Ответ пользователя, нужна ли ночь накануне при раннем прибытии" },
           goal: { type: "string", enum: ["beach", "history", "climbing", "business", "other"], description: "Цель поездки" },
           priority: { type: "string", enum: ["cheapest", "fastest"], description: "Что первым: дешевле или быстрее; по умолчанию дешевле" },
+          passport: PASSPORT,
           rebuildOf: { type: "string", description: "Пересборка: код варианта из [квадратных скобок], чьи условия меняются. Передай только изменённые условия, остальные код возьмёт из этого варианта" },
           shiftDays: { type: "integer", minimum: -30, maximum: 30, description: "Пересборка: сдвинуть все даты поездки на столько дней; «на два дня позже» — 2" },
         },
@@ -1836,6 +1841,7 @@ export const TASK_TOOLS = [
           maxTravelHours: { type: "number", minimum: 1, description: "Названный предел времени в пути в одну сторону, ч" },
           maxTicketsRub: { type: "number", minimum: 0, description: "Лимит на билеты туда-обратно на человека, ₽" },
           abroadOnly: { type: "boolean", description: "Только за границу" },
+          passport: PASSPORT,
           transport: TRIP_WHERE.transport,
         },
         required: ["from", "departure", "stayNights"],
@@ -2126,7 +2132,7 @@ async function bothubChat({ messages, tools, onDelta, model, idleMs = BOTHUB_IDL
  */
 // Память между разговорами (веха 13, решение автора 2026-10-26): сколько едет и откуда — из последнего plan_trip
 // после последней просьбы забыть. Только условия, не даты и не города назначения — их каждый раз спрашивают заново.
-const MEMORY_KEYS = ["from", "guests", "childrenAges", "withPets"];
+const MEMORY_KEYS = ["from", "guests", "childrenAges", "withPets", "passport"];
 export function rememberedFacts(history = [], previous = null) {
   let facts = previous;
   // Только удавшиеся поездки: неудачная попытка «из Казани» не должна стать «прошлыми условиями» (ревью 2026-10-26).
@@ -2164,6 +2170,7 @@ export function memoryText(facts) {
     `взрослых — ${facts.guests ?? 1}`,
     facts.childrenAges?.length ? `дети — ${facts.childrenAges.join(", ")} лет` : null,
     facts.withPets ? "с животным" : null,
+    facts.passport ? `паспорт — ${facts.passport}` : null,
   ].filter(Boolean);
   return `Прошлые условия этого пользователя (из прошлых разговоров, не применять без «Да»): ${parts.join("; ")}.`;
 }

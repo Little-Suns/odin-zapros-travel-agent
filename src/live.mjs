@@ -1086,3 +1086,111 @@ export async function liveEuropeTrains({ from, to, date, component = "transport_
   // Причина — и при частичном успехе: такой ответ не кэшируется и повторится (ревью 2026-10-26).
   return { offers: offers.filter((o) => Date.parse(o.departAt) > now), origin: a, destination: b, ...missing };
 }
+
+// ---- Визы: Passport Index (просьба автора 2026-10-26) ----
+// Проверено 2026-10-26: сам passportindex.org в robots.txt закрыт для ClaudeBot и ставит ai-train=no — сайт не трогаем.
+// Берём открытый датасет imorte/passport-index-data (MIT, данные Passport Index, обновлён 17.02.2026): JSON
+// { "RU": { "AM": { "status": "visa free", "days": 180 } } }. Для паспорта РФ: Китай 30 дней, Армения 180, Турция 60,
+// США и Германия — visa required. Решения автора: паспорт по умолчанию — РФ; визовые страны не исключать, а помечать и
+// опускать вниз списка. ponytail: таблица на процесс без обновления — данные меняются раз в месяцы.
+const VISA_URL = "https://raw.githubusercontent.com/imorte/passport-index-data/main/passport-index.json";
+let visaTable = null;
+const VISA = {
+  "visa free": { rank: 0, text: "без визы", then: "" },
+  "visa on arrival": { rank: 0, text: "виза по прибытии", then: "" },
+  eta: { rank: 1, text: "нужно электронное разрешение на въезд (ETA)", then: " — оформить заранее" },
+  "e-visa": { rank: 1, text: "нужна электронная виза", then: " — оформить заранее" },
+  "visa required": { rank: 2, text: "нужна виза", then: " — оформлять заранее, одобрение не гарантировано" },
+  "no admission": { rank: 3, text: "въезд для этого паспорта закрыт", then: "" },
+};
+// «без визы до 30 дней», «нужна электронная виза до 30 дней — оформить заранее»; у обычной визы срок — не про безвиз.
+const visaText = (kind, days, extra = "") => `${kind.text}${kind.rank < 2 && days ? ` до ${days} дней` : ""}${kind.then}${extra}`;
+// Датасет отстаёт: автор заметил 2026-10-26, что Черногория для россиян уже по визе, а в датасете — «без визы 30 дней».
+// Для паспорта РФ основной источник — английская Википедия «Visa requirements for Russian citizens» (MediaWiki API,
+// CC BY-SA): там «Visa not required until November 1, 2026» со ссылкой на gov.me — дата окончания безвиза учитывается.
+// Датасет — для других паспортов и на случай сбоя Википедии.
+const WIKI_VISAS = "https://en.wikipedia.org/w/api.php?action=parse&page=Visa_requirements_for_Russian_citizens&prop=wikitext&format=json&formatversion=2";
+const MONTHS = { January: 1, February: 2, March: 3, April: 4, May: 5, June: 6, July: 7, August: 8, September: 9, October: 10, November: 11, December: 12 };
+const normName = (n) =>
+  String(n).toLowerCase().replace(/\(.*?\)/g, "").replace(/&/g, "and").replace(/\bst\.?\s/g, "saint ").replace(/[’']/g, "'").replace(/^the\s+/, "").replace(/\s+/g, " ").trim();
+const NAME_ALIASES = {
+  swaziland: "SZ", "hong kong": "HK", macau: "MO", macao: "MO", turkey: "TR", myanmar: "MM", "people's republic of china": "CN",
+  "republic of the congo": "CG", "democratic republic of the congo": "CD", "côte d'ivoire": "CI", "czech republic": "CZ",
+  "federated states of micronesia": "FM", "cabo verde": "CV", palestine: "PS", "falkland islands": "FK",
+};
+let regionIndex = null;
+function isoOf(name) {
+  if (!regionIndex) {
+    regionIndex = new Map(Object.entries(NAME_ALIASES));
+    const dn = new Intl.DisplayNames(["en"], { type: "region" });
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    for (const x of A) for (const y of A) {
+      try {
+        const n = dn.of(x + y);
+        // Первое имя не перезаписываем: зарезервированный UK иначе затёр бы GB у «United Kingdom».
+        if (n && n !== x + y && !regionIndex.has(normName(n))) regionIndex.set(normName(n), x + y);
+      } catch {
+        // не код региона
+      }
+    }
+  }
+  return regionIndex.get(normName(name)) ?? null; // непризнанные территории без ISO-кода — пропускаем
+}
+const WIKI_STATUS = [
+  [/admission refused|entry not permitted|not allowed|special permit|permit required|permission required/i, "no admission"],
+  [/visa not required|visa free|freedom of movement/i, "visa free"],
+  [/visa on arrival|e-voa/i, "visa on arrival"],
+  [/electronic travel auth|electronic auth|\beta\b|electronic border/i, "eta"],
+  [/evisa|e-visa|online visa/i, "e-visa"],
+  [/visa required/i, "visa required"],
+];
+/** Разбор таблицы Википедии: Map ISO-2 → { status, days, until }; первая строка страны — из основной таблицы. */
+export function visasFromWiki(wikitext) {
+  const out = new Map();
+  for (const row of String(wikitext).split(/\n\|-/)) {
+    const name = row.match(/\{\{flag(?:country)?\|([^}|]+)/)?.[1];
+    const req = row.match(/\{\{(?:yes|no|yes-no|yes2|no2|partial|optional)[^|}]*\|([^{}]+?)\}\}/i)?.[1];
+    const code = name && isoOf(name.trim());
+    if (!code || !req || out.has(code)) continue;
+    const status = WIKI_STATUS.find(([re]) => re.test(req))?.[1];
+    if (!status) continue;
+    const days = Number(row.match(/(\d+)\s*days?/i)?.[1]) || null;
+    const until = row.match(/until ([A-Z][a-z]+) (\d{1,2}), (\d{4})/);
+    out.set(code, { status, days, until: until ? `${until[3]}-${String(MONTHS[until[1]]).padStart(2, "0")}-${until[2].padStart(2, "0")}` : null });
+  }
+  return out;
+}
+let wikiVisas = null;
+
+/**
+ * Визовый режим: { status, days, rank, text } (rank 0 — свободно … 3 — закрыто), null — своя страна, { problem } — сбой.
+ * date — день въезда: безвиз «until …» к этой дате может уже закончиться.
+ */
+export async function visaFor(passport = "RU", country, date = null) {
+  if (typeof country !== "string" || !country) return null;
+  if (String(passport).toUpperCase() === country.toUpperCase()) return null;
+  if (String(passport).toUpperCase() === "RU") {
+    wikiVisas ??= getJson(WIKI_VISAS, { "User-Agent": "o-din-zapros/0.1 (hackathon travel agent)" }).then((r) => {
+      const map = r.problem ? null : visasFromWiki(r.json?.parse?.wikitext ?? "");
+      if (!map || map.size < 100) wikiVisas = null; // сбой или не та страница — в следующий раз заново, сейчас датасет
+      return map && map.size >= 100 ? map : null;
+    });
+    const row = (await wikiVisas)?.get(country.toUpperCase());
+    if (row) {
+      const ended = row.until && date && date >= row.until && row.status === "visa free";
+      if (ended) return { status: "visa required", days: null, rank: 2, text: `с ${ruDate(row.until)} нужна виза (до этой даты был безвиз) — оформлять заранее`, source: "wikipedia" };
+      const kind = VISA[row.status];
+      const soon = row.until && row.status === "visa free" ? `; безвиз до ${ruDate(row.until)}` : "";
+      return { status: row.status, days: row.days, rank: kind.rank, text: visaText(kind, row.days, soon), source: "wikipedia" };
+    }
+  }
+  visaTable ??= getJson(VISA_URL).then((r) => (r.problem || typeof r.json !== "object" ? ((visaTable = null), { problem: `визы: ${r.problem ?? "не JSON"}` }) : r.json));
+  const table = await visaTable;
+  if (table.problem) return { problem: table.problem, text: "визовый режим проверить не удалось — уточните перед поездкой" };
+  const row = table[String(passport).toUpperCase()]?.[country.toUpperCase()]; // ключи заглавные (проверено 2026-10-26; README пишет строчные)
+  if (!row) return { problem: `нет данных о визе ${passport} → ${country}`, text: "визовый режим неизвестен — уточните перед поездкой" };
+  const kind = VISA[row.status] ?? (Number.isFinite(row.days) ? VISA["visa free"] : null);
+  if (!kind) return null; // -1 — своя страна
+  const days = Number.isFinite(row.days) ? row.days : null;
+  return { status: row.status, days, rank: kind.rank, text: visaText(kind, days) };
+}

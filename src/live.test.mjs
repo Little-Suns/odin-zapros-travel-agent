@@ -14,6 +14,7 @@ import {
   liveRoundTrips,
   liveChinaTrains,
   liveEuropeTrains,
+  visasFromWiki,
 } from "./live.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -504,4 +505,24 @@ test("liveEuropeTrains: самый дешёвый поезд дня с цено�
   assert.match((await liveEuropeTrains({ from: "Берлин", to: "Мюнхен", date: "2026-10-31" }, { ...deps, rate: async () => null })).say, /Курс ЦБ сейчас недоступен/);
   const far = await liveEuropeTrains({ from: "Берлин", to: "Мюнхен", date: "2026-11-20" }, deps);
   assert.match(far.say, /цены есть только до 31\.10; расписание и цены: https:\/\/www\.trip\.com\/trains\/germany\/route\/berlin-to-munich\//);
+});
+
+test("визы из Википедии: режим, срок, дата окончания безвиза; UK не затирает GB; {{Optional}} (2026-10-26)", () => {
+  // Строки сняты с «Visa requirements for Russian citizens» 2026-10-26.
+  const wiki = [
+    "| {{flag|Montenegro}}\n| {{yes|Visa not required}}<ref>x</ref>\n|data-sort-value=\"30\"| 30 days\n|\n*Visa not required until November 1, 2026.",
+    "| {{flag|United Kingdom}} and [[Crown dependencies]]\n| {{no|Visa required}}<ref>x</ref>\n|\n|",
+    "| {{flag|Egypt}}\n| {{Optional|eVisa / Visa on arrival}}<ref>x</ref>\n|data-sort-value=\"30\"| 30 days",
+    "| {{flag|Indonesia}} || 10 June 2015<ref>история</ref>",
+    "| {{flag|Indonesia}}\n| {{Optional|e-VOA / Visa on arrival}}\n| 30 days",
+    "| {{flag|South Korea}}\n| {{yes|Electronic Travel Authorization}}\n| 60 days",
+    "| {{flag|Abkhazia}}\n| {{yes|Visa not required}}",
+  ].join("\n|-");
+  const m = visasFromWiki(wiki);
+  assert.deepEqual(m.get("ME"), { status: "visa free", days: 30, until: "2026-11-01" });
+  assert.deepEqual(m.get("GB"), { status: "visa required", days: null, until: null });
+  assert.equal(m.get("EG").status, "visa on arrival");
+  assert.equal(m.get("ID").status, "visa on arrival", "строка истории без режима не мешает основной");
+  assert.equal(m.get("KR").status, "eta");
+  assert.equal(m.size, 5, "территория без ISO-кода пропущена");
 });

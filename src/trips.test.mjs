@@ -341,3 +341,19 @@ test("ссылка Aviasales на ваш состав: взрослые, дет�
   assert.equal(aviasalesForParty("https://www.aviasales.ru/search/MOW2111KZN23111", 2, [14]), "https://www.aviasales.ru/search/MOW2111KZN2311300", "туда-обратно: дата возвращения сохранена; 14 лет — взрослый");
   assert.equal(aviasalesForParty("https://rasp.yandex.ru/search/", 2, []), null, "не Aviasales — ссылку не трогаем");
 });
+
+test("визы: в подборе направлений визовые страны ниже и с пометкой; в варианте безвиз — «Почему», виза — «Риски» (решения автора 2026-10-26)", async () => {
+  const dest = (city, countryCode, priceRub) => ({ city, countryCode, priceRub, departAt: "2026-12-01T08:00:00+03:00", returnAt: "2026-12-08T20:00:00+03:00", nights: 7, minutesTo: 240, minutesBack: 240, transfers: 0, transfersBack: 0, checkedAt: "2026-10-25" });
+  const deps = {
+    cheapDestinations: async () => ({ destinations: [dest("Ларнака", "CY", 20000), dest("Ереван", "AM", 25000)] }),
+    weatherFor: async ({ points }) => ({ results: points.map(() => ({ air: { maxC: 20, rainyDays: 2, days: 8, basis: "среднее" } })) }),
+    visaFor: async (passport, country) => (country === "CY" ? { rank: 2, text: "нужна виза — оформлять заранее, одобрение не гарантировано" } : { rank: 0, days: 180, text: "без визы до 180 дней" }),
+  };
+  const r = await suggestDestinations({ from: "Москва", departure: "2026-12", stayNights: 7 }, deps);
+  assert.deepEqual(r.destinations.map((d) => d.city), ["Ереван", "Ларнака"], "дешевле, но с визой — ниже, не исключён");
+  assert.match(r.destinations[1].why.join("; "), /виза \(паспорт RU\): нужна виза/);
+
+  const v = { label: "самый дешёвый", totalRub: 1000, travelMinutes: 100, nights: 40, out: { arriveAt: "2026-12-01T12:00:00+04:00" }, back: { departAt: "2027-01-10T10:00:00+04:00" }, notes: [], visa: { rank: 0, days: 30, text: "без визы до 30 дней" } };
+  assert.match(explainVariant(v, null).risks.join("; "), /виза: без визы до 30 дней — а поездка дольше/);
+  assert.match(explainVariant({ ...v, nights: 5 }, null).why.join("; "), /виза: без визы до 30 дней/);
+});
