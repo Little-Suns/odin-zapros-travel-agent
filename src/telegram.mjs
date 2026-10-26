@@ -107,7 +107,7 @@ export function formatted(text) {
     .join("\n");
   let out = "";
   const entities = [];
-  const re = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|^#{1,6}\s+(.+)$|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"]+)|(?<![*\p{L}\d])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![*\p{L}\d])/gmu;
+  const re = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|^#{1,6}\s+(.+)$|\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|(https?:\/\/[^\s<>"]+)|(?<![*\p{L}\d])\*(?![\s*])([^*\n]+?)(?<!\s)\*(?![*\p{L}\d])/gmu;
   let last = 0;
   let m;
   while ((m = re.exec(text))) {
@@ -118,8 +118,15 @@ export function formatted(text) {
     if (m[4] !== undefined) [inner, entity] = [m[4].replace(/\*\*/g, ""), { type: "text_link", url: m[5] }];
     else if (m[6] !== undefined) {
       // Адрес источника — короткой ссылкой «проверить», как в веб-чате: полный адрес Aviasales — три строки мусора.
-      const url = m[6].replace(/[.,;:!?)]+$/, "");
-      last -= m[6].length - url.length; // хвостовая пунктуация — обычным текстом
+      // Хвостовая пунктуация — не часть адреса; «)» — только непарная: у адреса бывают свои скобки (ревью Codex).
+      let url = m[6];
+      for (;;) {
+        const cut = url.replace(/[.,;:!?]+$/, "");
+        const unpaired = cut.endsWith(")") && cut.split("(").length < cut.split(")").length;
+        if (cut === url && !unpaired) break;
+        url = unpaired ? cut.slice(0, -1) : cut;
+      }
+      last -= m[6].length - url.length; // отрезанное — обычным текстом
       [inner, entity] = ["проверить", { type: "text_link", url }];
     } else if (m[7] !== undefined) [inner, entity] = [m[7], { type: "italic" }];
     else [inner, entity] = [m[3] !== undefined ? m[3].replace(/\*\*/g, "") : m[1] ?? m[2], { type: m[2] !== undefined ? "code" : "bold" }]; // внутри `кода` звёздочки — буквально
