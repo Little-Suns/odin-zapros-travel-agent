@@ -364,3 +364,15 @@ test("обратный билет в разы дороже — риск с по�
   assert.match(explainVariant(v, null).risks.join("; "), /обратный билет в 6 раз дороже — на эту дату дешёвых рейсов в кэше нет/);
   assert.doesNotMatch(explainVariant({ ...v, back: { ...v.back, bundledWith: "x" } }, null).risks.join("; "), /обратный билет/, "туда-обратно одним билетом — не тот случай");
 });
+
+test("подбор по диапазону месяцев: погода — на месяц самого варианта (ревью 2026-10-26)", async () => {
+  const dest = (city, departAt) => ({ city, countryCode: "TR", priceRub: 20000, departAt, returnAt: departAt, nights: 7, minutesTo: 300, minutesBack: 300, transfers: 0, transfersBack: 0, coordinates: { lat: 36, lon: 30 } });
+  const windows = [];
+  const deps = {
+    cheapDestinations: async () => ({ destinations: [dest("Анталья", "2026-11-08T08:00:00+03:00"), dest("Аланья", "2026-12-08T08:00:00+03:00")] }),
+    weatherFor: async ({ points, dateFrom }) => (windows.push(dateFrom), { results: points.map(() => ({ air: { maxC: dateFrom.startsWith("2026-12") ? 18 : 22, rainyDays: 1, days: 30, basis: "среднее" } })) }),
+  };
+  const r = await suggestDestinations({ from: "Казань", departure: "2026-11", departureUntil: "2027-01-01", stayNights: 7 }, deps);
+  assert.deepEqual(r.destinations.map((d) => d.weather.air.maxC), [22, 18], "у декабрьского — декабрьская погода");
+  assert.deepEqual([...new Set(windows.map((w) => w.slice(0, 7)))].sort(), ["2026-11", "2026-12"]);
+});
