@@ -1005,6 +1005,7 @@ test("пересборка: новые ночи снимают прежнюю д
     assert.equal(outs, 1, "туда взято из кэша");
     assert.match(r.lead, /Изменили: обратно: 2026-11-24 → —; ночей: — → 3\./, "returnDate снят, иначе planTrip взял бы его");
     assert.match(r.lead, /обратно: поезд b2026-11-24 24\.11 — 1000 ₽ → поезд b2026-11-25 25\.11 — 1000 ₽/);
+    assert.equal((await planTripTool({ rebuildOf: code(base), abroadOnly: false }, deps, "web:review1")).status, "ok", "abroadOnly: false не снимает «куда»");
     assert.doesNotMatch(r.summary.slice(r.lead.length), /поезд early/, "ушедший поезд из кэша не предлагается — назван только в «было»");
 
     failFares = true;
