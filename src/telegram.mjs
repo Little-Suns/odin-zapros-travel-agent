@@ -14,15 +14,26 @@ export const START_TEXT =
   "Опишите поездку одним сообщением — откуда, куда или «к морю», когда, на сколько и кто едет. Соберу дорогу, жильё и доезд " +
   "с ценами и ссылками на источники. Например: «Из Москвы в Казань 21 ноября на 2 ночи вдвоём».";
 
-/** Карточка пакета текстом: части, суммы, время проверки и ссылки — то же, что карточка веб-чата. */
+// Как в веб-карточке: у кэша билетов — дата обновления без часов (решение автора 2026-09-14), у остального — время проверки.
+export function stampText(checkedAt) {
+  if (!checkedAt) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(checkedAt)) return `кэш обновлён ${checkedAt.slice(8, 10)}.${checkedAt.slice(5, 7)}`;
+  const t = new Date(checkedAt);
+  if (Number.isNaN(t.getTime())) return "";
+  const msk = t.toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return `проверено ${msk} МСК`;
+}
+
+/** Карточка пакета текстом: части, суммы, время проверки и ссылки, справочные пункты вне суммы — как карточка веб-чата. */
 export function packageText(pkg) {
-  const lines = (pkg?.breakdown ?? []).map(
-    (b) =>
-      `${COMPONENTS[b.component] ?? b.component}: ${b.title} — ${rub(b.rub)}` +
-      `${b.checkedAt ? ` (проверено ${b.checkedAt.slice(8, 10)}.${b.checkedAt.slice(5, 7)})` : ""}` +
-      `${b.sourceUrl ? `\nПроверить сейчас: ${b.sourceUrl}` : ""}`,
-  );
-  return lines.length > 0 ? `Пакет поездки\n\n${lines.join("\n\n")}\n\nИтого: ${rub(pkg.totalRub)}` : "";
+  const line = (b, price) => {
+    const stamp = stampText(b.checkedAt);
+    return `${COMPONENTS[b.component] ?? b.component}: ${b.title} — ${price}${stamp ? ` (${stamp})` : ""}${b.sourceUrl ? `\nПроверить сейчас: ${b.sourceUrl}` : ""}`;
+  };
+  const parts = (pkg?.breakdown ?? []).map((b) => line(b, rub(b.rub)));
+  const reference = (pkg?.reference ?? []).map((b) => line(b, typeof b.rub === "number" ? `${rub(b.rub)}, вне суммы` : "вне суммы"));
+  if (parts.length + reference.length === 0) return "";
+  return [`Пакет поездки`, ...parts, `Итого: ${rub(pkg.totalRub)}`, ...(reference.length ? ["Справочно:", ...reference] : [])].join("\n\n");
 }
 
 /** Текст — по абзацам на сообщения не длиннее предела Telegram; абзац длиннее предела режется. */
@@ -80,7 +91,18 @@ async function main() {
     process.exit(1);
   }
   const agent = process.env.AGENT_URL ?? "http://localhost:3000";
-  const send = (chatId, text, extra) => telegram(token, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, ...extra });
+  // Telegram отвечает ok: false и на 429 — ждём retry_after и повторяем; не вышло — в журнал, а не молча (ревью 2026-10-26).
+  const send = async (chatId, text, extra) => {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const r = await telegram(token, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, ...extra });
+      if (r.ok) return r;
+      if (attempt === 3 || !r.parameters?.retry_after) {
+        console.error(`чат ${chatId}: сообщение не доставлено — ${r.description}`);
+        return r;
+      }
+      await new Promise((ok) => setTimeout(ok, r.parameters.retry_after * 1000));
+    }
+  };
   const post = async (sessionId, text) => {
     try {
       // Ход агента бывает долгим — живой поиск и несколько обращений к модели; контракт советует несколько минут.
@@ -97,7 +119,7 @@ async function main() {
   };
   // Сообщения одного чата — по очереди (сервер всё равно не начнёт второй ход, пока идёт первый), разных чатов — параллельно.
   const queues = new Map();
-  const enqueue = (msg) => {
+  const enqueue = (msg, done) => {
     const id = msg.chat?.id;
     const typing = () => telegram(token, "sendChatAction", { chat_id: id, action: "typing" });
     const run = (queues.get(id) ?? Promise.resolve()).then(async () => {
@@ -109,12 +131,17 @@ async function main() {
         console.error(`чат ${id}: ${e.message}`);
       } finally {
         clearInterval(timer);
+        done();
       }
     });
     queues.set(id, run);
   };
   console.log(`бот слушает Telegram, агент — ${agent}`);
+  // Сообщение подтверждаем Telegram только после ответа на него: упадёт бот посреди долгого хода — Telegram пришлёт его снова
+  // (ревью 2026-10-26). Пока ответ не готов, getUpdates возвращает его же без ожидания — пропускаем уже взятые и ждём.
   let offset = 0;
+  let next = 0;
+  const pending = new Set();
   for (;;) {
     const r = await telegram(token, "getUpdates", { offset, timeout: 30, allowed_updates: ["message"] });
     if (!r.ok) {
@@ -122,10 +149,16 @@ async function main() {
       await new Promise((ok) => setTimeout(ok, 3_000));
       continue;
     }
-    for (const u of r.result) {
-      offset = u.update_id + 1;
-      if (u.message) enqueue(u.message);
+    const fresh = r.result.filter((u) => u.update_id >= next);
+    for (const u of fresh) {
+      next = u.update_id + 1;
+      pending.add(u.update_id);
+      const done = () => pending.delete(u.update_id);
+      if (u.message) enqueue(u.message, done);
+      else done();
     }
+    offset = pending.size > 0 ? Math.min(...pending) : next;
+    if (fresh.length === 0 && r.result.length > 0) await new Promise((ok) => setTimeout(ok, 2_000));
   }
 }
 
