@@ -891,11 +891,11 @@ function sessionSources(sessionId, deps, fresh) {
     wrapped[name] = (...a) => {
       const key = `${name}|${JSON.stringify(a)}`;
       const hit = cache.get(key);
-      if (hit && Date.now() - hit.at < SOURCE_CACHE_MS) return hit.promise;
+      if (hit && Date.now() - hit.at < SOURCE_CACHE_MS) return hit.promise.then(notDeparted);
       if (FRESH_LABEL[name]) fresh.add(FRESH_LABEL[name]);
       const forget = () => cache.get(key)?.promise === promise && cache.delete(key);
       const promise = Promise.resolve(fn(...a)).then(
-        (r) => ((r?.problem || (name === "liveLodging" && r?.offers?.length === 0)) && forget(), r),
+        (r) => ((r?.problem || (name === "liveLodging" && r?.offers?.length === 0) || r?.offers?.some((o) => /снять не удалось/.test(o.note ?? ""))) && forget(), r),
         (e) => (forget(), Promise.reject(e)),
       );
       cache.set(key, { at: Date.now(), promise });
@@ -904,6 +904,11 @@ function sessionSources(sessionId, deps, fresh) {
   }
   return wrapped;
 }
+
+// Источники отбрасывают ушедшие рейсы при запросе, а из кэша за полчаса рейс успевает уйти (ревью 2026-10-26).
+const left = (o) => Date.parse(o?.departAt) <= Date.now();
+const notDeparted = (r) =>
+  r?.offers || r?.pairs ? { ...r, ...(r.offers && { offers: r.offers.filter((o) => !left(o)) }), ...(r.pairs && { pairs: r.pairs.filter((x) => !left(x.out)) }) } : r;
 
 const DATE_FIELDS = ["dateFrom", "dateTo", "returnDate", "arriveNotBefore", "arriveNotAfter", "returnDepartNotBefore", "returnDepartNotAfter"];
 const shiftIso = (s, n) => new Date(Date.parse(s.slice(0, 10)) + n * DAY_MS).toISOString().slice(0, 10) + s.slice(10);
@@ -953,6 +958,11 @@ export async function planTripTool(args, deps, sessionId = null) {
     // Прежние условия + изменённые; дату, которую модель повторила без изменений, сдвигает shiftDays.
     // ponytail: условие можно поменять, но не снять — «без лимита» пока собирается заново без rebuildOf.
     p = { ...old.args, ...changes };
+    // Взаимоисключающие условия: новое снимает прежнее, иначе planTrip взял бы старое (ревью 2026-10-26).
+    for (const [a, b] of [["stayNights", "returnDate"], ["to", "abroadOnly"]]) {
+      if (changes[a] !== undefined && changes[b] === undefined) delete p[b];
+      if (changes[b] !== undefined && changes[a] === undefined) delete p[a];
+    }
     if (Number.isInteger(shiftDays) && shiftDays !== 0) {
       for (const k of DATE_FIELDS) if (typeof p[k] === "string" && (changes[k] === undefined || changes[k] === old.args[k])) p[k] = shiftIso(p[k], shiftDays);
     }

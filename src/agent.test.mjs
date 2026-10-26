@@ -970,3 +970,50 @@ test("runTurn: блок «Было → стало» пересборки код 
   assert.match(r.reply, /^Было → стало \(самый дешёвый и самый быстрый\): 5000 ₽ → 5000 ₽ \(без изменений\)[\s\S]*Изменили: выезд: 2026-11-22 → 2026-11-24\.[\s\S]*\n\nНовый вариант готов\.$/);
   assert.doesNotMatch(r.history.at(-2).content, /"lead"/, "в истории модели блок только внутри summary");
 });
+
+test("пересборка: новые ночи снимают прежнюю дату обратно; ушедший рейс из кэша не берётся; сбой цены поездов не кэшируется (ревью 2026-10-26)", async () => {
+  const realNow = Date.now;
+  let now = Date.parse("2026-11-22T06:10:00+03:00");
+  Date.now = () => now;
+  try {
+    let outs = 0;
+    let failFares = false;
+    const leg = (id, departAt, arriveAt, amount, note) => ({ id, title: `поезд ${id}`, transport: "train", departAt, arriveAt, price: amount === null ? null : { amount, currency: "RUB" }, priceCovers: {}, sourceUrl: "https://rasp.yandex.ru/", note, live: true });
+    const deps = {
+      liveSchedule: async (q) => {
+        if (q.component === "transport_back") return { offers: [leg(`b${q.date}`, `${q.date}T16:00:00+03:00`, `${q.date}T20:00:00+03:00`, 1000)] };
+        outs += 1;
+        const late = failFares
+          ? leg("late", `${q.date}T09:00:00+03:00`, `${q.date}T13:00:00+03:00`, null, "Расписание из Яндекс Расписаний; цену со страницы снять не удалось (тест) — проверь по ссылке")
+          : leg("late", `${q.date}T09:00:00+03:00`, `${q.date}T13:00:00+03:00`, 800);
+        // Как настоящий источник: ушедшее отсеивается при запросе.
+        return { offers: [leg("early", `${q.date}T06:30:00+03:00`, `${q.date}T10:00:00+03:00`, 500), late].filter((o) => Date.parse(o.departAt) > Date.now()) };
+      },
+      liveFlights: async () => ({ offers: [] }),
+      liveLodging: async (q) => ({ offers: [{ id: `h${q.checkIn}${q.nights}`, title: "Отель", price: { amount: 1000 * q.nights, currency: "RUB" }, privateRoom: true, priceCovers: { checkIn: q.checkIn }, sourceUrl: "https://ostrovok.ru/h", live: true }] }),
+      findCity: async () => ({ coordinates: { lat: 55.8, lon: 49.1 } }),
+      airportCoordinates: async () => null,
+      liveTaxi: async () => ({ problem: "тест", say: "нет тарифа" }),
+      placesForGoal: async () => ({ places: [] }),
+    };
+    const code = (r) => r.summary.match(/\[([A-Z2-9]{6}-1)\]/)[1];
+
+    const base = await planTripTool({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", returnDate: "2026-11-24" }, deps, "web:review1");
+    assert.match(base.summary, /поезд early/);
+    now = Date.parse("2026-11-22T06:35:00+03:00"); // ранний поезд ушёл в 06:30, кэш (30 мин) ещё жив
+    const r = await planTripTool({ rebuildOf: code(base), stayNights: 3 }, deps, "web:review1");
+    assert.equal(outs, 1, "туда взято из кэша");
+    assert.match(r.lead, /Изменили: обратно: 2026-11-24 → —; ночей: — → 3\./, "returnDate снят, иначе planTrip взял бы его");
+    assert.match(r.lead, /обратно: поезд b2026-11-24 24\.11 — 1000 ₽ → поезд b2026-11-25 25\.11 — 1000 ₽/);
+    assert.doesNotMatch(r.summary.slice(r.lead.length), /поезд early/, "ушедший поезд из кэша не предлагается — назван только в «было»");
+
+    failFares = true;
+    const broken = await planTripTool({ from: "Москва", to: "Казань", dateFrom: "2026-11-23", stayNights: 2 }, deps, "web:review2");
+    const before = outs;
+    failFares = false;
+    await planTripTool({ rebuildOf: code(broken), breakfast: true }, deps, "web:review2");
+    assert.equal(outs, before + 1, "туда со сбоем цены не закэшировалось — цену запросили снова");
+  } finally {
+    Date.now = realNow;
+  }
+});
