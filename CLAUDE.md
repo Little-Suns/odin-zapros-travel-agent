@@ -23,6 +23,7 @@ node src/server.mjs              # сервер и веб-чат на http://loc
 node scenarios/validate.mjs      # проверка эталонных сценариев
 node scenarios/eval.mjs          # прогон эталонов с метриками PRD
 node --env-file=.env scenarios/eval.mjs --live --only id1,id2   # живой прогон только нужных сценариев
+node --env-file=.env scenarios/journey.mjs   # метрики ТЗ: 5 невиданных запросов до оформления на рабочем агенте
 for t in src/*.test.mjs; do node "$t"; done   # все самопроверки
 ```
 
