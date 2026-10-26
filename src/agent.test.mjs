@@ -1386,6 +1386,13 @@ test("«на выходные» без даты: plan_trip на другой д�
       : { role: "assistant", content: "…" };
   const r = await runTurn({ userText: "Из Петербурга в Москву на выходные, вдвоём", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
   assert.match(r.history.find((m) => m.role === "tool").content, new RegExp(`dateFrom ${sat}`));
+  let twoNights = 0;
+  const longChat = async () =>
+    (twoNights += 1) === 1
+      ? { role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Санкт-Петербург", to: "Москва", dateFrom: sat, stayNights: 2 }) } }] }
+      : { role: "assistant", content: "…" };
+  const long = await runTurn({ userText: "Из Петербурга в Москву на выходные", snapshot: loadSnapshot(), chat: longChat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
+  assert.match(long.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "с субботы на две ночи — возврат в понедельник");
   calls = 0;
   const party = await runTurn({ userText: "в Москву на выходные, 2 взрослых", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
   assert.match(party.history.find((m) => m.role === "tool").content, new RegExp(`dateFrom ${sat}`), "число людей — не дата");
