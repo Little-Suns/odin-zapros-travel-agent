@@ -1263,6 +1263,7 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
     ["Иван Петров, 12.03.1990", [{ name: "Ивар Петров", birthDate: "1990-03-12" }], "«Ивар» — не падеж «Ивана»"],
     ["Иван Петров и Анна Сидорова, оба 12.03.1990", [{ name: "Иван Сидоров", birthDate: "1990-03-12" }], "имя собрано из двух людей"],
     ["Иван Петров поедет 07.11.2026; Анна Сидорова родилась 12.03.1990", [{ name: "Иван Петров", birthDate: "1990-03-12" }], "дата рождения Анны — не Ивану"],
+    ["Иван Петров, 12.03.1990", [{ name: "Иван Петров", birthDate: "1990-03-12" }, { name: "Иван Петров", birthDate: "1990-03-12" }], "один человек дважды"],
   ]) {
     calls = 0;
     const r = await runTurn({ userText, history: askedNames, snapshot: loadSnapshot(), chat: named(travelers), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
@@ -1399,6 +1400,9 @@ test("«на выходные» без даты: plan_trip на другой д�
   calls = 0;
   const later = await runTurn({ userText: "лучше завтра", history: [{ role: "user", content: "в Москву на выходные" }, { role: "assistant", content: "Откуда?" }], snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
   assert.doesNotMatch(later.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "позже «завтра» отменяет «выходные»");
+  calls = 0;
+  const week = await runTurn({ userText: "а теперь в Москву на неделю", history: [{ role: "user", content: "в Москву на выходные" }, { role: "assistant", content: "Готово." }], snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
+  assert.doesNotMatch(week.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "новая поездка на неделю");
 });
 
 test("коды вариантов: без суммы рядом — заменяются суммой, с суммой — убираются (репетиция 2026-10-27)", async () => {
