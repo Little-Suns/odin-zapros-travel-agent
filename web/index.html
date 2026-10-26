@@ -416,7 +416,8 @@ function fmtMoney(amount, currency){
 }
 
 // У живых билетов вместо времени проверки — дата обновления кэша без часов (решение автора 2026-09-14).
-function stampText(checkedAt){
+function stampText(checkedAt, demo){
+  if (demo && /^\d{4}-\d{2}-\d{2}/.test(checkedAt ?? '')) return `демо-данные от ${checkedAt.slice(8, 10)}.${checkedAt.slice(5, 7)}`;
   return /^\d{4}-\d{2}-\d{2}$/.test(checkedAt ?? '')
     ? `кэш обновлён ${checkedAt.slice(8, 10)}.${checkedAt.slice(5, 7)}`
     : `проверено ${fmtChecked(checkedAt)}`;
@@ -609,7 +610,7 @@ function renderLedger(pkg){
       el('span', { class:'price', text: p.priceText ?? fmtMoney(p.amount, p.currency) }),
     ]);
     const check = el('div', { class:'check' }, [
-      el('span', { class:'stamp', text: stampText(p.checkedAt) }),
+      el('span', { class:'stamp', text: stampText(p.checkedAt, p.demo) }),
       /^https:\/\//.test(p.sourceUrl ?? '') ? el('a', { href:p.sourceUrl, target:'_blank', rel:'noopener noreferrer', text:'проверить сейчас ↗' }) : null, // только https — без javascript: и прочего
     ]);
     return el('div', { class:'ledger-row' }, [r1, check]);
@@ -727,6 +728,7 @@ function toLedger(pkg){
     currency: 'RUB',
     category: COMPONENT_CATEGORY[b.component] ?? 'other',
     checkedAt: b.checkedAt,
+    demo: b.demo,
     sourceUrl: b.sourceUrl,
   }));
   const reference = (pkg.reference ?? []).map(b => ({
@@ -734,6 +736,7 @@ function toLedger(pkg){
     subtitle: COMPONENT_LABELS[b.component] ?? null,
     priceText: typeof b.rub === 'number' ? `${fmtMoney(b.rub, 'RUB')} · вне суммы` : 'вне суммы',
     checkedAt: b.checkedAt,
+    demo: b.demo,
     sourceUrl: b.sourceUrl,
   }));
   return { parts, reference, total: { amount: pkg.totalRub, currency: 'RUB' }, sources: pkg.sources ?? [] };

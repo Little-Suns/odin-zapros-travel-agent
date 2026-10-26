@@ -67,8 +67,9 @@ export const START_TEXT =
 export const userIdOf = (token, telegramUserId) => `tg-${createHash("sha256").update(`${token}:${telegramUserId}`).digest("hex").slice(0, 32)}`;
 
 // Как в веб-карточке: у кэша билетов — дата обновления без часов (решение автора 2026-09-14), у остального — время проверки.
-export function stampText(checkedAt) {
+export function stampText(checkedAt, demo = false) {
   if (!checkedAt) return "";
+  if (demo && /^\d{4}-\d{2}-\d{2}/.test(checkedAt)) return `демо-данные от ${checkedAt.slice(8, 10)}.${checkedAt.slice(5, 7)}`;
   if (/^\d{4}-\d{2}-\d{2}$/.test(checkedAt)) return `кэш обновлён ${checkedAt.slice(8, 10)}.${checkedAt.slice(5, 7)}`;
   const t = new Date(checkedAt);
   if (Number.isNaN(t.getTime())) return "";
@@ -79,7 +80,7 @@ export function stampText(checkedAt) {
 /** Карточка пакета текстом: части, суммы, время проверки и ссылки, справочные пункты вне суммы — как карточка веб-чата. */
 export function packageText(pkg) {
   const line = (b, price) => {
-    const stamp = stampText(b.checkedAt);
+    const stamp = stampText(b.checkedAt, b.demo);
     return `${COMPONENTS[b.component] ?? b.component}: ${b.title} — ${price}${stamp ? ` (${stamp})` : ""}${b.sourceUrl ? `\nПроверить сейчас: ${b.sourceUrl}` : ""}`;
   };
   const parts = (pkg?.breakdown ?? []).map((b) => line(b, rub(b.rub)));

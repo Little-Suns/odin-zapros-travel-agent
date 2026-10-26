@@ -18,21 +18,22 @@
 ## Как запустить
 
 ```bash
-npm install                      # один раз: playwright-core, нужен установленный Chrome
-node src/server.mjs              # сервер и веб-чат на http://localhost:3000
+node --env-file=.env src/server.mjs   # сервер и веб-чат на http://localhost:3000; по умолчанию демо-база Сочи (DATA_MODE=demo)
+(cd services/live && npm install) && node --env-file=.env services/live/server.mjs   # живой сервис; агент к нему — с DATA_MODE=live
+node --env-file=.env demo/collect.mjs   # пересобрать демо-базу demo/sochi.json из живых источников и OpenStreetMap
 node --env-file=.env src/telegram.mjs   # Telegram-бот поверх того же сервера (TELEGRAM_API_KEY, AGENT_URL)
 node scenarios/validate.mjs      # проверка эталонных сценариев
 node scenarios/eval.mjs          # прогон эталонов с метриками PRD
 node --env-file=.env scenarios/eval.mjs --live --only id1,id2   # живой прогон только нужных сценариев
 node --env-file=.env scenarios/journey.mjs   # метрики ТЗ: 5 невиданных запросов до оформления на рабочем агенте
-for t in src/*.test.mjs; do node "$t"; done   # все самопроверки
+for t in src/*.test.mjs services/live/*.test.mjs; do node "$t"; done   # все самопроверки
 ```
 
 Ключи — в `.env` в корне, шаблон в `.env.example`, в git не попадают. Работают: `BOTHUB_API_KEY` (модель), `YANDEX_RASP_API_KEY` (расписания), `TRAVELPAYOUTS_TOKEN`.
 
 ## Жёсткие правила стека
 
-- **Одна зависимость, ноль сборки.** Встроенные модули Node и файлы `.mjs`; единственная зависимость — `playwright-core` для страниц без API (решение автора 2026-09-14: цены поездов, жильё до ключа ETG). Браузеры он не качает — запускает установленный Chrome. Новые зависимости — только решением автора.
+- **Ноль зависимостей у агента, ноль сборки.** Встроенные модули Node и файлы `.mjs`. `playwright-core` — только в живом сервисе `services/live` (решение автора 2026-10-26: всё, что требует ключей или чтения страниц, — отдельным сервисом; по умолчанию агент работает на демо-базе Сочи). Браузеры он не качает — запускает установленный Chrome. Новые зависимости — только решением автора.
 - **Никакого TypeScript.**
 - Тексты, комментарии и сообщения об ошибках — **по-русски**, коротко, объясняя причину, а не пересказывая код.
 - Тесты — на встроенном запускателе Node и `node:assert`, рядом с модулем: `src/имя.test.mjs`.
@@ -62,7 +63,9 @@ for t in src/*.test.mjs; do node "$t"; done   # все самопроверки
 | `src/snapshot.mjs` | загрузка снимка и поиск по нему; границы сценариев из выдачи вырезаны |
 | `src/pricing.mjs` | расчёт пакета: валюты, парные билеты, платные места справочно |
 | `src/sources.mjs` | OSRM, табло Яндекса, цены соседних дат, места под цель из OpenStreetMap, погода и температура моря из Open-Meteo |
-| `src/live.mjs` | живые источники вне снимка: авиабилеты из кэша Travelpayouts, поезда и рейсы из Яндекс Расписаний, цены поездов со страницы Расписаний и жильё из выдачи Ostrovok через Playwright |
+| `src/demo.mjs` | демо-источники (режим по умолчанию): база Большого Сочи `demo/sochi.json`, тот же вид ответа, что у живых; цены и условия отелей моделирует код с пометкой «Демо» |
+| `src/remote.mjs` | живой режим `DATA_MODE=live`: источники — вызовы сервиса `services/live` по HTTP |
+| `services/live/live.mjs` | живые источники вне снимка: авиабилеты из кэша Travelpayouts, поезда и рейсы из Яндекс Расписаний, цены поездов со страницы Расписаний и жильё из выдачи Ostrovok через Playwright |
 | `src/trips.mjs` | задачи поверх живых источников: `planTrip` — поездка под ключ (направления, дни, обратный путь, ночи, жильё, план, самый дешёвый и самый быстрый), `findTickets`, `suggestDestinations` — направления под размытый запрос (цена, время в пути, погода, море) |
 | `src/agent.mjs` | цикл агента, инструменты задач для работы и прежний набор для прогона метрик, промпты, учёт стоимости |
 | `src/server.mjs` | HTTP и поток событий, сессии в SQLite |
