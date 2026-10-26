@@ -2311,7 +2311,7 @@ function unnamedCity(name, args, convo) {
 // «На выходные» без даты — эти выходные: подсказку «ближайшие выходные» модель игнорировала (живой прогон 2026-10-27:
 // во вторник взяла среду). Выезд — пятница или суббота; назвал пользователь дату, месяц или «завтра» — не вмешиваемся.
 function offWeekend(name, args, convo, now = Date.now()) {
-  if (name !== "plan_trip" || !args?.dateFrom || args.rebuildOf) return undefined;
+  if (name !== "plan_trip" || !args?.dateFrom) return undefined;
   // Последнее сообщение пользователя про срок: позже «завтра» отменяет прежние «выходные» (ревью Codex 2026-10-27).
   const when = /(?<!\d)\d{1,2}[./-]\d{1,2}(?!\d)|(?<!\d)\d{4}-\d{2}-\d{2}|\d{1,2}\s*(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)|январ|феврал|март|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр|\bма[йя]\b|завтра|сегодня|следующ|через/;
   const said = convo
@@ -2323,11 +2323,12 @@ function offWeekend(name, args, convo, now = Date.now()) {
   const fri = new Date(Date.parse(sat) - 86400e3).toISOString().slice(0, 10);
   // Окно выезда — тоже в выходных; число ночей не трогаем: «с пятницы по понедельник» — тоже выходные, а день
   // возврата от прилёта считает plan_trip (ревью Codex 2026-10-27).
-  if ([fri, sat].includes(args.dateFrom) && (!args.dateTo || args.dateTo <= sat)) return undefined;
+  const today = new Date(now + 3 * 3600e3).toISOString().slice(0, 10); // по Москве, как nearestWeekend
+  if ([fri, sat].includes(args.dateFrom) && args.dateFrom >= today && (!args.dateTo || args.dateTo <= sat)) return undefined;
   return {
     status: "error",
     summary: `«На выходные» — это ${nearestWeekend(now)}, а выезд ${args.dateFrom}${args.dateTo ? `–${args.dateTo}` : ""}`,
-    next: `Повтори plan_trip с dateFrom ${sat} (или ${fri}, если выезд вечером в пятницу), без dateTo; ночь одна, если пользователь не сказал иначе`,
+    next: `Повтори plan_trip с dateFrom ${sat}${fri >= today ? ` (или ${fri}, если выезд вечером в пятницу)` : ""}, без dateTo; ночь одна, если пользователь не сказал иначе`,
   };
 }
 
