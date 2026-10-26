@@ -488,6 +488,10 @@ export async function findTickets(p = {}, deps = SOURCES) {
   const today = await deps.today?.();
   const bad = checkPlace(p, today);
   if (bad) return bad;
+  // Как в planTrip: ребёнок без возраста — сначала вопрос, а не билет на одного меньше (ревью Codex 2026-10-27).
+  if ((p.children ?? 0) > (p.childrenAges ?? []).length) {
+    return { ask: "Сколько лет ребёнку? От возраста зависит билет.", problem: "children без childrenAges" };
+  }
   if (p.returnDate !== undefined && (!ISO_DAY.test(p.returnDate) || p.returnDate < p.dateFrom)) {
     return { problem: "returnDate — дата YYYY-MM-DD, не раньше выезда", say: "Не понял дату возвращения." };
   }
@@ -518,7 +522,10 @@ export async function findTickets(p = {}, deps = SOURCES) {
     }
   }
   const byPrice = (a, b) => rub(a) - rub(b);
-  return { outs: outs.sort(byPrice).slice(0, 8), backs: backs.sort(byPrice).slice(0, 8), unpriced: unpriced.slice(0, 5), checked, days };
+  // Билеты на всех, как в planTrip: «билеты на двоих» до 2026-10-26 считались на одного.
+  const ages = p.childrenAges ?? [];
+  const all = (list) => list.sort(byPrice).slice(0, 8).map((o) => forTravelers(o, (p.guests ?? 1) + ages.length, ages.length, ages));
+  return { outs: all(outs), backs: all(backs), unpriced: unpriced.slice(0, 5), checked, days };
 }
 
 // ---- Вдохновение (ТЗ О2): пользователь не знает, куда ехать ----
