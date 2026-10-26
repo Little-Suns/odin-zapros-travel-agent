@@ -9,7 +9,7 @@ const leg = (id, component, from, to, departAt, arriveAt, amount, baggage) => ({
   priceCovers: baggage ? { baggage } : {}, transport: baggage ? "plane" : "train", live: true,
 });
 
-// По мотивам визарана из веб-чата 2026-09-14: в Шымкент ходит поезд (дёшево, долго) и летит самолёт (дорого, быстро),
+// По мотивам визарана из веб-чата 2026-10-25: в Шымкент ходит поезд (дёшево, долго) и летит самолёт (дорого, быстро),
 // до Худжанда — ничего.
 function fakeSources() {
   const calls = { lodging: [], places: [] };

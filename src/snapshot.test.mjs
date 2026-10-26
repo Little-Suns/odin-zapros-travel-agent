@@ -73,7 +73,7 @@ function testRealSnapshot() {
   ok(full.ladders.length >= 1, "ленты цен сценария Ханчжоу попадают в снимок");
   const snap = loadSnapshot(SINGLE_FILE);
   eq(snap.problem, undefined, "боевой снимок грузится без problem");
-  // Оба сценария утверждены с 2026-09-14, поэтому проверяем не точные числа, а свойства:
+  // Оба сценария утверждены с 2026-10-25, поэтому проверяем не точные числа, а свойства:
   // жёсткие счётчики ломались бы при каждом новом сценарии, ничего не защищая.
   eq(snap.offers.length, 7, "в снимок одного сценария попадают ровно его предложения");
   eq(snap.absences.length, 1, "absences сценария попадают в снимок");
@@ -178,7 +178,7 @@ function testSearchOnRealSnapshot(snap) {
     "жильё находится по городу, хотя маршрута у него нет",
   );
 
-  // Жёсткое ограничение «не дальше N км» (О1). Без этого фильтра живой прогон 2026-09-14
+  // Жёсткое ограничение «не дальше N км» (О1). Без этого фильтра живой прогон 2026-10-25
   // кончился ложным выводом «в базе нет отелей в пределах 5 км» при отеле в 4,99 км.
   deepEq(
     searchOffers(snap, { component: "lodging", maxDistanceKm: 5 }).map((o) => o.id),
@@ -330,7 +330,7 @@ function testFxResolution(tmpDir) {
               price: { amount: 100, currency: "CNY" },
               priceCovers: { travelers: 1, checkIn: "2026-09-22", checkOut: "2026-09-23", nights: 1 },
               sourceUrl: "https://example.com/a",
-              checkedAt: "2026-09-13T16:00:00+03:00",
+              checkedAt: "2026-10-25T16:00:00+03:00",
               foundVia: "aggregator",
             },
             {
@@ -340,7 +340,7 @@ function testFxResolution(tmpDir) {
               price: { amount: 50, currency: "USD" },
               priceCovers: { travelers: 1, checkIn: "2026-09-22", checkOut: "2026-09-23", nights: 1 },
               sourceUrl: "https://example.com/b",
-              checkedAt: "2026-09-13T16:00:00+03:00",
+              checkedAt: "2026-10-25T16:00:00+03:00",
               foundVia: "aggregator",
             },
             {
@@ -350,7 +350,7 @@ function testFxResolution(tmpDir) {
               price: { amount: 5000, currency: "RUB" },
               priceCovers: { travelers: 1, checkIn: "2026-09-22", checkOut: "2026-09-23", nights: 1 },
               sourceUrl: "https://example.com/c",
-              checkedAt: "2026-09-13T16:00:00+03:00",
+              checkedAt: "2026-10-25T16:00:00+03:00",
               foundVia: "aggregator",
             },
           ],
@@ -411,7 +411,7 @@ test("searchOffers устойчив к битому снимку", testSearchOff
 
 // ---- привязка к городу у предложений без маршрута ----
 // На двух сценариях путаницы почти не было, на шести снимок отдавал такси всех городов сразу
-// на запрос «местный транспорт в Сочи» — живой прогон 2026-09-14, агент выжег на этом все ходы.
+// на запрос «местный транспорт в Сочи» — живой прогон 2026-10-25, агент выжег на этом все ходы.
 
 await test("loadSnapshot: жильё, такси и план получают город поездки, транспорт — нет", () => {
   const snapshot = loadSnapshot();

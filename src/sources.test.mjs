@@ -109,7 +109,7 @@ await test("routeCost: OSRM не построил маршрут", async () => {
 
 await test("routeCost: формула сходится с ценой из снимка (191 ₽ за плечо)", async () => {
   // Реальный ответ OSRM для координат tea_rose_hotel.distanceSource (проверено на живом сервисе
-  // 2026-09-13): distance 4994.4 м, duration 501.7 с. Ровно на этих числах в снимке сошлось 191 ₽.
+  // 2026-10-25): distance 4994.4 м, duration 501.7 с. Ровно на этих числах в снимке сошлось 191 ₽.
   const calls = stubFetch(() => okJson(200, { code: "Ok", routes: [{ distance: 4994.4, duration: 501.7 }] }));
   const r = await routeCost({ from: hotelCoord, to: meetingCoord, tariff: taxiTariff });
   assert.equal(calls.length, 1);
@@ -241,7 +241,7 @@ await test("nearbyDates: снимок пустой/битый не роняет 
 });
 
 await test("nearbyDates: лента цен сценария Ханчжоу читается из боевого снимка", () => {
-  // С 2026-09-14 лента собрана: сдвиг вылета с 21-го на 23-е экономит около 6 тыс. ₽.
+  // С 2026-10-25 лента собрана: сдвиг вылета с 21-го на 23-е экономит около 6 тыс. ₽.
   // Раньше здесь проверялось обратное — что ленты нет; данные выросли, проверка обновлена.
   const r = nearbyDates(reference, {
     component: "transport_out",
@@ -265,7 +265,7 @@ const ladder = {
   route: { from: "Екатеринбург", to: "Ханчжоу" },
   source: "Aviasales",
   sourceUrl: "https://aviasales.example/ekb-hgh",
-  checkedAt: "2026-09-13T18:00:00+03:00",
+  checkedAt: "2026-10-25T18:00:00+03:00",
   prices: [
     { date: "2026-09-18", amount: 60000, currency: "RUB" }, // -3 дня, вне окна ±2
     { date: "2026-09-19", amount: 39000, currency: "RUB" }, // -2
@@ -385,7 +385,7 @@ await test("nearbyDates: маршрут/компонент не совпали �
 // ---- placesForGoal ----
 // Места под цель поездки (OpenStreetMap). Сеть подменяется: проверяем разбор ответа и то,
 // что битый вход отсекается до запроса. Форма ответа Overpass взята из живого прогона
-// 2026-09-14 по пляжам Сочи и скальным секторам «Красноярских Столбов».
+// 2026-10-25 по пляжам Сочи и скальным секторам «Красноярских Столбов».
 
 await test("placesForGoal: битые аргументы не доходят до сети", async () => {
   poisonFetch();
@@ -418,7 +418,7 @@ await test("placesForGoal: разбирает ответ, считает рас�
   assert.equal(calls.length, 1);
   assert.equal(calls[0].opts.method, "POST");
   assert.match(calls[0].opts.body, /around%3A2000%2C43\.42733%2C39\.91388/);
-  // Кириллица в User-Agent роняет fetch ещё до сети — заголовок обязан быть латиницей (2026-09-14)
+  // Кириллица в User-Agent роняет fetch ещё до сети — заголовок обязан быть латиницей (2026-10-25)
   assert.ok(/^[\x20-\x7E]+$/.test(calls[0].opts.headers["User-Agent"]));
 });
 

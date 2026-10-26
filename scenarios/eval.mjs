@@ -281,7 +281,7 @@ function checkVerifiability(offerIds, offersById) {
 }
 
 // Причины неполноты — поимённо. По одному слову «неполный» провал живого прогона не разобрать:
-// 2026-09-14 четыре сценария из девяти оказались без плана по дням, и это пришлось вычислять по суммам.
+// 2026-10-25 четыре сценария из девяти оказались без плана по дням, и это пришлось вычислять по суммам.
 function incompleteReasons({ finalPrice, stoppedWaitingForUser, lodgingFits, componentsPresent, violations = [] }) {
   const reasons = [];
   if (finalPrice === null) reasons.push("агент не вызвал price_package");
@@ -653,7 +653,7 @@ async function selfTest() {
   // бесценовой day_plan (встречи командировки) — то есть komponenty берутся из аргументов вызова
   // price_package, а не из его breakdown/reference. Сумма должна совпасть с эталоном «эксперт»:
   // заглушка жадно берёт самое дешёвое, а в этом сценарии самое дешёвое совпадает с приёмом
-  // «купить у перевозчика напрямую» (docs/research/baseline-spb-ekb-2026-09-13.md).
+  // «купить у перевозчика напрямую» (docs/research/baseline-spb-ekb-2026-10-25.md).
   const snapshot = loadSnapshot();
   const referenceDoc = JSON.parse(readFileSync(DEFAULT_FILE, "utf8"));
   const scenario = referenceDoc.scenarios.find((s) => s.id === "spb_ekb_business_trip");
