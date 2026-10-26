@@ -1259,6 +1259,7 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
     ["Иван Петров, 12.03.1990", [{ name: "Иван Иванов", birthDate: "1990-03-12" }], "«Иванов» — не «Петров»"],
     ["Иван Петров, 12.03.1990; Анна Сидорова, 05.05.1992", [{ name: "Иван Петров", birthDate: "1992-05-05" }, { name: "Анна Сидорова", birthDate: "1990-03-12" }], "даты перепутаны между людьми"],
     ["Иван Петров, 12.03.2000", [{ name: "Иван Петров", birthDate: "1900-03-12" }], "четырёхзначный год — целиком"],
+    ["Иван Петров, 12.03.00", [{ name: "Иван Петров", birthDate: "1900-03-12" }], "«00» — 2000, не 1900"],
   ]) {
     calls = 0;
     const r = await runTurn({ userText, history: askedNames, snapshot: loadSnapshot(), chat: named(travelers), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
@@ -1268,6 +1269,9 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   const nameFirst = [...askedNames, { role: "user", content: "Пётр Сидоров" }, { role: "assistant", content: "Дата рождения?" }];
   const r11 = await runTurn({ userText: "03.04.1988", history: nameFirst, snapshot: loadSnapshot(), chat: named([{ name: "Пётр Сидоров", birthDate: "1988-04-03" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.doesNotMatch(r11.history.findLast((m) => m.role === "tool").content, /не называл/, "имя и дата в разных ответах");
+  calls = 0;
+  const r12 = await runTurn({ userText: "Ян Ли, 01.02.05", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Ян Ли", birthDate: "2005-02-01" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r12.history.findLast((m) => m.role === "tool").content, /не называл/, "короткое имя целиком, «05» — 2005");
 });
 
 test("book_trip: ссылка на поиск с составом — по датам рождения, возраст на день вылета (ревью 2026-10-26)", async () => {

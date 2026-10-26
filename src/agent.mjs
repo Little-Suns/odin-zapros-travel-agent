@@ -2322,13 +2322,16 @@ function saidTravelers(text) {
   let from = 0;
   for (const m of text.matchAll(DATE_RE)) {
     const [d, mo, y] = m[1] ? [m[1], m[2], m[3]] : m[4] ? [m[6], m[5], m[4]] : [m[7], MONTHS.findIndex((s) => new RegExp(`^${s}`).test(m[8])) + 1, m[9]];
-    people.push({ words: text.slice(from, m.index).match(/[a-zа-я]+/g) ?? [], day: Number(d), month: Number(mo), year: String(y) });
+    // Двузначный год — ближайший прошедший: «90» — 1990, «05» — 2005; иначе «00» разрешил бы и 1900 (ревью Codex 2026-10-27).
+    const year = y.length === 4 ? y : `${Number(y) <= new Date().getFullYear() % 100 ? 20 : 19}${y}`;
+    people.push({ words: text.slice(from, m.index).match(/[a-zа-я]+/g) ?? [], day: Number(d), month: Number(mo), year });
     from = m.index + m[0].length;
   }
   return people;
 }
 // Одно слово с другим окончанием: общее начало — всё, кроме последней буквы более длинного («Иван» ≠ «Иванов»).
 const sameWord = (a, b) => {
+  if (a === b) return true; // «Ян Ли»
   let i = 0;
   while (i < a.length && a[i] === b[i]) i += 1;
   return i >= 3 && i >= Math.max(a.length, b.length) - 1;
@@ -2343,7 +2346,7 @@ function unsaidTravelers(name, args, convo) {
     const [y, m, d] = String(t?.birthDate ?? "").split("-");
     return !said.some(
       (p) =>
-        p.day === Number(d) && p.month === Number(m) && (p.year.length === 4 ? p.year === y : String(y).slice(2) === p.year) &&
+        p.day === Number(d) && p.month === Number(m) && p.year === y &&
         words.length > 0 && words.every((w) => p.words.some((u) => sameWord(w, u))),
     );
   });
