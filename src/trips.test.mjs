@@ -1,7 +1,7 @@
 // Самопроверка сборки поездки на подменённых источниках — без сети и браузера.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findTickets, planTrip } from "./trips.mjs";
+import { findTickets, planTrip, suggestDestinations } from "./trips.mjs";
 
 // Вид транспорта: у фейковых самолётов есть багаж в тарифе, у поездов — нет; этим и различаем.
 const leg = (id, component, from, to, departAt, arriveAt, amount, baggage) => ({
@@ -108,4 +108,73 @@ test("findTickets: туда и обратно по возрастанию цен
   assert.deepEqual(r.backs.map((o) => o.id), ["train_back_2026-09-17", "fly_back"]);
   const bag = await findTickets({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", baggage: "checked" }, deps);
   assert.deepEqual(bag.outs.map((o) => o.id), ["train_out_2026-09-15"], "у самолёта только ручная кладь, у поезда багаж не ограничен");
+});
+
+// Вдохновение: Анталья — тёплое море, Сочи — прохладное, Ереван — без моря, Шарм — 6 ч, Бангкок — 9 ч, у Дубая сбой погоды.
+function fakeDestinations() {
+  const d = (city, priceRub, minutesTo, minutesBack = minutesTo) => ({
+    city, countryCode: "XX", coordinates: { lat: priceRub / 1000, lon: 0 }, priceRub, minutesTo, minutesBack, transfers: 0, transfersBack: city === "Сочи" ? 1 : 0,
+    departAt: "2026-11-10T08:00:00+03:00", returnAt: "2026-11-17T20:00:00+03:00", nights: 7, checkedAt: "2026-10-25",
+  });
+  const sea = { 20: 25, 12: 17, 15: null, 25: 26, 40: 29, 22: 26 };
+  const windows = [];
+  return {
+    cheapDestinations: async () => ({
+      destinations: [d("Сочи", 12000, 150), d("Ереван", 15000, 180), d("Анталья", 20000, 240), d("Шарм-эль-Шейх", 25000, 360), d("Дубай", 30000, 300), d("Бангкок", 40000, 540), d("Хургада", 22000, 280, 720)],
+    }),
+    // У Дубая (lat 30) не отвечает ни воздух, ни море.
+    weatherFor: async ({ points, dateFrom, dateTo, only }) => {
+      windows.push([dateFrom, dateTo, only, points.length]);
+      return {
+        results: points.map(({ lat }) =>
+          only === "sea"
+            ? { sea: lat === 30 ? { problem: "Open-Meteo: таймаут" } : { c: sea[lat], basis: "прогноз" } }
+            : { air: lat === 30 ? { problem: "Open-Meteo: таймаут", say: "Сервис погоды сейчас не ответил." } : { maxC: 25, rainyDays: 1, days: 8, basis: "прогноз" } }),
+      };
+    },
+    windows,
+  };
+}
+
+test("suggestDestinations: без моря — вон, прохладное — вниз с пометкой, сбой погоды не выбрасывает, предел времени отсекает", async () => {
+  const deps = fakeDestinations();
+  const r = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, shortTravel: true }, deps);
+  assert.deepEqual(r.destinations.map((x) => x.city), ["Анталья", "Сочи", "Дубай"]);
+  assert.match(r.checked.join("; "), /дольше 5 ч в пути: Шарм-эль-Шейх, Бангкок, Хургада/, "обратно 12 ч — тоже долго");
+  assert.match(r.checked.join("; "), /моря нет: Ереван/);
+  assert.match(r.destinations[1].why.join("; "), /море 17 °C \(прогноз\) — прохладное, ниже 24 °C/);
+  assert.match(r.destinations[2].why.join("; "), /погоду узнать не удалось.*температуру моря узнать не удалось/);
+  assert.doesNotMatch(r.destinations[0].why.join("; "), /прохладное/);
+  assert.deepEqual(deps.windows.slice(0, 2), [["2026-11-01", "2026-11-30", "sea", 4], ["2026-11-01", "2026-11-30", "air", 3]],
+    "«в ноябре» — весь месяц; море пачкой по всем кандидатам, воздух — только по показанным");
+  await suggestDestinations({ from: "Москва", departure: "2026-11-10", stayNights: 7 }, deps);
+  assert.deepEqual(deps.windows.at(-1).slice(0, 2), ["2026-11-10", "2026-11-17"], "конкретный день — даты поездки");
+
+  const longer = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, maxTravelHours: 7 }, deps);
+  assert.deepEqual(longer.destinations.map((x) => x.city), ["Анталья", "Шарм-эль-Шейх", "Сочи", "Дубай"], "названный предел сильнее «без долгих»; Хургада обратно 12 ч");
+
+  const anySea = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7 }, deps);
+  assert.equal(anySea.destinations[0].city, "Сочи", "без запроса моря — просто по цене, Ереван на месте");
+  assert.match(anySea.destinations[0].why.join("; "), /в пути туда 2 ч 30 мин, прямой; обратно 2 ч 30 мин, пересадок 1;/, "пересадки — в каждую сторону");
+  assert.equal(anySea.destinations.length, 5);
+});
+
+test("suggestDestinations: сбой источника — данными с причиной", async () => {
+  const r = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7 }, { cheapDestinations: async () => ({ problem: "HTTP 500", say: "Живой источник билетов не ответил." }) });
+  assert.deepEqual(r, { problem: "HTTP 500", say: "Живой источник билетов не ответил." });
+});
+
+test("suggestDestinations: «только поездом» — честный отказ данными, самолёты не подменяют; неизвестные пересадки — не «прямой»", async () => {
+  const train = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7, transport: ["train"] }, { cheapDestinations: async () => assert.fail("в кэш билетов не ходим") });
+  assert.match(train.say, /только по авиабилетам/);
+  const deps = {
+    cheapDestinations: async () => ({
+      destinations: [{ city: "Сочи", countryCode: "RU", coordinates: { lat: 43.6, lon: 39.7 }, priceRub: 6400, minutesTo: 225, minutesBack: 230, transfers: null, transfersBack: null, departAt: "2026-11-22T08:00:00+03:00", returnAt: "2026-11-29T20:00:00+03:00", nights: 7 }],
+    }),
+    weatherFor: async ({ points }) => ({ results: points.map(() => ({ air: { maxC: 17, rainyDays: 3, days: 8, basis: "прогноз" } })) }),
+  };
+  const r = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7, transport: ["plane", "train"] }, deps);
+  const why = r.destinations[0].why.join("; ");
+  assert.match(why, /в пути туда 3 ч 45 мин; обратно 3 ч 50 мин/);
+  assert.doesNotMatch(why, /прямой/);
 });

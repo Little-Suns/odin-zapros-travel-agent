@@ -2,8 +2,8 @@
 // Решения автора 2026-09-14: «писать тулы для ИИ под разные задачи», «я бы всё поменял на тулы» — у модели
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
-import { DAY_MS, PLACE_GOALS, placesForGoal } from "./sources.mjs";
-import { airportCoordinates, findCity, liveFlights, liveLodging, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
+import { DAY_MS, PLACE_GOALS, placesForGoal, weatherFor } from "./sources.mjs";
+import { airportCoordinates, cheapDestinations, findCity, liveFlights, liveLodging, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_WINDOW_DAYS = 4;
@@ -13,7 +13,9 @@ const minutes = (o) => Math.round((Date.parse(o.arriveAt) - Date.parse(o.departA
 const inWindow = (iso, notBefore, notAfter) =>
   (!notBefore || Date.parse(iso) >= Date.parse(notBefore)) && (!notAfter || Date.parse(iso) <= Date.parse(notAfter));
 
-export const LIVE_SOURCES = { liveFlights, liveLodging, liveSchedule, nearestForeignCities, placesForGoal, findCity, liveTaxi, airportCoordinates };
+export const LIVE_SOURCES = {
+  liveFlights, liveLodging, liveSchedule, nearestForeignCities, placesForGoal, findCity, liveTaxi, airportCoordinates, cheapDestinations, weatherFor,
+};
 
 // Откуда и куда едет такси: аэропорт — по коду из справочника; вокзал и автовокзал — центр города с пометкой,
 // координат станций у Расписаний нет (проверено 2026-09-14).
@@ -263,4 +265,101 @@ export async function findTickets(p = {}, deps = LIVE_SOURCES) {
   }
   const byPrice = (a, b) => rub(a) - rub(b);
   return { outs: outs.sort(byPrice).slice(0, 8), backs: backs.sort(byPrice).slice(0, 8), unpriced: unpriced.slice(0, 5), checked, days };
+}
+
+// ---- Вдохновение (ТЗ О2): пользователь не знает, куда ехать ----
+// Кандидаты — самые дешёвые направления из кэша билетов, погода — Open-Meteo; порядок и «почему» считает код.
+export const WARM_SEA_LABEL = "от 24 °C";
+const SHORT_TRAVEL_HOURS = 5; // решение автора 2026-10-26: «без долгих перелётов» без числа — до 5 ч в одну сторону
+const WARM_SEA_C = 24; // решение автора 2026-10-26: тёплое море — от 24 °C; ниже — вниз списка с пометкой, а не вон
+// Лимит Open-Meteo — 600 точек в минуту: 150 на море плюс 5 на воздух, с запасом на повтор.
+const SEA_CANDIDATES = 150;
+const plusDays = (day, n) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
+function windowOf(departure, stayNights) {
+  if (departure.length === 10) return [departure, plusDays(departure, stayNights)];
+  const [y, m] = departure.split("-").map(Number);
+  return [`${departure}-01`, new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)];
+}
+const hoursOf = (m) => `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`;
+const listOf = (ds) => `${ds.slice(0, 5).map((d) => d.city).join(", ")}${ds.length > 5 ? ` и ещё ${ds.length - 5}` : ""}`;
+
+function whyOf(d, { limitH, wantSea }) {
+  const why = [
+    `${d.departAt.slice(0, 10)} — ${d.returnAt.slice(0, 10)}, ночей ${d.nights}`,
+    `билеты туда-обратно от ${Math.round(d.priceRub)} ₽ (кэш Aviasales${d.checkedAt ? ` от ${d.checkedAt}` : ""})`,
+  ];
+  if (Number.isFinite(d.minutesTo)) {
+    // Пересадки — в каждую сторону: «прямой» у Аланьи 2026-10-26 был только туда, обратно — через Стамбул.
+    // null — кэш не сказал, сколько пересадок: «прямой» без данных не пишем (ревью 2026-10-26).
+    const legs = (n) => (n == null ? "" : n ? `, пересадок ${n}` : ", прямой");
+    const back = Number.isFinite(d.minutesBack) ? `; обратно ${hoursOf(d.minutesBack)}${legs(d.transfersBack)}` : "";
+    why.push(`в пути туда ${hoursOf(d.minutesTo)}${legs(d.transfers)}${back}${limitH ? ` — в пределах ${limitH} ч` : ""}`);
+  }
+  const { air, sea } = d.weather;
+  if (air?.problem) why.push(`погоду узнать не удалось: ${air.say}`);
+  else if (air?.maxC != null) why.push(`днём около ${air.maxC} °C${air.rainyDays !== null ? `, дней с осадками ~${air.rainyDays} из ${air.days}` : ""} (${air.basis})`);
+  if (sea?.problem) why.push("температуру моря узнать не удалось");
+  else if (typeof sea?.c === "number") why.push(`море ${sea.c} °C (${sea.basis})${wantSea && sea.c < WARM_SEA_C ? ` — прохладное, ниже ${WARM_SEA_C} °C` : ""}`);
+  return why;
+}
+
+// Погода на общее окно запроса пачкой: у кого нет координат — с причиной, сбой всей пачки — у каждого.
+async function weatherOf(deps, list, window, only) {
+  const located = list.filter((d) => typeof d.coordinates?.lat === "number");
+  const r = located.length > 0 ? await deps.weatherFor({ points: located.map((d) => d.coordinates), dateFrom: window[0], dateTo: window[1], only }) : null;
+  const fail = (say) => ({ ...(only !== "sea" ? { air: { problem: say, say } } : {}), ...(only !== "air" ? { sea: { problem: say } } : {}) });
+  return list.map((d) => {
+    const i = located.indexOf(d);
+    if (i < 0) return fail("у города нет координат");
+    return r?.problem ? fail(r.say) : r.results[i];
+  });
+}
+
+/**
+ * Направления под размытый запрос. from, departure (YYYY-MM-DD или YYYY-MM), stayNights — обязательны.
+ * warmSea — нужно тёплое море; shortTravel — «без долгих перелётов»; maxTravelHours — названный предел; maxTicketsRub.
+ * Успех: { destinations: [{ city, countryCode, priceRub, departAt, returnAt, nights, minutesTo, weather, why }], checked }.
+ * Неудача: { problem, say }.
+ */
+export async function suggestDestinations(p = {}, deps = LIVE_SOURCES) {
+  // Кандидаты — только авиабилеты: «куда-нибудь на поезде» самолётами не подменяем (ревью 2026-10-26).
+  if (Array.isArray(p.transport) && p.transport.length > 0 && !p.transport.includes("plane")) {
+    return {
+      problem: "suggest_destinations подбирает направления только по авиабилетам, а самолёт исключён",
+      say: "Подбирать направления я умею только по авиабилетам. Назови город — соберу поездку поездом или автобусом.",
+    };
+  }
+  const offers = await deps.cheapDestinations({ from: p.from, departure: p.departure, stayNights: p.stayNights, abroadOnly: p.abroadOnly === true });
+  if (offers.problem) return { problem: offers.problem, say: offers.say };
+  const checked = [];
+  const drop = (pool, keep, why) => {
+    const out = pool.filter((d) => !keep(d));
+    if (out.length > 0) checked.push(`${why}: ${listOf(out)}`);
+    return pool.filter(keep);
+  };
+  const limitH = p.maxTravelHours ?? (p.shortTravel === true ? SHORT_TRAVEL_HOURS : null);
+  let pool = offers.destinations;
+  // Предел — в каждую сторону: короткий рейс туда и 12 часов обратно — это «долгий перелёт» (ревью 2026-10-26).
+  if (limitH) pool = drop(pool, (d) => d.minutesTo <= limitH * 60 && d.minutesBack <= limitH * 60, `дольше ${limitH} ч в пути`);
+  if (p.maxTicketsRub !== undefined) pool = drop(pool, (d) => d.priceRub <= p.maxTicketsRub, `билеты дороже ${p.maxTicketsRub} ₽`);
+
+  // Погода — на общее окно запроса: «в ноябре» — весь месяц, конкретный день — даты поездки; так она считается пачкой.
+  // Тёплое море решает порядок, поэтому его проверяем у всех кандидатов, а воздух — только у показанных.
+  const window = windowOf(p.departure, p.stayNights);
+  const limit = p.limit ?? 5;
+  const wantSea = p.warmSea === true;
+  let list = pool.slice(0, wantSea ? SEA_CANDIDATES : limit).map((d) => ({ ...d, weather: {} }));
+  if (wantSea) {
+    const sea = await weatherOf(deps, list, window, "sea");
+    list.forEach((d, i) => (d.weather.sea = sea[i].sea));
+    // c: null без problem — Marine ответил, что моря нет; сбой сервиса — не повод выбрасывать направление.
+    list = drop(list, (d) => d.weather.sea.problem || d.weather.sea.c !== null, "моря нет");
+    const group = (d) => (d.weather.sea.c >= WARM_SEA_C ? 0 : typeof d.weather.sea.c === "number" ? 1 : 2);
+    list.sort((a, b) => group(a) - group(b) || a.priceRub - b.priceRub);
+    list = list.slice(0, limit);
+  }
+  const air = await weatherOf(deps, list, window, "air");
+  list.forEach((d, i) => (d.weather.air = air[i].air));
+  const destinations = list.map((d) => ({ ...d, why: whyOf(d, { limitH, wantSea }), ...(wantSea ? { warmSea: d.weather.sea.c >= WARM_SEA_C } : {}) }));
+  return { destinations, checked };
 }

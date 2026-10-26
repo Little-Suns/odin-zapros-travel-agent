@@ -446,3 +446,117 @@ export async function placesForGoal({ center, goal, radiusM = 5000, limit = 10 }
         : null,
   };
 }
+
+// ---- 5) weatherFor — погода на даты поездки из Open-Meteo, без ключа ----
+// Решение автора 2026-10-26: выезд не дальше 14 дней — прогноз, иначе среднее на те же даты за прошлые годы;
+// выбирается отдельно по полю, потому что прогноз моря короче прогноза воздуха (проверено 2026-10-26: воздух — 15 дней,
+// море — около 8, дальше null; архив моря есть с 2023 года). Над сушей Marine API отдаёт null — так код и узнаёт,
+// есть ли у города море (Москва и Ереван — null, Сочи 16,9 °C, Анталья 23,9 °C).
+// ponytail: прибрежный город, чья клетка сетки Marine попала на сушу, выйдет «без моря»; всплывёт — пробовать соседние клетки ±0,1°.
+
+const WEATHER_TIMEOUT_MS = 10_000;
+export const FORECAST_DAYS = 14;
+const ARCHIVE_YEARS = 3;
+const RAINY_MM = 1;
+const AIR_FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+const AIR_ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
+const SEA_URL = "https://marine-api.open-meteo.com/v1/marine";
+
+const plusDays = (day, n) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
+function minusYears(day, n) {
+  const d = new Date(Date.parse(day));
+  d.setUTCFullYear(d.getUTCFullYear() - n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Какие даты спрашивать: прогноз или null, и окно архива за прошлые годы. «Весь ноябрь» прогнозом не покрыть —
+ * он всегда идёт по архиву.
+ */
+export function weatherWindows({ dateFrom, dateTo }, today) {
+  const last = dateTo ?? dateFrom;
+  const horizon = plusDays(today, FORECAST_DAYS);
+  // Прогноз — только если покрывает всё окно: частичный выдал бы первые дни за всю поездку (ревью 2026-10-26).
+  return {
+    forecast: last <= horizon ? { start: dateFrom, end: last } : null,
+    archive: { start: minusYears(dateFrom, ARCHIVE_YEARS), end: minusYears(last, 1) },
+    monthDays: [dateFrom.slice(5), last.slice(5)],
+  };
+}
+
+/** Значения поля за дни, чей месяц-день попадает в окно поездки (окно через Новый год — тоже). Без null. */
+export function valuesInWindow(daily, key, [fromMd, toMd]) {
+  const times = daily?.time ?? [];
+  const values = daily?.[key] ?? [];
+  const inside = (md) => (fromMd <= toMd ? md >= fromMd && md <= toMd : md >= fromMd || md <= toMd);
+  return times.flatMap((t, i) => (inside(t.slice(5)) && typeof values[i] === "number" ? [values[i]] : []));
+}
+
+const mean = (xs) => (xs.length === 0 ? null : Math.round(xs.reduce((s, x) => s + x, 0) / xs.length));
+
+// Много точек — один запрос: Open-Meteo принимает координаты через запятую и отвечает массивом (проверено 2026-10-26).
+// Запрос на каждую точку по отдельности 2026-10-26 давал отказы уже на десятке городов разом.
+async function meteo(base, params, points) {
+  const where = { latitude: points.map((p) => p.lat).join(","), longitude: points.map((p) => p.lon).join(",") };
+  try {
+    const res = await fetch(`${base}?${new URLSearchParams({ ...where, ...params })}`, { signal: AbortSignal.timeout(WEATHER_TIMEOUT_MS) });
+    if (!res.ok) return { problem: `Open-Meteo ответил ${res.status}` };
+    const json = await res.json();
+    return { list: (Array.isArray(json) ? json : [json]).map((j) => j?.daily ?? {}) };
+  } catch (e) {
+    return { problem: `Open-Meteo: ${e?.name === "TimeoutError" ? "таймаут" : e?.message}` };
+  }
+}
+
+/**
+ * points — [{ lat, lon }]; dateFrom..dateTo — даты YYYY-MM-DD, общие для всех точек; only — "air" или "sea", если нужно одно
+ * поле (море по сотне кандидатов, воздух — по пятёрке показанных: лимит Open-Meteo — 600 точек в минуту); today — для тестов.
+ * Успех: { results } — по точке { air?, sea? }: air — { maxC, rainyDays, days, basis } или { problem, say };
+ * sea — { c, basis } или { problem }; c: число — температура воды, null — моря нет. Неудача целиком: { problem, say }.
+ */
+export async function weatherFor({ points, dateFrom, dateTo, only } = {}, { today = new Date().toISOString().slice(0, 10) } = {}) {
+  const okPoint = (p) => typeof p?.lat === "number" && typeof p?.lon === "number";
+  if (!Array.isArray(points) || points.length === 0 || !points.every(okPoint) || !isIsoDate(dateFrom) || (dateTo !== undefined && !isIsoDate(dateTo))) {
+    return { problem: "weatherFor: нужны points [{ lat, lon }] и даты YYYY-MM-DD", say: "Погоду не узнать: не заданы место или даты." };
+  }
+  const w = weatherWindows({ dateFrom, dateTo }, today);
+  const ask = (base, daily, win, pts) => meteo(base, { daily, timezone: "auto", start_date: win.start, end_date: win.end }, pts);
+  const archiveBasis = `среднее за ${ARCHIVE_YEARS} года на те же даты`;
+
+  // Точка за точкой: прогноз, если он есть и не пустой, иначе архив — одним запросом на всех, кому не хватило.
+  async function field(base, forecastBase, daily, key) {
+    const out = points.map(() => null);
+    if (w.forecast) {
+      const f = await ask(forecastBase, daily, w.forecast, points);
+      // Прогноз моря короче прогноза воздуха (≈8 дней): неполный по дням прогноз не берём, точка идёт в архив.
+      const days = Math.round((Date.parse(w.forecast.end) - Date.parse(w.forecast.start)) / DAY_MS) + 1;
+      if (!f.problem) f.list.forEach((d, i) => valuesInWindow(d, key, w.monthDays).length >= days && (out[i] = { daily: d, basis: "прогноз" }));
+    }
+    const missing = out.flatMap((o, i) => (o ? [] : [i]));
+    if (missing.length > 0) {
+      const a = await ask(base, daily, w.archive, missing.map((i) => points[i]));
+      missing.forEach((i, k) => (out[i] = a.problem ? { problem: a.problem } : { daily: a.list[k] ?? {}, basis: archiveBasis }));
+    }
+    return out;
+  }
+  const SEA = "sea_surface_temperature_max";
+  const [air, sea] = await Promise.all([
+    only === "sea" ? null : field(AIR_ARCHIVE_URL, AIR_FORECAST_URL, "temperature_2m_max,precipitation_sum", "temperature_2m_max"),
+    only === "air" ? null : field(SEA_URL, SEA_URL, SEA, SEA),
+  ]);
+
+  const days = Math.round((Date.parse(dateTo ?? dateFrom) - Date.parse(dateFrom)) / DAY_MS) + 1;
+  const airOf = (a) => {
+    if (a.problem) return { problem: a.problem, say: "Сервис погоды сейчас не ответил." };
+    const rain = valuesInWindow(a.daily, "precipitation_sum", w.monthDays);
+    const maxC = mean(valuesInWindow(a.daily, "temperature_2m_max", w.monthDays));
+    return { maxC, rainyDays: rain.length === 0 ? null : Math.round((rain.filter((mm) => mm >= RAINY_MM).length / rain.length) * days), days, basis: a.basis };
+  };
+  const results = points.map((_, i) => ({
+    ...(air ? { air: airOf(air[i]) } : {}),
+    ...(sea ? { sea: sea[i].problem ? { problem: sea[i].problem } : { c: mean(valuesInWindow(sea[i].daily, SEA, w.monthDays)), basis: sea[i].basis } } : {}),
+  }));
+  const failed = (r) => (r.air ? r.air.problem : true) && (r.sea ? r.sea.problem : true);
+  if (results.every(failed)) return { problem: (air ?? sea)[0].problem, say: "Сервис погоды сейчас не ответил." };
+  return { results, sourceUrl: "https://open-meteo.com/", checkedAt: new Date().toISOString() };
+}

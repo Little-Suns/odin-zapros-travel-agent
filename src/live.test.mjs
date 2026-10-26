@@ -10,6 +10,7 @@ import {
   nearestForeignCities,
   parseTaxiTariff,
   trainTariffsFrom,
+  cheapDestinations,
 } from "./live.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -294,4 +295,23 @@ test("liveTaxi: две поездки по тарифу города в рубл
 
   const none = await liveTaxi({ city: "Шымкент", arrival: airport, departure: airport, lodging }, { ...deps, tariff: async () => ({ problem: "404", notFound: true }) });
   assert.match(none.say, /Яндекс Такси в городе Шымкент нет/);
+});
+
+test("cheapDestinations: невозможная дата — ошибкой данными до сети, а не исключением", async () => {
+  const saved = process.env.TRAVELPAYOUTS_TOKEN;
+  process.env.TRAVELPAYOUTS_TOKEN = "test";
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error("fetch не должен вызываться для этого случая");
+  };
+  try {
+    for (const departure of ["2026-13-01", "2026-02-30", "2026-13", "ноябрь"]) {
+      const r = await cheapDestinations({ from: "Москва", departure, stayNights: 7 });
+      assert.match(r.problem, /departure/, departure);
+    }
+  } finally {
+    globalThis.fetch = original;
+    if (saved === undefined) delete process.env.TRAVELPAYOUTS_TOKEN;
+    else process.env.TRAVELPAYOUTS_TOKEN = saved;
+  }
 });

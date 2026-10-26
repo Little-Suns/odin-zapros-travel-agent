@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { routeCost, departureBoard, nearbyDates, placesForGoal } from "./sources.mjs";
+import { routeCost, departureBoard, nearbyDates, placesForGoal, weatherFor, weatherWindows, valuesInWindow } from "./sources.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(
@@ -444,4 +444,61 @@ await test("placesForGoal: сеть и битый ответ возвращаю�
   const offline = await placesForGoal({ center: [49.10, 55.79], goal: "history" });
   assert.match(offline.problem, /сеть недоступна/);
   assert.ok(offline.say);
+});
+
+// ---- weatherFor (решение автора 2026-10-26: до 14 дней — прогноз, дальше — среднее за прошлые годы) ----
+test("weatherWindows: прогноз — только если покрывает всё окно, иначе архив за 3 года", () => {
+  assert.deepEqual(weatherWindows({ dateFrom: "2026-11-02", dateTo: "2026-11-09" }, "2026-10-26").forecast, { start: "2026-11-02", end: "2026-11-09" });
+  const partial = weatherWindows({ dateFrom: "2026-11-05", dateTo: "2026-11-12" }, "2026-10-26");
+  assert.equal(partial.forecast, null, "прогноз на 5 дней из 8 не выдаём за всю поездку");
+  assert.deepEqual(partial.archive, { start: "2023-11-05", end: "2025-11-12" });
+  assert.equal(weatherWindows({ dateFrom: "2026-11-20", dateTo: "2026-11-27" }, "2026-10-26").forecast, null);
+  assert.equal(weatherWindows({ dateFrom: "2026-11-01", dateTo: "2026-11-30" }, "2026-10-26").forecast, null, "весь ноябрь — не прогноз первых дней");
+});
+
+test("valuesInWindow: только дни поездки по месяцу-дню, null пропускается, окно через Новый год", () => {
+  const daily = { time: ["2024-12-30", "2025-01-02", "2025-01-10", "2025-06-01"], t: [1, null, 3, 4] };
+  assert.deepEqual(valuesInWindow(daily, "t", ["12-28", "01-04"]), [1]);
+  assert.deepEqual(valuesInWindow(daily, "t", ["06-01", "06-01"]), [4]);
+});
+
+test("weatherFor: одна пачка на все точки; пустой прогноз моря добирается архивом только для тех, кому не хватило; суша — null", async () => {
+  // Две точки: «Анталья» (прогноз моря пуст → архив) и «Москва» (суша: прогноз и архив моря — null).
+  const calls = stubFetch((url) => {
+    if (url.startsWith("https://api.open-meteo.com/")) {
+      return okJson(200, [
+        { daily: { time: ["2026-11-02", "2026-11-03"], temperature_2m_max: [24, 26], precipitation_sum: [0, 5] } },
+        { daily: { time: ["2026-11-02", "2026-11-03"], temperature_2m_max: [5, 7], precipitation_sum: [2, 3] } },
+      ]);
+    }
+    if (url.includes("marine") && url.includes("start_date=2026-")) {
+      return okJson(200, [{ daily: { time: ["2026-11-02"], sea_surface_temperature_max: [null] } }, { daily: { time: ["2026-11-02"], sea_surface_temperature_max: [null] } }]);
+    }
+    if (url.includes("marine")) {
+      return okJson(200, [
+        { daily: { time: ["2024-11-02", "2024-11-03", "2024-12-01"], sea_surface_temperature_max: [24.4, 25.2, 10] } },
+        { daily: { time: ["2024-11-02"], sea_surface_temperature_max: [null] } },
+      ]);
+    }
+    throw new Error(`неожиданный адрес ${url}`);
+  });
+  const r = await weatherFor({ points: [{ lat: 36.9, lon: 30.7 }, { lat: 55.7, lon: 37.6 }], dateFrom: "2026-11-02", dateTo: "2026-11-03" }, { today: "2026-10-26" });
+  const [antalya, moscow] = r.results;
+  assert.deepEqual(antalya.air, { maxC: 25, rainyDays: 1, days: 2, basis: "прогноз" });
+  assert.equal(antalya.sea.c, 25, "декабрьские 10 °C в среднее не попали");
+  assert.match(antalya.sea.basis, /среднее/);
+  assert.deepEqual(moscow.sea, { c: null, basis: antalya.sea.basis }, "суша — c: null без problem");
+  assert.equal(moscow.air.rainyDays, 2);
+  assert.equal(calls.length, 3, "воздух прогнозом, море прогнозом и архивом — по одному запросу на всех");
+  assert.match(calls[0].url, /latitude=36\.9%2C55\.7/);
+
+  const onlySea = stubFetch((url) => okJson(200, { daily: { time: ["2026-11-02"], sea_surface_temperature_max: [26] } }));
+  const s = await weatherFor({ points: [{ lat: 36.9, lon: 30.7 }], dateFrom: "2026-11-02", only: "sea" }, { today: "2026-10-26" });
+  assert.deepEqual(s.results[0], { sea: { c: 26, basis: "прогноз" } });
+  assert.ok(onlySea.every((c) => c.url.includes("marine")), "only: sea — воздух не спрашиваем");
+
+  stubFetch(() => okJson(503, {}));
+  assert.match((await weatherFor({ points: [{ lat: 1, lon: 1 }], dateFrom: "2026-11-02" }, { today: "2026-10-26" })).say, /не ответил/);
+  poisonFetch();
+  assert.ok((await weatherFor({ points: [{ lat: 1 }], dateFrom: "2026-11-02" })).problem, "без координат — до сети");
 });
