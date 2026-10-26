@@ -63,6 +63,11 @@
   /* Заставка пустого чата — как главный блок Ostrovok: крупный заголовок и примеры запросов вкладками. */
   .hero{flex:none; background:var(--hero); padding:8px 16px 40px;}
   .hero[hidden]{display:none;}
+  /* Низкий экран (телефон боком) или открытая клавиатура — заставка уступает место полю ввода (ревью 2026-10-26). */
+  @media (max-height:560px){ .hero{display:none;} }
+  .app:has(#input:focus) .hero{display:none;}
+  @media (max-height:560px){ .hero + .scroll{margin-top:0 !important;} }
+  .app:has(#input:focus) .scroll{margin-top:0;}
   .hero-in{max-width:720px; margin:0 auto;}
   .hero h1{margin:0 0 20px; font-size:clamp(32px, 7vw, 48px); line-height:1.08; font-weight:500; color:#000; letter-spacing:-.01em;}
   .chips{display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; border-radius:var(--radius); background:rgba(255,255,255,.5);}
