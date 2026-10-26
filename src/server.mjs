@@ -184,7 +184,8 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     else if (userId) {
       // Только то, что пользователь сказал в этом ходе: старая вкладка не должна вернуть забытое из своей истории.
       // Пересборка дополняет профиль; её прежние условия — из профиля, а не из истории (ревью 2026-10-26).
-      const fresh = result.history.slice(history.length);
+      // Ход — всё после последнего сообщения пользователя: длинную историю runTurn ужимает, индекс до хода не годится.
+      const fresh = result.history.slice(result.history.findLastIndex((m) => m?.role === "user"));
       const facts = rememberedFacts(fresh, loadProfile(userId));
       if (facts) upsertProfileStmt.run(userId, JSON.stringify(facts), Date.now());
     }

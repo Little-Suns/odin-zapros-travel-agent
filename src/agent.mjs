@@ -1993,11 +1993,13 @@ async function bothubChat({ messages, tools, onDelta, model, idleMs = BOTHUB_IDL
 const MEMORY_KEYS = ["from", "guests", "childrenAges", "withPets"];
 export function rememberedFacts(history = [], previous = null) {
   let facts = previous;
+  // Только удавшиеся поездки: неудачная попытка «из Казани» не должна стать «прошлыми условиями» (ревью 2026-10-26).
+  const ok = new Set(history.filter((m) => m?.role === "tool" && safeStatus(m.content) === "ok").map((m) => m.tool_call_id));
   for (const m of history) {
     for (const call of m?.tool_calls ?? []) {
       const name = String(call.function?.name ?? "").split("<|")[0];
       if (name === "forget_me") facts = null;
-      if (name !== "plan_trip") continue;
+      if (name !== "plan_trip" || !ok.has(call.id)) continue;
       let args;
       try {
         args = JSON.parse(call.function.arguments || "{}");
@@ -2011,6 +2013,13 @@ export function rememberedFacts(history = [], previous = null) {
     }
   }
   return facts;
+}
+function safeStatus(content) {
+  try {
+    return JSON.parse(content)?.status;
+  } catch {
+    return null;
+  }
 }
 export function memoryText(facts) {
   if (!facts?.from) return "";

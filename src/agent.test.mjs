@@ -1087,17 +1087,24 @@ test("runTurn: plan_trip, затем ask_user — варианты в текст
 });
 
 test("память между разговорами: условия — из последнего plan_trip после «забудь», в промпт — с запретом применять молча (веха 13)", async () => {
-  const call = (name, args) => ({ role: "assistant", content: null, tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  let n = 0;
+  const call = (name, args) => ({ role: "assistant", content: null, tool_calls: [{ id: `${name}${(n += 1)}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  // Вызов и его результат: условия запоминаются только из удавшегося plan_trip.
+  const done = (name, args, status = "ok") => {
+    const c = call(name, args);
+    return [c, { role: "tool", tool_call_id: c.tool_calls[0].id, name, content: JSON.stringify({ status }) }];
+  };
   const history = [
-    call("plan_trip", { from: "Казань", to: "Сочи", dateFrom: "2026-11-01", guests: 3 }),
-    call("forget_me", {}),
-    call("plan_trip", { from: "Москва", to: "Казань", dateFrom: "2026-11-21", guests: 2, withPets: true, childrenAges: [6] }),
-    call("plan_trip", { rebuildOf: "ABCDEF-1", shiftDays: 2 }),
+    ...done("plan_trip", { from: "Казань", to: "Сочи", dateFrom: "2026-11-01", guests: 3 }),
+    ...done("forget_me", {}),
+    ...done("plan_trip", { from: "Москва", to: "Казань", dateFrom: "2026-11-21", guests: 2, withPets: true, childrenAges: [6] }),
+    ...done("plan_trip", { rebuildOf: "ABCDEF-1", shiftDays: 2 }),
+    ...done("plan_trip", { from: "Сочи", to: "Казань", dateFrom: "2026-11-21" }, "error"),
   ];
-  assert.deepEqual(rememberedFacts(history), { from: "Москва", guests: 2, withPets: true, childrenAges: [6] }, "пересборка без from не стирает условия");
-  assert.equal(rememberedFacts([call("plan_trip", { from: "Казань" }), call("forget_me", {})]), null);
-  assert.deepEqual(rememberedFacts([call("plan_trip", { from: "Казань", guests: 1 })], { from: "Москва", guests: 2, withPets: true }), { from: "Казань", guests: 1 }, "новая поездка без собаки собаку не наследует");
-  assert.deepEqual(rememberedFacts([call("plan_trip", { rebuildOf: "ABCDEF-1", withPets: true })], { from: "Москва", guests: 2 }), { from: "Москва", guests: 2, withPets: true }, "пересборка дополняет профиль");
+  assert.deepEqual(rememberedFacts(history), { from: "Москва", guests: 2, withPets: true, childrenAges: [6] }, "пересборка без from не стирает условия, неудачная попытка не запоминается");
+  assert.equal(rememberedFacts([...done("plan_trip", { from: "Казань" }), ...done("forget_me", {})]), null);
+  assert.deepEqual(rememberedFacts(done("plan_trip", { from: "Казань", guests: 1 }), { from: "Москва", guests: 2, withPets: true }), { from: "Казань", guests: 1 }, "новая поездка без собаки собаку не наследует");
+  assert.deepEqual(rememberedFacts(done("plan_trip", { rebuildOf: "ABCDEF-1", withPets: true }), { from: "Москва", guests: 2 }), { from: "Москва", guests: 2, withPets: true }, "пересборка дополняет профиль");
 
   let system = "";
   const r = await runTurn({

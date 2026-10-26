@@ -355,7 +355,8 @@ test("память между разговорами: условия из plan_t
   // plan_trip — только когда пользователь называет поездку; остальные ходы его не зовут.
   const fake = (extra = {}) => async ({ userText, history, memory }) => {
     seen.push(memory);
-    return { reply: "ок", history: [...history, { role: "user", content: userText }, ...(/в Казань/.test(userText) ? [plan] : [])], problems: [], ...extra };
+    const ok = { role: "tool", tool_call_id: "p", name: "plan_trip", content: JSON.stringify({ status: "ok" }) };
+    return { reply: "ок", history: [...history, { role: "user", content: userText }, ...(/в Казань/.test(userText) ? [plan, ok] : [])], problems: [], ...extra };
   };
   const user = `web-user-${randomUUID()}`;
   await processMessage(`s1-${randomUUID()}`, "в Казань вдвоём", fake(), user);
