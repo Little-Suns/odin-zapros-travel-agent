@@ -1,0 +1,10 @@
+# Ключи и рантайм-данные в образ не попадают
+.env
+.env.*
+!.env.example
+data
+**/node_modules
+.git
+.claude
+CLAUDE.md
+docs

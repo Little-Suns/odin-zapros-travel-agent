@@ -1,0 +1,59 @@
+# Запуск: cp .env.example .env (вписать BOTHUB_API_KEY), docker compose up --build, открыть http://localhost:8080
+# По умолчанию — демо (база Большого Сочи) без Chrome: собирается и стартует только app.
+# Живой режим — в .env DATA_MODE=live и COMPOSE_PROFILES=live: тогда поднимается и сервис live с Chrome (нужны ключи).
+
+x-healthcheck: &health
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 10s
+
+services:
+  app:
+    build: { context: ., target: app }
+    platform: linux/amd64
+    ports: ["8080:8080"]
+    env_file: [{ path: .env, required: false }]
+    environment:
+      PORT: "8080"
+      DATA_MODE: ${DATA_MODE:-demo}
+      LIVE_SERVICE_URL: http://live:3100
+    volumes: ["app-data:/app/data"]
+    depends_on:
+      live: { condition: service_healthy, required: false } # в демо live не запущен — app его не ждёт
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    restart: unless-stopped
+
+  # Живой сервис без входа — порт наружу не пробрасывается, его видит только app.
+  live:
+    profiles: [live]
+    build: { context: ., target: live }
+    platform: linux/amd64
+    env_file: [{ path: .env, required: false }]
+    environment:
+      LIVE_HOST: 0.0.0.0
+      LIVE_PORT: "3100"
+    shm_size: 1gb # Chrome держит страницы в /dev/shm; 64 МБ по умолчанию ему мало
+    healthcheck:
+      <<: *health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    restart: unless-stopped
+
+  # Telegram-бот — по желанию: docker compose --profile telegram up --build (нужен TELEGRAM_API_KEY).
+  bot:
+    profiles: [telegram]
+    build: { context: ., target: app }
+    platform: linux/amd64
+    command: ["node", "src/telegram.mjs"]
+    env_file: [{ path: .env, required: false }]
+    environment:
+      AGENT_URL: http://app:8080
+    volumes: ["app-data:/app/data"]
+    depends_on:
+      app: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  app-data:
