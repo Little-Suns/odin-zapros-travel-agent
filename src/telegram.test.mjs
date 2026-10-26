@@ -22,9 +22,14 @@ test("telegram: ответ сервера — текстом, пакет — о�
   await handleMessage({ chat: { id: 42, type: "private" }, from: { id: 5 }, text: " В Казань " }, { post: async (...a) => (asked.push(a), { ok: true, status: 200, body: { reply: "Варианты", package: pkg } }), send });
   assert.deepEqual(asked, [["tg:42", "В Казань", undefined]], "userId считает сам бот — здесь подмена по умолчанию");
   assert.equal(log[0].text, "Варианты");
-  assert.equal(log[1].text, packageText(pkg));
-  assert.match(log[1].text, /^Пакет поездки\n\nДорога туда: рейс DP 6843 — 12\s796 ₽ \(кэш обновлён 25\.10\)\nПроверить сейчас: https:\/\/aviasales\.ru\/x\n\nЖильё: Дюжина — 4\s000 ₽ \(проверено 26\.10, 18:04 МСК\)[\s\S]*\n\nИтого: 17\s977 ₽\n\nСправочно:\n\nПлан: Кремль — вне суммы\nПроверить сейчас: https:\/\/osm\.org\/k$/);
-  assert.deepEqual(log[1].extra, { reply_markup: { remove_keyboard: true } }, "без вопроса прежние кнопки убираются");
+  assert.equal(log[1].text, formatted(packageText(pkg)).text);
+  assert.equal(log[1].text, "🧳 Пакет поездки\n\nДорога туда — 12\u00a0796 ₽\nрейс DP 6843\nкэш обновлён 25.10\nпроверить сейчас\n\nЖильё — 4\u00a0000 ₽\nДюжина\nпроверено 26.10, 18:04 МСК\nпроверить сейчас\n\n💰 Итого: 17\u00a0977 ₽\n\nСправочно:\n\nПлан — вне суммы\nКремль\nпроверить сейчас");
+  // Адрес — под текстом «проверить сейчас», а не полотном; подписи частей и итог — жирным, время проверки — курсивом.
+  const ents = log[1].extra.entities;
+  assert.deepEqual(ents.filter((e) => e.type === "text_link").map((e) => e.url), ["https://aviasales.ru/x", "https://ostrovok.ru/h", "https://osm.org/k"]);
+  assert.deepEqual(ents.filter((e) => e.type === "italic").map((e) => log[1].text.substr(e.offset, e.length)), ["кэш обновлён 25.10", "проверено 26.10, 18:04 МСК"]);
+  assert.ok(ents.some((e) => e.type === "bold" && log[1].text.substr(e.offset, e.length) === "Итого: 17\u00a0977 ₽"));
+  assert.deepEqual(log[1].extra.reply_markup, { remove_keyboard: true }, "без вопроса прежние кнопки убираются");
 });
 
 test("telegram: вопрос с вариантами — текст вопроса и кнопки; ошибки сервера — сетевой сбой; /start", async () => {
