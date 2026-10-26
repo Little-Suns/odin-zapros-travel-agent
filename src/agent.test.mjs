@@ -1403,6 +1403,9 @@ test("«на выходные» без даты: plan_trip на другой д�
   calls = 0;
   const week = await runTurn({ userText: "а теперь в Москву на неделю", history: [{ role: "user", content: "в Москву на выходные" }, { role: "assistant", content: "Готово." }], snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
   assert.doesNotMatch(week.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "новая поездка на неделю");
+  calls = 0;
+  const wed = await runTurn({ userText: "лучше в среду", history: [{ role: "user", content: "в Москву на выходные" }, { role: "assistant", content: "Готово." }], snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
+  assert.doesNotMatch(wed.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "день недели позже");
 });
 
 test("коды вариантов: без суммы рядом — заменяются суммой, с суммой — убираются (репетиция 2026-10-27)", async () => {
