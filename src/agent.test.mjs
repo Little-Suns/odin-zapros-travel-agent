@@ -1375,6 +1375,18 @@ test("nearestWeekend: во вторник — ближайшие суббота 
   assert.equal(nearestWeekend(Date.parse("2026-10-31T22:00:00Z")), "суббота 2026-11-07 и воскресенье 2026-11-08", "в Москве уже воскресенье");
 });
 
+test("«на выходные» без даты: plan_trip на другой день код возвращает с датой субботы (живой прогон 2026-10-27)", async () => {
+  const { nearestWeekend } = await import("./agent.mjs");
+  const [sat] = nearestWeekend().match(/\d{4}-\d{2}-\d{2}/g);
+  let calls = 0;
+  const chat = async () =>
+    (calls += 1) === 1
+      ? { role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Санкт-Петербург", to: "Москва", dateFrom: "2000-01-05" }) } }] }
+      : { role: "assistant", content: "…" };
+  const r = await runTurn({ userText: "Из Петербурга в Москву на выходные, вдвоём", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
+  assert.match(r.history.find((m) => m.role === "tool").content, new RegExp(`dateFrom ${sat}`));
+});
+
 test("коды вариантов: без суммы рядом — заменяются суммой, с суммой — убираются (репетиция 2026-10-27)", async () => {
   const { withoutCodes, useTripStore } = await import("./agent.mjs");
   const m = new Map([["variant:ABCDEF-1", { totalRub: 57780 }], ["variant:ABCDEF-2", { totalRub: 74567 }]]);
