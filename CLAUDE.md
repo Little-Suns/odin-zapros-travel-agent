@@ -20,6 +20,7 @@
 ```bash
 npm install                      # один раз: playwright-core, нужен установленный Chrome
 node src/server.mjs              # сервер и веб-чат на http://localhost:3000
+node --env-file=.env src/telegram.mjs   # Telegram-бот поверх того же сервера (TELEGRAM_API_KEY, AGENT_URL)
 node scenarios/validate.mjs      # проверка эталонных сценариев
 node scenarios/eval.mjs          # прогон эталонов с метриками PRD
 node --env-file=.env scenarios/eval.mjs --live --only id1,id2   # живой прогон только нужных сценариев

@@ -1,0 +1,132 @@
+// Telegram-бот (веха 12, решение автора 2026-10-26: делает то же, что сайт): адаптер к контракту docs/backend-contract.md.
+// Отдельный процесс — забирает сообщения длинным опросом и шлёт их в POST /message работающего сервера; логику агента не
+// знает и не меняет. Текст — из reply, варианты ответа — кнопками, пакет — отдельным сообщением со ссылками.
+// Отправляем без parse_mode: названия из источников попадают в текст и не должны превращаться в разметку.
+//
+//   node --env-file=.env src/server.mjs      — сервер агента
+//   node --env-file=.env src/telegram.mjs    — бот; адрес сервера — AGENT_URL, по умолчанию http://localhost:3000
+const TG = "https://api.telegram.org/bot";
+const LIMIT = 4096; // предел длины сообщения Telegram
+const COMPONENTS = { transport_out: "Дорога туда", transport_back: "Дорога обратно", lodging: "Жильё", local_transport: "Местный транспорт", day_plan: "План" };
+const rub = (n) => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
+
+export const START_TEXT =
+  "Опишите поездку одним сообщением — откуда, куда или «к морю», когда, на сколько и кто едет. Соберу дорогу, жильё и доезд " +
+  "с ценами и ссылками на источники. Например: «Из Москвы в Казань 21 ноября на 2 ночи вдвоём».";
+
+/** Карточка пакета текстом: части, суммы, время проверки и ссылки — то же, что карточка веб-чата. */
+export function packageText(pkg) {
+  const lines = (pkg?.breakdown ?? []).map(
+    (b) =>
+      `${COMPONENTS[b.component] ?? b.component}: ${b.title} — ${rub(b.rub)}` +
+      `${b.checkedAt ? ` (проверено ${b.checkedAt.slice(8, 10)}.${b.checkedAt.slice(5, 7)})` : ""}` +
+      `${b.sourceUrl ? `\nПроверить сейчас: ${b.sourceUrl}` : ""}`,
+  );
+  return lines.length > 0 ? `Пакет поездки\n\n${lines.join("\n\n")}\n\nИтого: ${rub(pkg.totalRub)}` : "";
+}
+
+/** Текст — по абзацам на сообщения не длиннее предела Telegram; абзац длиннее предела режется. */
+export function chunks(text, limit = LIMIT) {
+  const out = [];
+  for (const part of String(text ?? "").split("\n\n")) {
+    const last = out.at(-1);
+    if (last !== undefined && last.length + 2 + part.length <= limit) out[out.length - 1] = `${last}\n\n${part}`;
+    else for (let i = 0; i < Math.max(part.length, 1); i += limit) out.push(part.slice(i, i + limit));
+  }
+  return out.filter(Boolean);
+}
+
+/**
+ * Одно входящее сообщение → ответы бота. post(sessionId, text) — POST /message, send(chatId, text, extra) — отправка.
+ * Ошибки сервера — сетевой сбой, а не «про поездку» (контракт → «Что обязан знать канал»).
+ */
+export async function handleMessage(msg, { post, send }) {
+  const chatId = msg?.chat?.id;
+  const text = typeof msg?.text === "string" ? msg.text.trim() : "";
+  if (!chatId) return;
+  if (!text) return send(chatId, "Я понимаю только текст — опишите поездку словами.", {});
+  if (text === "/start" || text === "/help") return send(chatId, START_TEXT, {});
+  const r = await post(`tg:${chatId}`, text);
+  if (r.status === 409) return send(chatId, "Ещё собираю ответ на прошлое сообщение — подождите немного.", {});
+  if (!r.ok) return send(chatId, "Не получилось связаться с агентом. Попробуйте ещё раз чуть позже.", {});
+  const { reply, question, package: pkg } = r.body;
+  // Вопрос с вариантами: текст — question.text (в reply те же варианты пронумерованы для каналов без кнопок), варианты — кнопками.
+  const options = question?.options?.length ? question.options : null;
+  const messages = [...chunks(options ? question.text : reply), ...chunks(packageText(pkg))];
+  const keyboard = options
+    ? { reply_markup: { keyboard: options.map((o) => [{ text: o }]), one_time_keyboard: true, resize_keyboard: true } }
+    : { reply_markup: { remove_keyboard: true } };
+  for (const [i, m] of messages.entries()) await send(chatId, m, i === messages.length - 1 ? keyboard : {});
+}
+
+async function telegram(token, method, body) {
+  try {
+    const res = await fetch(`${TG}${token}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+    return await res.json();
+  } catch (e) {
+    return { ok: false, description: e.message };
+  }
+}
+
+async function main() {
+  const token = process.env.TELEGRAM_API_KEY;
+  if (!token) {
+    console.error("Нет TELEGRAM_API_KEY в .env — бот не запущен.");
+    process.exit(1);
+  }
+  const agent = process.env.AGENT_URL ?? "http://localhost:3000";
+  const send = (chatId, text, extra) => telegram(token, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, ...extra });
+  const post = async (sessionId, text) => {
+    try {
+      // Ход агента бывает долгим — живой поиск и несколько обращений к модели; контракт советует несколько минут.
+      const res = await fetch(`${agent}/message`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, text }),
+        signal: AbortSignal.timeout(10 * 60_000),
+      });
+      return { ok: res.ok, status: res.status, body: res.ok ? await res.json() : null };
+    } catch {
+      return { ok: false, status: 0, body: null };
+    }
+  };
+  // Сообщения одного чата — по очереди (сервер всё равно не начнёт второй ход, пока идёт первый), разных чатов — параллельно.
+  const queues = new Map();
+  const enqueue = (msg) => {
+    const id = msg.chat?.id;
+    const typing = () => telegram(token, "sendChatAction", { chat_id: id, action: "typing" });
+    const run = (queues.get(id) ?? Promise.resolve()).then(async () => {
+      typing();
+      const timer = setInterval(typing, 4_000); // «печатает…» гаснет через 5 с — обновляем, пока идёт ход
+      try {
+        await handleMessage(msg, { post, send });
+      } catch (e) {
+        console.error(`чат ${id}: ${e.message}`);
+      } finally {
+        clearInterval(timer);
+      }
+    });
+    queues.set(id, run);
+  };
+  console.log(`бот слушает Telegram, агент — ${agent}`);
+  let offset = 0;
+  for (;;) {
+    const r = await telegram(token, "getUpdates", { offset, timeout: 30, allowed_updates: ["message"] });
+    if (!r.ok) {
+      console.error(`getUpdates: ${r.description}`);
+      await new Promise((ok) => setTimeout(ok, 3_000));
+      continue;
+    }
+    for (const u of r.result) {
+      offset = u.update_id + 1;
+      if (u.message) enqueue(u.message);
+    }
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) await main();
