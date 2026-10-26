@@ -352,6 +352,7 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
       transfersBack: f.return_transfers ?? null,
       sourceUrl: aviasalesUrl(f.link),
       checkedAt: parseLink(f.link).cacheDate,
+      arriveLocal: parseLink(f.link).arriveLocal, // местное время прилёта туда — для визы на день въезда
     });
   }
   return { origin, destinations: [...best.values()].sort((a, b) => a.priceRub - b.priceRub) };
