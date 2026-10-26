@@ -90,7 +90,7 @@ const upsertTripStmt = db.prepare(`
 // Вариант живёт, пока жива его сессия (она стирается через сутки молчания), а оформленный — пока жив заказ.
 const deleteStaleVariantsStmt = db.prepare(`
   DELETE FROM trip_store WHERE key LIKE 'variant:%'
-    AND json_extract(value, '$.sessionId') NOT IN (SELECT id FROM sessions)
+    AND CASE WHEN json_valid(value) THEN json_extract(value, '$.sessionId') NOT IN (SELECT id FROM sessions) ELSE 1 END -- битая строка — мусор, не повод не стартовать
     AND substr(key, 9) NOT IN (SELECT substr(key, 7) FROM trip_store WHERE key LIKE 'order:%')
 `);
 useTripStore({
