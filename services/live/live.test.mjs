@@ -532,3 +532,25 @@ test("визы из Википедии: режим, срок, дата окон�
   assert.equal(m.get("TK").status, "permit", "разрешение — не «въезд закрыт»");
   assert.equal(m.size, 8, "территория без ISO-кода пропущена");
 });
+
+test("liveSchedule: лимит Расписаний — «не отвечают», а не «город неизвестен»; код города запоминается", async () => {
+  process.env.YANDEX_RASP_API_KEY = "секретный-ключ";
+  let settlementCalls = 0;
+  let limited = true;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://autocomplete.travelpayouts.com/")) {
+      return json([{ code: "UFA", name: "Уфа", country_code: "RU", coordinates: { lon: 55.96, lat: 54.73 } }]);
+    }
+    if (u.includes("/nearest_settlement/")) return (settlementCalls += 1, limited ? json({}, 429) : json({ code: "c172" }));
+    return json({ segments: [] });
+  };
+  const r = await liveSchedule({ from: "Уфа", to: "Уфа", date: "2026-11-21" });
+  assert.match(r.problem, /HTTP 429/);
+  assert.match(r.say, /не отвечают/);
+  limited = false;
+  settlementCalls = 0;
+  await liveSchedule({ from: "Уфа", to: "Уфа", date: "2026-11-21" });
+  await liveSchedule({ from: "Уфа", to: "Уфа", date: "2026-11-22" });
+  assert.ok(settlementCalls <= 2, `код города берётся из памяти, а запросов было ${settlementCalls}`);
+});

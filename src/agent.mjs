@@ -840,6 +840,14 @@ const hoursText = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m 
 
 // Карточка пакета для веб-чата — из тех же предложений, что описаны модели. В историю модели не попадает:
 // runTurn забирает её из результата до записи в историю.
+// Репетиция 2026-10-27: во вторник «на выходные» модель взяла четверг и пятницу. Даты считает код.
+// ponytail: по Москве — пояса пользователя сервер не знает; восточнее в ночь на воскресенье даты могут сдвинуться.
+export function nearestWeekend(now = Date.now()) {
+  const msk = now + 3 * 3600e3;
+  const sat = msk + ((6 - new Date(msk).getUTCDay() + 7) % 7) * 86400e3;
+  return `суббота ${new Date(sat).toISOString().slice(0, 10)} и воскресенье ${new Date(sat + 86400e3).toISOString().slice(0, 10)}`;
+}
+
 function packageOf(offers) {
   const list = offers.filter(Boolean);
   for (const o of list) liveOffers.set(o.id, o);
@@ -1306,17 +1314,22 @@ export async function findTicketsTool(args, deps) {
       next: "Скажи пользователю, что нашлось и почему без цены, и предложи другие даты; варианты не выдумывай",
     };
   }
+  // Пару — обратно из того же города после прилёта — подбирает findTickets; сумму считает код, а не модель.
+  const [out, back] = result.pair ?? [result.outs[0]];
+  const pkg = packageOf([out, back]);
+  const pair = back ? ` Самая дешёвая пара туда и обратно: ${line(out)} + ${line(back)}, вместе ${rubText(pkg.totalRub)}.` : "";
   return {
     status: "ok",
     summary:
       `Туда: ${result.outs.map(line).join("; ")}.` +
-      (result.backs.length > 0 ? ` Обратно: ${result.backs.map(line).join("; ")}.` : args?.returnDate ? " Обратно с ценой ничего нет." : "") +
+      (result.backs.length > 0 ? ` Обратно: ${result.backs.map(line).join("; ")}.` : args?.returnDate ? " Обратно с ценой после прилёта ничего нет." : "") +
+      pair +
       unpriced +
       checked +
       // Ревью Codex 2026-10-27: допущение о детском тарифе — в тексте, а не только в note, которого карточка не показывает.
       (args?.childrenAges?.length > 0 ? " Детский тариф источник не показывает — дети посчитаны по взрослой цене, у перевозчика может быть дешевле." : ""),
-    next: "Покажи пользователю самые дешёвые варианты этими числами; карточка самого дешёвого уже в чате. Цены примерные — проверить по ссылкам",
-    package: packageOf([result.outs[0], result.backs[0]]),
+    next: "Покажи пользователю самые дешёвые варианты этими числами; сумму туда и обратно бери из сводки, сам не складывай. Карточка самого дешёвого уже в чате. Цены примерные — проверить по ссылкам",
+    package: pkg,
   };
 }
 
@@ -1730,7 +1743,7 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 3. Поездка туда и обратно — plan_trip: жильё есть только в нём. «Билеты и отель», «на выходные», «на 10 дней» — это plan_trip,
 а не find_tickets. find_tickets — только когда просят одни билеты; find_lodging — одно жильё или жильё к уже найденным
 билетам. Спросили «а отель?» после списка направлений, не выбрав город, — спроси город через ask_user и собери plan_trip.
-«На выходные» — ближайшие суббота и воскресенье: день недели сегодня дан ниже. Визаран — выезд в другую
+«На выходные» — ближайшие суббота и воскресенье: их даты даны ниже. Визаран — выезд в другую
 страну и обратно: plan_trip с abroadOnly и без to. «Выехать до 17-го» — окно выезда с ближайшего дня по 16-е.
 Не знает, куда ехать («к тёплому морю», «в тёплое место», «куда-нибудь за границу») — suggest_destinations с abroadOnly, warmSea
 и maxTravelHours из запроса; город сам не придумывай. plan_trip с abroadOnly — только визаран, для отдыха он даёт Уральск и Актобе.
@@ -2363,7 +2376,7 @@ export async function runTurn({
     try {
       assistantMessage = await chat({
         // Дата нужна для запросов вида «до 16.09»: без неё модель не знает ни года, ни сегодняшнего дня.
-        messages: [{ role: "system", content: `${systemPrompt}${memoryLine ? `\n\n${memoryLine}` : ""}\n\nСейчас ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC, ${new Date().toLocaleDateString("ru-RU", { weekday: "long", timeZone: "UTC" })} — у пользователя может быть уже другая дата; ушедшие рейсы и поезда не предлагай.` }, ...convo],
+        messages: [{ role: "system", content: `${systemPrompt}${memoryLine ? `\n\n${memoryLine}` : ""}\n\nСейчас ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC, ${new Date().toLocaleDateString("ru-RU", { weekday: "long", timeZone: "UTC" })} , ближайшие выходные по Москве — ${nearestWeekend()} — у пользователя может быть уже другая дата; ушедшие рейсы и поезда не предлагай.` }, ...convo],
         tools,
         onDelta: (delta) => {
           // Рассуждение приходит по токену. Сыпать по событию на каждый кусок нельзя:

@@ -505,12 +505,14 @@ export async function findTickets(p = {}, deps = SOURCES) {
   const backs = [];
   const unpriced = [];
   const checked = [];
+  const cityOf = new Map();
   for (const city of near.cities) {
     let found = 0;
     const failed = new Set();
     for (const date of days) {
       const r = await legs({ from: p.from, to: city.name, date, component: "transport_out" });
       const ok = r.priced.filter((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter));
+      for (const o of ok) cityOf.set(o, city.name);
       outs.push(...ok);
       unpriced.push(...r.unpriced);
       for (const f of r.failed) if (!f.modes || f.modes.some((m) => modeOk({ transport: m }, p.transport))) failed.add(f.say);
@@ -519,14 +521,23 @@ export async function findTickets(p = {}, deps = SOURCES) {
     if (found === 0) checked.push(`${city.name}: дороги туда с ценой на ${days.join(", ")} нет${failed.size > 0 ? `; не ответили источники: ${[...failed].join("; ")}` : ""}`);
     else if (p.returnDate) {
       const r = await legs({ from: city.name, to: p.from, date: p.returnDate, component: "transport_back" });
-      backs.push(...r.priced.filter((b) => modeOk(b, p.transport) && baggageOk(b, p.baggage)));
+      const ok = r.priced.filter((b) => modeOk(b, p.transport) && baggageOk(b, p.baggage));
+      for (const b of ok) cityOf.set(b, city.name);
+      backs.push(...ok);
     }
   }
+  // Репетиция 2026-10-27: «вернуться в тот же день» дало обратный рейс раньше прилёта. Обратно — из того же города и после прилёта;
+  // самая дешёвая такая пара — по всем кандидатам, до лимита списка.
+  const fits = (o, b) => cityOf.get(o) === cityOf.get(b) && Date.parse(b.departAt) > Date.parse(o.arriveAt);
+  const okBacks = backs.filter((b) => outs.some((o) => fits(o, b)));
+  let pair = null;
+  for (const o of outs) for (const b of okBacks) if (fits(o, b) && (!pair || rub(o) + rub(b) < rub(pair[0]) + rub(pair[1]))) pair = [o, b];
   const byPrice = (a, b) => rub(a) - rub(b);
   // Билеты на всех, как в planTrip: «билеты на двоих» до 2026-10-26 считались на одного.
   const ages = p.childrenAges ?? [];
-  const all = (list) => list.sort(byPrice).slice(0, 8).map((o) => forTravelers(o, (p.guests ?? 1) + ages.length, ages.length, ages));
-  return { outs: all(outs), backs: all(backs), unpriced: unpriced.slice(0, 5), checked, days };
+  const party = (o) => forTravelers(o, (p.guests ?? 1) + ages.length, ages.length, ages);
+  const all = (list) => list.sort(byPrice).slice(0, 8).map(party);
+  return { outs: all(outs), backs: all(okBacks), pair: pair && pair.map(party), unpriced: unpriced.slice(0, 5), checked, days };
 }
 
 // ---- Вдохновение (ТЗ О2): пользователь не знает, куда ехать ----

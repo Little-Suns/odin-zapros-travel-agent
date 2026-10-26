@@ -464,12 +464,18 @@ export async function trainTariffsFromPage({ fromCode, toCode, date }) {
   }
 }
 
-// Код города в Расписаниях — по координатам из автоподсказки Travelpayouts.
+// Код города в Расписаниях — по координатам из автоподсказки Travelpayouts. Коды запоминаем на процесс:
+// у ключа дневной лимит запросов, а на каждый поиск уходило по два лишних.
+const raspCodes = new Map();
 async function raspCity(city, key) {
   const { lat, lon } = city.coordinates ?? {};
-  if (typeof lat !== "number" || typeof lon !== "number") return { problem: `у города «${city.name}» нет координат` };
+  if (typeof lat !== "number" || typeof lon !== "number") return { problem: `у города «${city.name}» нет координат`, notFound: true };
+  const cached = raspCodes.get(`${lat},${lon}`);
+  if (cached) return { code: cached };
   const r = await getJson(`${RASP_URL}/nearest_settlement/?apikey=${key}&lat=${lat}&lng=${lon}&distance=30&lang=ru_RU&format=json`);
-  if (r.problem || !r.json?.code) return { problem: `Расписания не нашли город «${city.name}»${r.problem ? `: ${r.problem}` : ""}` };
+  if (r.problem) return { problem: `Расписания не ответили на поиск города «${city.name}»: ${r.problem}` };
+  if (!r.json?.code) return { problem: `Расписания не нашли город «${city.name}»`, notFound: true };
+  raspCodes.set(`${lat},${lon}`, r.json.code);
   return { code: r.json.code };
 }
 
@@ -493,7 +499,9 @@ export async function liveSchedule(
   if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
   if (destination.problem) return { problem: destination.problem, say: citySay(destination, to) };
   const [a, b] = await Promise.all([raspCity(origin, key), raspCity(destination, key)]);
-  if (a.problem || b.problem) return { problem: a.problem ?? b.problem, say: "Расписания не знают один из городов." };
+  // Репетиция 2026-10-27: HTTP 429 (лимит ключа) выдавался за «город неизвестен», и агент говорил, что поездов нет.
+  const failed = [a, b].find((x) => x.problem);
+  if (failed) return { problem: failed.problem, say: failed.notFound ? "Расписания не знают один из городов." : "Расписания поездов сейчас не отвечают — повтори позже; это не значит, что поездов нет." };
 
   const types = transport === "any" ? "" : `&transport_types=${transport}`;
   const r = await getJson(`${RASP_URL}/search/?apikey=${key}&from=${a.code}&to=${b.code}&date=${date}${types}&limit=100&lang=ru_RU&format=json&show_systems=express`);

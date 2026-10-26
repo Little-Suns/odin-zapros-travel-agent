@@ -115,6 +115,18 @@ test("findTickets: туда и обратно по возрастанию цен
   assert.match(party.outs[0].title, /— 3 чел\.$/);
   assert.match((await findTickets({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", guests: 2, children: 1 }, deps)).ask, /Сколько лет ребёнку/);
   assert.match((await findTickets({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", children: 2, childrenAges: [5] }, deps)).ask, /каждому из 2 детей/);
+  // «Вернуться в тот же день»: поезд обратно в 06:25 уходит раньше любого прилёта (самолёт — 11:00), его не предлагаем.
+  const sameDay = await findTickets({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", returnDate: "2026-09-15" }, deps);
+  assert.deepEqual(sameDay.backs, []);
+  assert.equal(sameDay.pair, null);
+  assert.deepEqual(r.pair.map((o) => o.id), ["train_out_2026-09-15", "train_back_2026-09-17"]);
+  // abroadOnly: Худжанд и Шымкент — обратно только из того же города, куда приехали.
+  const cross = await findTickets({ from: "Ташкент", abroadOnly: true, dateFrom: "2026-09-15", returnDate: "2026-09-17" }, {
+    ...deps,
+    liveSchedule: async (q) => ({ offers: q.from === "Ташкент" ? [leg(`out_${q.to}`, "transport_out", "Ташкент", q.to, "2026-09-15T08:00:00+05:00", "2026-09-15T12:00:00+05:00", q.to === "Худжанд" ? 100 : 2000)] : [leg(`back_${q.from}`, "transport_back", q.from, "Ташкент", "2026-09-17T08:00:00+05:00", "2026-09-17T12:00:00+05:00", q.from === "Шымкент" ? 100 : 3000)] }),
+    liveFlights: async () => ({ offers: [] }),
+  });
+  assert.equal(cross.pair[0].route.to, cross.pair[1].route.from, "туда и обратно — один город");
 });
 
 // Вдохновение: Анталья — тёплое море, Сочи — прохладное, Ереван — без моря, Шарм — 6 ч, Бангкок — 9 ч, у Дубая сбой погоды.

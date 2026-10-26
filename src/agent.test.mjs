@@ -1296,3 +1296,39 @@ test("findLodgingTool: в сводке — названия и ссылки, а 
   assert.match(r.summary, new RegExp(r.package.breakdown[0].title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(r.summary, /ссылка: https?:\/\//);
 });
+
+test("find_tickets: сумму туда и обратно считает код, обратный рейс — только после прилёта самого дешёвого", async () => {
+  const { findTicketsTool } = await import("./agent.mjs");
+  const leg = (id, component, from, to, departAt, arriveAt, amount) => ({
+    id, component, title: id, route: { from, to }, departAt, arriveAt, price: { amount, currency: "RUB" }, priceCovers: {}, transport: "train", sourceUrl: `https://example.test/${id}`, checkedAt: "2026-10-27T10:00:00Z", live: true,
+  });
+  const realDateNow = Date.now;
+  // Случай из репетиции 2026-10-27: туда 19:20–20:40, «обратно» в тот же день в 19:25.
+  const deps = {
+    liveSchedule: async (q) => ({
+      offers: q.from === "Москва"
+        ? [leg("rt_out_late", "transport_out", "Москва", "Нижний Новгород", "2026-11-12T19:20:00+03:00", "2026-11-12T20:40:00+03:00", 4021), leg("rt_out_early", "transport_out", "Москва", "Нижний Новгород", "2026-11-12T06:00:00+03:00", "2026-11-12T07:20:00+03:00", 5000)]
+        : [leg("rt_back", "transport_back", "Нижний Новгород", "Москва", `${q.date}T19:25:00+03:00`, `${q.date}T20:45:00+03:00`, 4021)],
+    }),
+    liveFlights: async () => ({ offers: [] }),
+  };
+  Date.now = () => Date.parse("2026-11-11T12:00:00+03:00");
+  try {
+    const r = await findTicketsTool({ from: "Москва", to: "Нижний Новгород", dateFrom: "2026-11-12", returnDate: "2026-11-12" }, deps);
+    assert.equal(r.status, "ok", r.summary);
+    assert.match(r.summary, /пара туда и обратно: rt_out_early — 5\s?000 ₽ \+ rt_back — 4\s?021 ₽, вместе 9\s?021 ₽/, "самый дешёвый туда прилетает позже обратного — берём ранний");
+    assert.deepEqual(r.package.breakdown.map((b) => b.offerId), ["rt_out_early", "rt_back"]);
+    const next = await findTicketsTool({ from: "Москва", to: "Нижний Новгород", dateFrom: "2026-11-12", returnDate: "2026-11-13" }, deps);
+    assert.match(next.summary, /вместе 8\s?042 ₽/);
+  } finally {
+    Date.now = realDateNow;
+  }
+});
+
+test("nearestWeekend: во вторник — ближайшие суббота и воскресенье, в воскресенье — следующие", async () => {
+  const { nearestWeekend } = await import("./agent.mjs");
+  assert.equal(nearestWeekend(Date.parse("2026-10-27T09:00:00Z")), "суббота 2026-10-31 и воскресенье 2026-11-01");
+  assert.equal(nearestWeekend(Date.parse("2026-10-31T09:00:00Z")), "суббота 2026-10-31 и воскресенье 2026-11-01");
+  assert.equal(nearestWeekend(Date.parse("2026-11-01T09:00:00Z")), "суббота 2026-11-07 и воскресенье 2026-11-08");
+  assert.equal(nearestWeekend(Date.parse("2026-10-31T22:00:00Z")), "суббота 2026-11-07 и воскресенье 2026-11-08", "в Москве уже воскресенье");
+});
