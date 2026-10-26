@@ -3,7 +3,8 @@
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
 import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, weatherFor } from "./sources.mjs";
-import { airportCoordinates, cheapDestinations, findCity, liveChinaTrains, liveEuropeTrains, liveFlights, visaFor, liveLodging, liveRoundTrips, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
+import * as demo from "./demo.mjs";
+import { remoteSources } from "./remote.mjs";
 
 const ISO_DAY = { test: (v) => isIsoDate(v) }; // строгая: 2026-02-31 — не дата (ревью Codex 2026-10-26)
 const MAX_WINDOW_DAYS = 4;
@@ -13,9 +14,13 @@ const minutes = (o) => Math.round((Date.parse(o.arriveAt) - Date.parse(o.departA
 const inWindow = (iso, notBefore, notAfter) =>
   (!notBefore || Date.parse(iso) >= Date.parse(notBefore)) && (!notAfter || Date.parse(iso) <= Date.parse(notAfter));
 
-export const LIVE_SOURCES = {
-  liveFlights, liveLodging, liveSchedule, nearestForeignCities, placesForGoal, findCity, liveTaxi, airportCoordinates, cheapDestinations, weatherFor,
-  liveRoundTrips, liveChinaTrains, liveEuropeTrains, visaFor,
+// Режим данных (решение автора 2026-10-26): demo — база Большого Сочи без ключей и чтения страниц, по умолчанию;
+// live — отдельный сервис services/live со всеми живыми источниками. Чего у демо нет (поезда Китая и Европы, билеты
+// туда-обратно, визы), того нет и в наборе — задачи ниже такие источники пропускают.
+export const DATA_MODE = process.env.DATA_MODE === "live" ? "live" : "demo";
+export const SOURCES = {
+  ...(DATA_MODE === "live" ? remoteSources(process.env.LIVE_SERVICE_URL || undefined) : demo),
+  placesForGoal, weatherFor,
   // «Сегодня» — зависимостью: тесты с подставными источниками живут на фиксированных датах и проверку прошлого не проходят.
   today: () => new Date().toISOString().slice(0, 10),
 };
@@ -92,6 +97,11 @@ function checkPlace(p, today = null) {
 }
 
 async function destinations(p, deps) {
+  // Города нет у источника — причиной сразу, а не «дороги нет»: в демо-режиме агент так узнаёт, что база — только Сочи.
+  for (const name of [p.from, p.to]) {
+    const c = name && deps.findCity ? await deps.findCity(name) : null;
+    if (c?.notFound) return { problem: c.problem, say: c.say ?? `Не нашёл город «${name}».` };
+  }
   if (p.to) return { cities: [{ name: p.to }] };
   return deps.nearestForeignCities(p.from, 6);
 }
@@ -257,7 +267,7 @@ export function segmentsOf(stays, nights, city, firstNight) {
   return out;
 }
 
-export async function planTrip(p = {}, deps = LIVE_SOURCES) {
+export async function planTrip(p = {}, deps = SOURCES) {
   const today = await deps.today?.();
   const bad = checkPlace(p, today);
   if (bad) return bad;
@@ -427,7 +437,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
       }
       if (segments.at(-1).city !== c.city) notes.push(`обратный переезд ${segments.at(-1).city} → ${c.city} к вылету не посчитан — его нет в сумме`);
       if (failed) continue;
-      if (withPets) notes.push("у жилья отметка Ostrovok «можно с животными» — вес, доплату и правила уточните у отеля, перевозку животного — у перевозчика");
+      if (withPets) notes.push("у жилья отметка «можно с животными» — вес, доплату и правила уточните у отеля, перевозку животного — у перевозчика");
     }
     // Доезд (С4, С5): такси от аэропорта или вокзала до жилья и обратно по тарифу Яндекс Такси города.
     let localTransport = null;
@@ -474,7 +484,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
  * Только дорога: туда в окне дат и, если есть returnDate, обратно. Самые дешёвые с ценой; без цены — отдельно.
  * Успех: { outs, backs, unpriced, checked, days }. Неудача: { problem, say }.
  */
-export async function findTickets(p = {}, deps = LIVE_SOURCES) {
+export async function findTickets(p = {}, deps = SOURCES) {
   const today = await deps.today?.();
   const bad = checkPlace(p, today);
   if (bad) return bad;
@@ -566,7 +576,7 @@ async function weatherOf(deps, list, window, only) {
  * Успех: { destinations: [{ city, countryCode, priceRub, departAt, returnAt, nights, minutesTo, weather, why }], checked }.
  * Неудача: { problem, say }.
  */
-export async function suggestDestinations(p = {}, deps = LIVE_SOURCES) {
+export async function suggestDestinations(p = {}, deps = SOURCES) {
   // Кандидаты — только авиабилеты: «куда-нибудь на поезде» самолётами не подменяем (ревью 2026-10-26).
   if (Array.isArray(p.transport) && p.transport.length > 0 && !p.transport.includes("plane")) {
     return {

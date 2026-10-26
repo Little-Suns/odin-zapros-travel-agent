@@ -1,7 +1,7 @@
 // Живые источники — предложения под произвольный запрос, которых нет в снимке эталонов
 // (решение автора 2026-09-14: агент ищет варианты, а не летает по 10 шаблонам).
 // Билеты — кэш поисков Aviasales через Travelpayouts Data API. Ошибки — данными: { problem, say }.
-import { DAY_MS, isIsoDate, routeCost } from "./sources.mjs";
+import { DAY_MS, isIsoDate, routeCost } from "../../src/sources.mjs";
 
 const TIMEOUT_MS = 25_000;
 const PRICES_URL = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates";

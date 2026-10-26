@@ -13,8 +13,7 @@
 import { searchOffers, priceRub } from "./snapshot.mjs";
 import { pricePackage, comparePackages } from "./pricing.mjs";
 import { DAY_MS, departureBoard, isIsoDate, nearbyDates, PLACE_GOALS, placesForGoal, routeCost } from "./sources.mjs";
-import { liveFlights, liveLodging, liveSchedule, liveScheduleAbroad } from "./live.mjs";
-import { aviasalesForParty, checkConnections, findTickets, LIVE_SOURCES, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
+import { aviasalesForParty, checkConnections, findTickets, SOURCES, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
 
 // Защита от зацикливания, а не норма. Цель PRD «полный пакет не больше чем за 3 уточнения» мерит прогон
 // (scenarios/eval.mjs). Жёсткий запрет на четвёртый вопрос заставлял агента угадывать там, где по правилам
@@ -663,7 +662,7 @@ export function withLiveOffers(snapshot) {
 }
 
 export async function searchFlightsLiveTool(args) {
-  const result = await liveFlights(args ?? {});
+  const result = await SOURCES.liveFlights(args ?? {});
   if (result.problem) {
     return {
       status: "error",
@@ -717,7 +716,7 @@ async function searchTransportAbroad(args) {
       next: "Укажи to — город назначения по-русски, или abroadOnly: true, если подходит любой ближайший город другой страны",
     };
   }
-  const result = await liveScheduleAbroad(args);
+  const result = await SOURCES.liveScheduleAbroad(args);
   if (result.problem) {
     return {
       status: "error",
@@ -752,7 +751,7 @@ async function searchTransportAbroad(args) {
 
 export async function searchTransportLiveTool(args) {
   if (!args?.to) return searchTransportAbroad(args);
-  const result = await liveSchedule(args ?? {});
+  const result = await SOURCES.liveSchedule(args ?? {});
   if (result.problem) {
     return {
       status: "error",
@@ -792,7 +791,7 @@ export async function searchTransportLiveTool(args) {
 }
 
 export async function searchLodgingLiveTool(args) {
-  const result = await liveLodging(args ?? {});
+  const result = await SOURCES.liveLodging(args ?? {});
   if (result.problem) {
     return {
       status: "error",
@@ -954,7 +953,12 @@ function variantsText(variants, diff) {
       v.sacrifices?.length && `Чем пожертвовали: ${v.sacrifices.join("; ")}.`,
       v.risks?.length && `Риски: ${v.risks.join("; ")}.`,
     ].filter(Boolean).join("\n");
-  return [...variants.map(one), diff, "Цены живые и примерные — перед покупкой проверьте по ссылкам в карточке."].filter(Boolean).join("\n\n");
+  // Демо-режим: рейсы и поезда — из записи недели сбора, отели — из OpenStreetMap с ценами модели; так и говорим.
+  const demo = variants.some((v) => [v.out, v.back, v.lodging].some((o) => o?.demo));
+  const tail = demo
+    ? "Это демо-данные: рейсы и поезда — по ценам кэша на неделю сбора, отели настоящие, их цены и условия смоделированы. Ссылки в карточке ведут к источникам."
+    : "Цены живые и примерные — перед покупкой проверьте по ссылкам в карточке.";
+  return [...variants.map(one), diff, tail].filter(Boolean).join("\n\n");
 }
 
 // Блок «Было → стало» считает код: модель путает знаки и часы, а разница — то, ради чего пересборку и просят.
@@ -1006,7 +1010,7 @@ export async function planTripTool(args, deps, sessionId = null) {
     }
   }
   const fresh = new Set();
-  const result = await planTrip(p, sessionSources(sessionId, deps ?? LIVE_SOURCES, fresh));
+  const result = await planTrip(p, sessionSources(sessionId, deps ?? SOURCES, fresh));
   if (result.ask) {
     return {
       status: "warning",
@@ -1244,7 +1248,7 @@ export async function manageOrderTool(args, deps, sessionId = null) {
       const checkIn = v.lodging.priceCovers?.checkIn ?? v.out.arriveAt.slice(0, 10);
       return finish(
         `Запрос на ранний заезд в «${hotel}» ${ruDay(checkIn)} с ${time} отправлен — это имитация, в отель ничего не ушло. ` +
-          `Вы прибываете ${ruDayTime(v.out.arriveAt)}. Возможность и доплату за ранний заезд подтверждает отель — в источнике условий нет. Отель на Ostrovok: ${v.lodging.sourceUrl}`,
+          `Вы прибываете ${ruDayTime(v.out.arriveAt)}. Возможность и доплату за ранний заезд подтверждает отель — в источнике условий нет. Отель: ${v.lodging.sourceUrl}`,
         `ранний заезд ${ruDay(checkIn)} с ${time}`,
       );
     }
@@ -1307,7 +1311,7 @@ export async function findTicketsTool(args, deps) {
 }
 
 export async function findLodgingTool(args) {
-  const result = await liveLodging(args ?? {});
+  const result = await SOURCES.liveLodging(args ?? {});
   if (result.problem) {
     return { status: "error", summary: result.say, next: "Проверь город, дату заезда и число ночей и повтори один раз", problem: result.problem };
   }
@@ -1339,6 +1343,8 @@ export function buildPackage(snapshot, result) {
       checkedAt: offer?.checkedAt ?? null,
       sourceUrl: offer?.sourceUrl ?? null,
       note: offer?.note ?? null,
+      // Демо-режим: карточка показывает «демо-данные», а не «проверено» (решение автора 2026-10-26).
+      ...(offer?.demo && { demo: true }),
     };
   };
   return {
@@ -1712,7 +1718,7 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 и maxTravelHours из запроса; город сам не придумывай. plan_trip с abroadOnly — только визаран, для отдыха он даёт Уральск и Актобе.
 Даты гибкие («любые до 1 января», «в декабре») — в suggest_destinations передавай месяц, а «до …» — в departureUntil.
 4. Покажи результат: варианты, их суммы, разницу в рублях и часах, что не посчитано и почему. Все числа, даты и названия —
-только из результата инструмента. Цены живые и примерные: перед покупкой их надо проверить по ссылкам в карточке.
+только из результата инструмента. Цены примерные: перед покупкой их надо проверить по ссылкам в карточке; у предложений с пометкой «Демо» — демо-данные, так и говори, не называй их живыми.
 5. Если в результате есть «Важно: спроси…» — задай этот вопрос через ask_user и повтори вызов с ответом.
 6. Пользователь меняет условие собранной поездки («на два дня позже», «бюджет меньше», «с нами собака», «важнее быстрее»,
 «только с завтраком») — plan_trip с rebuildOf = код варианта, о котором речь (не назван — первого), и только изменённым
@@ -1945,7 +1951,7 @@ const TOOL_PROGRESS = {
   compare_packages: "Сравниваю варианты",
   search_flights_live: "Ищу билеты в живом источнике",
   search_transport_live: "Смотрю поезда, автобусы и рейсы в расписании",
-  search_lodging_live: "Ищу жильё на Ostrovok",
+  search_lodging_live: "Ищу жильё",
   ask_user: "Формулирую уточняющий вопрос",
   forget_me: "Стираю прошлые условия",
   manage_order: "Работаю с заказом",

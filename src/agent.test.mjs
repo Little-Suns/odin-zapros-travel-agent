@@ -39,6 +39,8 @@ import {
   searchOffersTool as searchOffersToolForRounds,
   withLiveOffers,
 } from "./agent.mjs";
+import { SOURCES } from "./trips.mjs";
+import { liveFlights } from "../services/live/live.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const referencePath = join(here, "..", "scenarios", "reference-v1.json");
@@ -781,6 +783,9 @@ test("живой билет находится по id в расчёте пак�
   const realFetch = globalThis.fetch;
   const realToken = process.env.TRAVELPAYOUTS_TOKEN;
   const realNow = Date.now;
+  // Проверяется живой источник, а по умолчанию включён демо-режим — подставляем живой на время теста.
+  const realFlights = SOURCES.liveFlights;
+  SOURCES.liveFlights = liveFlights;
   process.env.TRAVELPAYOUTS_TOKEN = "тест";
   // Билет на 15.09.2026 снят 14.09; ушедшие рейсы код отбрасывает — «сейчас» в тесте накануне вылета.
   Date.now = () => Date.parse("2026-09-14T12:00:00+05:00");
@@ -814,6 +819,7 @@ test("живой билет находится по id в расчёте пак�
     assert.match(priced.next, /В пакете нет/);
     assert.match(buildPackage(snap, priced).breakdown[0].sourceUrl, /aviasales\.ru\/search\/TAS1509ALA1/);
   } finally {
+    SOURCES.liveFlights = realFlights;
     Date.now = realNow;
     globalThis.fetch = realFetch;
     if (realToken === undefined) delete process.env.TRAVELPAYOUTS_TOKEN;
