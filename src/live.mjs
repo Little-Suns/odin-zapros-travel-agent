@@ -1041,12 +1041,16 @@ export async function liveEuropeTrains({ from, to, date, component = "transport_
   const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
   const offers = [];
   const seen = new Set();
+  let noRate = null;
   for (const d of picks) {
     const key = `${d.transportNumber}|${d.departureTime}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const perUnit = await rate(d.amount.currency ?? "USD");
-    if (!perUnit) return { problem: `нет курса ${d.amount.currency ?? "USD"}`, say: "Курс ЦБ сейчас недоступен — цены поездов Европы не пересчитать в рубли, повторите позже." };
+    if (!perUnit) {
+      noRate = d.amount.currency ?? "USD";
+      continue;
+    }
     // Настоящие моменты, а не полуденный пояс: ночной поезд в ночь перевода часов иначе прибыл бы на час позже (ревью 2026-10-26).
     const localMs = Date.parse(`${date}T${d.departureTime}:00Z`);
     const departMs = localMs - offsetMs(zoneOffset(country[1], new Date(localMs - offsetMs(zoneOffset(country[1], new Date(localMs).toISOString()))).toISOString()));
@@ -1077,5 +1081,7 @@ export async function liveEuropeTrains({ from, to, date, component = "transport_
       live: true,
     });
   }
+  // Без курса — причина, но только если не пересчиталось ничего: остальные поезда дня не теряем (ревью 2026-10-26).
+  if (offers.length === 0 && noRate) return { problem: `нет курса ${noRate}`, say: "Курс ЦБ сейчас недоступен — цены поездов Европы не пересчитать в рубли, повторите позже." };
   return { offers: offers.filter((o) => Date.parse(o.departAt) > now), origin: a, destination: b };
 }
