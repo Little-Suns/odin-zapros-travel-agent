@@ -1160,6 +1160,8 @@ test("после покупки: статус, ранний заезд, напо
   assert.match(second.final, new RegExp(`Заменяет заказ ${number} — он отменён \\(имитация\\)\\.`));
   const old = await manageOrderTool({ order: number, action: "status" }, deps, "web:after");
   assert.match(old.final, /^Заказ OZ-[A-Z2-9]{6} заменён заказом OZ-[A-Z2-9]{6}\./);
+  const again = await manageOrderTool({ order: number, action: "change_dates", shiftDays: 1 }, deps, "web:after");
+  assert.match(again.summary, /уже заменён заказом OZ-/, "менять даты можно только у действующего заказа");
 });
 
 test("runTurn: вызов инструмента текстом в ```json — не показывается, раунд повторяется с напоминанием (живой прогон 2026-10-26)", async () => {
