@@ -532,8 +532,10 @@ export async function suggestDestinations(p = {}, deps = LIVE_SOURCES) {
   // Визы (решения автора 2026-10-26): паспорт по умолчанию — РФ; страны с визой не исключаем, а помечаем и опускаем вниз.
   const passport = String(p.passport ?? "RU").toUpperCase();
   // Окончание безвиза сверяем с днём прилёта по местному времени назначения: ночной рейс 31.10 приземляется уже 01.11,
-  // а вечерний на запад — ещё 31.10 (ревью 2026-10-26). Местное время прилёта — из ссылки Aviasales; нет его — день вылета.
-  const landing = (d) => d.arriveLocal?.slice(0, 10) ?? d.departAt?.slice(0, 10);
+  // а вечерний на запад — ещё 31.10 (ревью 2026-10-26). Нет местного прилёта — вылет плюс длительность по часам вылета.
+  const landing = (d) =>
+    d.arriveLocal?.slice(0, 10) ??
+    (d.departAt && Number.isFinite(d.minutesTo) ? new Date(Date.parse(`${d.departAt.slice(0, 19)}Z`) + d.minutesTo * 60_000).toISOString().slice(0, 10) : d.departAt?.slice(0, 10));
   pool = await Promise.all(pool.map(async (d) => ({ ...d, passport, visa: deps.visaFor ? await deps.visaFor(passport, d.countryCode, landing(d)) : null })));
   const visaRank = (d) => d.visa?.rank ?? 0;
   pool.sort((a, b) => visaRank(a) - visaRank(b)); // сортировка устойчивая: внутри одного визового режима — прежний порядок

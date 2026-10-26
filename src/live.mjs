@@ -116,6 +116,17 @@ function localIso(utcMs, timeZone) {
   }
 }
 
+/** Местный прилёт конечного пункта: вылет + длительность по поясу назначения; без пояса — время из ссылки, если смещение
+ * реальное (от −12 до +14 ч); иначе null. Время из ссылки у пересадок — время сегмента, поэтому оно только запасное. */
+function arrivalOf(departAt, minutes, timeZone, arriveLocal) {
+  if (!Number.isFinite(minutes)) return null;
+  const arriveUtc = Date.parse(departAt) + minutes * 60_000;
+  if (timeZone) return localIso(arriveUtc, timeZone);
+  if (!arriveLocal) return null;
+  const offset = Math.round((Date.parse(`${arriveLocal}Z`) - arriveUtc) / 60_000);
+  return offset >= -720 && offset <= 840 ? `${arriveLocal}:00${offsetText(offset)}` : null;
+}
+
 function toOffer(f, component, origin, cities) {
   if (typeof f?.departure_at !== "string" || typeof f.price !== "number" || typeof f.link !== "string") return null;
   const { arriveLocal, baggage, cacheDate } = parseLink(f.link);
@@ -124,15 +135,7 @@ function toOffer(f, component, origin, cities) {
   // с пересадкой — время сегмента, а не конечного прилёта: в веб-чате 2026-09-14 «08:15 → 23:30, 2 ч 55 мин» и пояс +17:20.
   // Пояса в справочнике нет — берём время из ссылки, но только если смещение реальное (от −12 до +14 ч).
   const dest = cities.get(f.destination) ?? { name: f.destination, countryCode: null };
-  let arriveAt = null;
-  if (Number.isFinite(minutes)) {
-    const arriveUtc = Date.parse(f.departure_at) + minutes * 60_000;
-    if (dest.timeZone) arriveAt = localIso(arriveUtc, dest.timeZone);
-    else if (arriveLocal) {
-      const offset = Math.round((Date.parse(`${arriveLocal}Z`) - arriveUtc) / 60_000);
-      if (offset >= -720 && offset <= 840) arriveAt = `${arriveLocal}:00${offsetText(offset)}`;
-    }
-  }
+  const arriveAt = arrivalOf(f.departure_at, minutes, dest.timeZone, arriveLocal);
   const days = arriveAt ? Math.round((Date.parse(arriveAt.slice(0, 10)) - Date.parse(f.departure_at.slice(0, 10))) / DAY_MS) : 0;
   const duration = Number.isFinite(minutes) ? `, ${Math.floor(minutes / 60)} ч${minutes % 60 ? ` ${minutes % 60} мин` : ""} в пути` : "";
   return {
@@ -352,7 +355,8 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
       transfersBack: f.return_transfers ?? null,
       sourceUrl: aviasalesUrl(f.link),
       checkedAt: parseLink(f.link).cacheDate,
-      arriveLocal: parseLink(f.link).arriveLocal, // местное время прилёта туда — для визы на день въезда
+      // День въезда для визы: прилёт в конечный пункт по его поясу (ревью 2026-10-26: у пересадок время в ссылке — сегмента).
+      arriveLocal: arrivalOf(f.departure_at, Number(f.duration_to ?? NaN), city?.timeZone, parseLink(f.link).arriveLocal),
     });
   }
   return { origin, destinations: [...best.values()].sort((a, b) => a.priceRub - b.priceRub) };
