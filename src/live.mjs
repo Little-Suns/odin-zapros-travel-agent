@@ -509,6 +509,7 @@ export async function liveSchedule(
   }
   const tutuAnswers = new Map(await Promise.all([...pairs].map(async ([k, [fromStation, toStation]]) => [k, await tutu({ fromStation, toStation })])));
   for (const o of offers) {
+    if (o.price) continue; // цена Яндекса — на дату, она точнее примерной Tutu
     const got = tutuAnswers.get(o.stations.join("|"));
     const classes = got?.prices?.get(o.number);
     if (!classes) continue;
