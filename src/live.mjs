@@ -622,7 +622,10 @@ export async function liveScheduleAbroad({ from, date, component = "transport_ou
 const OSTROVOK = "https://ostrovok.ru";
 // «Bed in Dorm» пришёл в веб-чате 2026-09-14 первым вариантом «только отдельный номер» — английские названия тоже ловим.
 const SHARED_BED = /кровать в общем|место в общем|койко|капсул|\bdorm|shared room/i;
-const MEALS = { nomeal: "без питания", breakfast: "завтрак", halfboard: "полупансион", fullboard: "полный пансион", allinclusive: "всё включено" };
+const MEALS = { nomeal: "без питания", breakfast: "завтрак", halfboard: "полупансион", fullboard: "полный пансион", allinclusive: "всё включено", ultraallinclusive: "ультра всё включено" };
+// «Всё включено» — по коду питания тарифа: адресом выдачи Ostrovok его не задать (проверено 2026-10-26: meal_types и meals
+// с all_inclusive / all-inclusive не применяются, а stars, beach_distance и amenities=has_pool — применяются).
+const ALL_INCLUSIVE = (rate) => [...(rate.meal ?? []), ...(rate.meal_data?.meals ?? []).map((m) => m?.value)].some((m) => /all.?inclusive|allinclusive/i.test(String(m ?? "")));
 const ruDate = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 // Питание, в которое входит завтрак.
 const WITH_BREAKFAST = new Set(["breakfast", "halfboard", "fullboard", "allinclusive"]);
@@ -648,7 +651,7 @@ async function ostrovokRegion(name) {
 // Отметки отеля — serp_filters выдачи: has_pets — «можно с животными», has_kids — «подходит для детей» (2026-10-26).
 export function lodgingOffersFrom(
   serp,
-  { region, checkIn, checkOut, nights, guests = 1, childrenAges = [], privateRoomOnly = false, withPets = false, breakfast = false, freeCancellation = false, checkedAt },
+  { region, checkIn, checkOut, nights, guests = 1, childrenAges = [], privateRoomOnly = false, withPets = false, breakfast = false, freeCancellation = false, allInclusive = false, checkedAt },
 ) {
   const offers = [];
   for (const h of serp?.hotels ?? []) {
@@ -665,6 +668,7 @@ export function lodgingOffersFrom(
           (!privateRoomOnly || !SHARED_BED.test(rate.room_name ?? "")) &&
           (!breakfast || (rate.meal ?? []).some((m) => WITH_BREAKFAST.has(m))) &&
           (!freeCancellation || Boolean(rate.cancellation_info?.free_cancellation_before)) &&
+          (!allInclusive || ALL_INCLUSIVE(rate)) &&
           (!Number.isFinite(Number(rate.occupancy)) || Number(rate.occupancy) >= guests + childrenAges.length),
       )
       .sort((a, b) => Number(a.pay.show_amount) - Number(b.pay.show_amount));
@@ -684,7 +688,10 @@ export function lodgingOffersFrom(
       privateRoom: !SHARED_BED.test(room),
       sharedBathroom: /общая ванная/i.test(room),
       meal: Array.isArray(rate.meal) ? rate.meal : [],
-      breakfast: (rate.meal ?? []).some((m) => WITH_BREAKFAST.has(m)),
+      breakfast: (rate.meal ?? []).some((m) => WITH_BREAKFAST.has(m)) || ALL_INCLUSIVE(rate),
+      allInclusive: ALL_INCLUSIVE(rate),
+      stars: Number(v.star_rating ?? v.stars) || null,
+      beach: marks.includes("beach"),
       freeCancelBefore: freeCancel ?? null,
       petsAllowed: marks.includes("has_pets"),
       city: v.city ?? region.name,
@@ -751,7 +758,11 @@ export async function serpFromPage(url) {
  * breakfast — только с завтраком. Успех: { offers, region, checkOut, searchUrl, dropped }. Неудача: { problem, say }.
  */
 export async function liveLodging(
-  { city, checkIn, nights, guests = 1, childrenAges = [], privateRoomOnly = false, maxDistanceKm, withPets = false, freeCancellation = false, breakfast = false } = {},
+  {
+    city, checkIn, nights, guests = 1, childrenAges = [], privateRoomOnly = false, maxDistanceKm, withPets = false, freeCancellation = false, breakfast = false,
+    // Стиль «курорт» (просьба автора 2026-10-26: «крутой отель, всё включено, бассейны, близко к морю»).
+    stars = null, beachDistance = null, pool = false, allInclusive = false,
+  } = {},
   { serp = serpFromPage } = {},
 ) {
   if (typeof city !== "string" || !city.trim()) return { problem: "city — нужен город", say: "Не понял, в каком городе искать жильё." };
@@ -779,7 +790,10 @@ export async function liveLodging(
     // «Можно с животными» и завтрак — фильтрами самой выдачи: она отдаёт 20 самых дешёвых отелей, и без фильтра у собаки
     // 7 из 20, а с завтраком — 0 из 20; с фильтром — 20 из 20 (Сочи, 2026-10-26). Имя параметра — meal_types, не meals.
     // ponytail: бесплатную отмену адресом задать не удалось (4 варианта имени не применились) — отбираем по тарифам ниже.
-    (withPets ? "&amenities=has_pets" : "") +
+    // Несколько удобств — через точку, как bedding_types (single.double).
+    ([withPets && "has_pets", pool && "has_pool"].filter(Boolean).length ? `&amenities=${[withPets && "has_pets", pool && "has_pool"].filter(Boolean).join(".")}` : "") +
+    (stars ? `&stars=${stars}` : "") +
+    (beachDistance ? `&beach_distance=${beachDistance}` : "") +
     (breakfast ? "&meal_types=breakfast" : "");
   // Пустая выдача бывает сбоем: в живом прогоне 2026-10-26 Казань разово дала 0 отелей, через минуту — 20. Один повтор.
   let got = await serp(searchUrl);
@@ -791,11 +805,12 @@ export async function liveLodging(
 
   const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
   const q = { region, checkIn, checkOut, nights, guests, childrenAges, privateRoomOnly, withPets, checkedAt };
+  const style = `${stars ? `_s${stars}` : ""}${beachDistance ? `_b${beachDistance}` : ""}${pool ? "_pool" : ""}`;
   // Сколько отелей и почему отсеяно: «нет жилья» без причины агенту нечего сказать пользователю.
   const dropped = [];
   const loose = lodgingOffersFrom(got.serp, q);
-  let offers = lodgingOffersFrom(got.serp, { ...q, breakfast, freeCancellation });
-  const wants = [breakfast && "завтраком", freeCancellation && "бесплатной отменой"].filter(Boolean);
+  let offers = lodgingOffersFrom(got.serp, { ...q, breakfast, freeCancellation, allInclusive }).map((o) => (style ? { ...o, id: `${o.id}${style}` } : o));
+  const wants = [breakfast && "завтраком", freeCancellation && "бесплатной отменой", allInclusive && "«всё включено»"].filter(Boolean);
   if (loose.length > offers.length) dropped.push(`без тарифа с ${wants.join(" и ")}: ${loose.length - offers.length}`);
   if (typeof maxDistanceKm === "number") {
     const far = offers.filter((o) => (o.distanceKm ?? Infinity) > maxDistanceKm).length;

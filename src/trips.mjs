@@ -235,6 +235,28 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   return { why, sacrifices, risks };
 }
 
+// Части поездки с разным жильём (просьба автора 2026-10-26: «у моря — крутой отель всё включено, когда гуляем — дешёвый»).
+// resort — 5 звёзд, до пляжа 500 м, бассейн, «всё включено» по тарифу; resort-any — то же без «всё включено»; budget — дешевле.
+const STAY_STYLES = {
+  resort: { stars: 5, beachDistance: 500, pool: true, allInclusive: true },
+  "resort-any": { stars: 5, beachDistance: 500, pool: true },
+  budget: {},
+};
+/** Ночи по частям подряд от первой ночи; сумма частей подгоняется к ночам поездки последней частью. */
+export function segmentsOf(stays, nights, city, firstNight) {
+  if (!Array.isArray(stays) || stays.length === 0) return [{ city, nights, checkIn: firstNight, style: null }];
+  const out = [];
+  let used = 0;
+  for (const [i, s] of stays.entries()) {
+    const last = i === stays.length - 1;
+    const n = last ? nights - used : Math.min(Math.max(1, Number(s?.nights) || 1), nights - used - (stays.length - 1 - i));
+    if (n < 1) break;
+    out.push({ city: typeof s?.city === "string" && s.city.trim() ? s.city.trim() : city, nights: n, checkIn: addDays(firstNight, used), style: STAY_STYLES[s?.style] ? s.style : null });
+    used += n;
+  }
+  return out;
+}
+
 export async function planTrip(p = {}, deps = LIVE_SOURCES) {
   const today = await deps.today?.();
   const bad = checkPlace(p, today);
@@ -351,6 +373,15 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
   const time = (c) => minutes(c.out) + minutes(c.back);
   const shortlist = [...new Set([...[...pairs].sort((a, b) => cost(a) - cost(b)).slice(0, 3), [...pairs].sort((a, b) => time(a) - time(b))[0]])].filter(Boolean);
   const stays = new Map();
+  // Жильё части поездки; одинаковые запросы не повторяем — каждый поиск жилья это заход браузера.
+  const stayIn = (seg) => {
+    const key = `${seg.city}|${seg.checkIn}|${seg.nights}|${seg.style ?? ""}`;
+    if (!stays.has(key)) {
+      const style = STAY_STYLES[seg.style] ?? {};
+      stays.set(key, deps.liveLodging({ city: seg.city, checkIn: seg.checkIn, nights: seg.nights, guests, childrenAges, privateRoomOnly, withPets, freeCancellation, breakfast, ...style }));
+    }
+    return stays.get(key);
+  };
   const full = [];
   for (const c of shortlist) {
     const notes = [];
@@ -358,24 +389,36 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     if (ask) notes.push(ask);
     let lodging = null;
     let privateAlt = null;
+    const moreStays = [];
     if (nights > 0) {
-      const key = `${c.city}|${firstNight}|${nights}`;
-      if (!stays.has(key)) {
-        stays.set(key, deps.liveLodging({ city: c.city, checkIn: firstNight, nights, guests, childrenAges, privateRoomOnly, withPets, freeCancellation, breakfast }));
+      let failed = false;
+      for (const [i, seg] of segmentsOf(p.stays, nights, c.city, firstNight).entries()) {
+        const found = await stayIn(seg);
+        const fits = (o) => rub(o) !== null && (p.maxLodgingPerNightRub === undefined || rub(o) / seg.nights <= p.maxLodgingPerNightRub);
+        let pick = (found.offers ?? []).find(fits) ?? null;
+        // Курорт без «всё включено» в 20 самых дешёвых — берём курорт без него, но говорим об этом.
+        if (!pick && seg.style === "resort") {
+          const plain = await stayIn({ ...seg, style: "resort-any" });
+          pick = (plain.offers ?? []).find(fits) ?? null;
+          if (pick) notes.push(`${seg.city}, ${seg.checkIn}: «всё включено» среди пятизвёздочных у моря с бассейном не нашлось — взят курорт с питанием «${pick.meal?.join(", ") || "без питания"}»`);
+        }
+        if (!pick) {
+          const limit = p.maxLodgingPerNightRub !== undefined ? ` до ${p.maxLodgingPerNightRub} ₽ за ночь` : "";
+          const wants = [withPets && "с животными", freeCancellation && "с бесплатной отменой", breakfast && "с завтраком", seg.style === "resort" && "курорт у моря"].filter(Boolean);
+          const why = [found.say, found.dropped?.length ? `отсеяно ${found.dropped.join(", ")}` : null].filter(Boolean).join("; ");
+          checked.push(`${seg.city}: жильё на ${seg.nights} ноч. с ${seg.checkIn}${limit}${wants.length ? ` ${wants.join(", ")}` : ""} не нашлось${why ? ` — ${why}` : ""}`);
+          failed = true;
+          break;
+        }
+        if (i === 0) {
+          lodging = pick;
+          // Решение автора 2026-10-26: самое дешёвое остаётся, даже если это кровать в общем номере, но рядом — отдельный номер.
+          if (!pick.privateRoom) privateAlt = (found.offers ?? []).find((o) => fits(o) && o.privateRoom) ?? null;
+        } else moreStays.push(pick);
+        if (!pick.privateRoom) notes.push(i === 0 && privateAlt ? `это кровать в общем номере; отдельный номер — ${privateAlt.title}, ${Math.round(rub(privateAlt))} ₽` : `${seg.city}, ${seg.checkIn}: кровать в общем номере`);
+        if (seg.city !== c.city && i > 0) notes.push(`переезд в ${seg.city} к ${seg.checkIn} не посчитан — его нет в сумме`);
       }
-      const found = await stays.get(key);
-      const fits = (o) => rub(o) !== null && (p.maxLodgingPerNightRub === undefined || rub(o) / nights <= p.maxLodgingPerNightRub);
-      lodging = (found.offers ?? []).find(fits) ?? null;
-      if (!lodging) {
-        const limit = p.maxLodgingPerNightRub !== undefined ? ` до ${p.maxLodgingPerNightRub} ₽ за ночь` : "";
-        const wants = [withPets && "с животными", freeCancellation && "с бесплатной отменой", breakfast && "с завтраком"].filter(Boolean);
-        const why = [found.say, found.dropped?.length ? `отсеяно ${found.dropped.join(", ")}` : null].filter(Boolean).join("; ");
-        checked.push(`${c.city}: жильё на ${nights} ноч. с ${firstNight}${limit}${wants.length ? ` ${wants.join(", ")}` : ""} не нашлось${why ? ` — ${why}` : ""}`);
-        continue;
-      }
-      // Решение автора 2026-10-26: самое дешёвое остаётся, даже если это кровать в общем номере, но рядом — отдельный номер.
-      if (!lodging.privateRoom) privateAlt = (found.offers ?? []).find((o) => fits(o) && o.privateRoom) ?? null;
-      if (!lodging.privateRoom) notes.push(privateAlt ? `это кровать в общем номере; отдельный номер — ${privateAlt.title}, ${Math.round(rub(privateAlt))} ₽` : "это кровать в общем номере; отдельного номера в выдаче нет");
+      if (failed) continue;
       if (withPets) notes.push("у жилья отметка Ostrovok «можно с животными» — вес, доплату и правила уточните у отеля, перевозку животного — у перевозчика");
     }
     // Доезд (С4, С5): такси от аэропорта или вокзала до жилья и обратно по тарифу Яндекс Такси города.
@@ -386,12 +429,12 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
       if (taxi.offer) localTransport = taxi.offer;
       else notes.push(taxi.say);
     }
-    const totalRub = cost(c) + (lodging ? rub(lodging) : 0) + (localTransport ? rub(localTransport) : 0);
+    const totalRub = cost(c) + (lodging ? rub(lodging) : 0) + moreStays.reduce((sum, o) => sum + rub(o), 0) + (localTransport ? rub(localTransport) : 0);
     if (p.maxTotalRub !== undefined && totalRub > p.maxTotalRub) {
       checked.push(`${c.city}: ${Math.round(totalRub)} ₽ — дороже общего лимита ${p.maxTotalRub} ₽`);
       continue;
     }
-    full.push({ city: c.city, totalRub, travelMinutes: time(c), nights, travelers, out: c.out, back: c.back, lodging, privateAlt, localTransport, dayPlan: null, notes });
+    full.push({ city: c.city, totalRub, travelMinutes: time(c), nights, travelers, out: c.out, back: c.back, lodging, moreStays, privateAlt, localTransport, dayPlan: null, notes });
   }
   if (full.length === 0) return { variants: [], checked: [...new Set(checked)], days };
 
@@ -597,8 +640,15 @@ export function checkConnections(v) {
   if (!arriveDay || !departDay) return { errors: ["у дороги нет времени прибытия или отъезда — состыковки не проверить"], warnings };
   if (Date.parse(v.back.departAt) <= Date.parse(v.out.arriveAt)) errors.push("обратный выезд не позже прибытия");
   const l = v.lodging;
+  const chain = [l, ...(v.moreStays ?? [])].filter(Boolean);
   const checkIn = l?.priceCovers?.checkIn;
-  const checkOut = l?.priceCovers?.checkOut;
+  const checkOut = chain.at(-1)?.priceCovers?.checkOut;
+  // Несколько отелей подряд: выезд из одного — заезд в следующий, без дыр и наложений.
+  for (let i = 1; i < chain.length; i += 1) {
+    const prevOut = chain[i - 1].priceCovers?.checkOut;
+    const nextIn = chain[i].priceCovers?.checkIn;
+    if (prevOut && nextIn && prevOut !== nextIn) errors.push(`между жильём выезд ${prevOut}, а заезд ${nextIn} — ${prevOut < nextIn ? "ночь без жилья" : "ночи наложились"}`);
+  }
   if (l && checkIn && checkOut) {
     if (checkIn > arriveDay) errors.push(`заселение ${checkIn} позже прибытия ${arriveDay} — ночь без жилья`);
     if (checkIn < addDays(arriveDay, -1)) errors.push(`заселение ${checkIn} раньше нужного — лишняя ночь до прибытия ${arriveDay}`);
