@@ -288,7 +288,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
         }
       }
       // Город спасла пара «туда-обратно» — «дороги туда нет» в отсеянном только запутает пользователя.
-      if (found > 0) for (let i = checked.length - 1; i >= 0; i -= 1) if (checked[i].startsWith(`${city.name}: дороги`) || checked[i].startsWith(`${city.name}: обратно`)) checked.splice(i, 1);
+      if (found > 0) for (let i = checked.length - 1; i >= 0; i -= 1) if (/^(дороги|обратно|рейсы туда)/.test(checked[i].slice(city.name.length + 2)) && checked[i].startsWith(`${city.name}: `)) checked.splice(i, 1);
     }
   }
 
