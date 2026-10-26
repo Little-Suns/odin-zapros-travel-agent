@@ -904,3 +904,69 @@ test("runTurn: book_trip с готовым заказом завершает х�
   assert.equal(calls, 2, "после заказа модель третий раз не зовётся");
   assert.match(r.reply, /^Заказ OZ-[A-Z2-9]{6} оформлен — это имитация[\s\S]*Итого: 5000 ₽/);
 });
+
+test("plan_trip с rebuildOf: «с собакой», «на два дня позже», «бюджет меньше» — заново только затронутое, разница «было → стало» (ТЗ О6)", async () => {
+  const calls = { tickets: 0, lodging: 0 };
+  const leg = (id, departAt, arriveAt, amount) => ({ id, title: `поезд ${id}`, transport: "train", departAt, arriveAt, price: { amount, currency: "RUB" }, priceCovers: {}, sourceUrl: "https://rasp.yandex.ru/", live: true });
+  const deps = {
+    liveSchedule: async (q) => {
+      calls.tickets += 1;
+      return { offers: [q.component === "transport_out" ? leg(`o${q.date}`, `${q.date}T08:00:00+03:00`, `${q.date}T12:00:00+03:00`, 2000) : leg(`b${q.date}`, `${q.date}T16:00:00+03:00`, `${q.date}T20:00:00+03:00`, 2000)] };
+    },
+    liveFlights: async () => ({ offers: [] }),
+    liveLodging: async (q) => {
+      calls.lodging += 1;
+      const price = q.withPets ? 9000 : 6000;
+      return { offers: [{ id: `h${price}${q.checkIn}`, title: q.withPets ? "Отель с собаками" : "Отель", price: { amount: price, currency: "RUB" }, privateRoom: true, priceCovers: { checkIn: q.checkIn }, sourceUrl: "https://ostrovok.ru/h", live: true }] };
+    },
+    findCity: async () => ({ coordinates: { lat: 55.8, lon: 49.1 } }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ problem: "тест", say: "нет тарифа" }),
+    placesForGoal: async () => ({ places: [] }),
+  };
+  const code = (r) => r.summary.match(/\[([A-Z2-9]{6}-1)\]/)[1];
+  const base = await planTripTool({ from: "Москва", to: "Казань", dateFrom: "2026-11-21", stayNights: 2 }, deps, "web:r");
+  assert.match(base.summary, /10000 ₽/);
+  const before = { ...calls };
+
+  const pets = await planTripTool({ from: "Москва", dateFrom: "2026-11-21", rebuildOf: code(base), withPets: true }, deps, "web:r");
+  assert.match(pets.lead, /^Было → стало \(самый дешёвый и самый быстрый\): 10000 ₽ → 13000 ₽ \(\+3000 ₽\), в дороге 8 ч → 8 ч \(без изменений\)\.\n/);
+  assert.match(pets.lead, /\nИзменили: с животным: — → да\.\nВ поездке поменялось: жильё: Отель 21\.11 — 6000 ₽ → Отель с собаками 21\.11 — 9000 ₽\.\nЗаново запрошено: жильё,/);
+  assert.ok(pets.summary.startsWith(pets.lead), "модель видит тот же блок, что пользователь");
+  assert.equal(calls.tickets, before.tickets, "билеты не запрашивались заново");
+  assert.equal(calls.lodging, before.lodging + 1);
+  assert.match(pets.next, /^Блок «Было → стало» код уже поставил над твоим ответом/);
+
+  const later = await planTripTool({ from: "Москва", dateFrom: "2026-11-21", rebuildOf: code(pets), shiftDays: 2 }, deps, "web:r");
+  assert.match(later.lead, /Изменили: выезд: 2026-11-21 → 2026-11-23\.\nВ поездке поменялось: туда: поезд o2026-11-21 21\.11 — 2000 ₽ → поезд o2026-11-23 23\.11 — 2000 ₽;[\s\S]*жильё: Отель с собаками 21\.11 — 9000 ₽ → Отель с собаками 23\.11 — 9000 ₽\./, "дата сдвинута кодом, собака осталась из прежнего варианта");
+  assert.match(later.summary, /Отель с собаками/);
+
+  const n = { ...calls };
+  const cheaper = await planTripTool({ from: "Москва", dateFrom: "2026-11-23", rebuildOf: code(later), maxTotalRub: 12000 }, deps, "web:r");
+  assert.equal(cheaper.status, "warning");
+  assert.match(cheaper.summary, /дороже общего лимита 12000 ₽[\s\S]*прежний вариант \(самый дешёвый и самый быстрый, 13000 ₽\) остаётся в силе/);
+  assert.deepEqual(calls, n, "бюджет меньше — ни одного нового запроса к источникам");
+
+  assert.equal((await planTripTool({ from: "Москва", dateFrom: "2026-11-21", rebuildOf: code(base) }, deps, "web:other")).status, "error", "чужая сессия не пересобирает");
+});
+
+test("runTurn: блок «Было → стало» пересборки код ставит над ответом модели, в историю модели он не идёт дважды", async () => {
+  const leg = (id, departAt, arriveAt) => ({ id, title: `поезд ${id}`, transport: "train", departAt, arriveAt, price: { amount: 1000, currency: "RUB" }, priceCovers: {}, sourceUrl: "https://rasp.yandex.ru/", live: true });
+  const sources = {
+    liveSchedule: async (q) => ({ offers: [q.component === "transport_out" ? leg(`o${q.date}`, `${q.date}T08:00:00+03:00`, `${q.date}T12:00:00+03:00`) : leg(`b${q.date}`, `${q.date}T16:00:00+03:00`, `${q.date}T20:00:00+03:00`)] }),
+    liveFlights: async () => ({ offers: [] }),
+    liveLodging: async (q) => ({ offers: [{ id: `h${q.checkIn}`, title: "Отель", price: { amount: 3000, currency: "RUB" }, privateRoom: true, priceCovers: { checkIn: q.checkIn }, sourceUrl: "https://ostrovok.ru/h", live: true }] }),
+    findCity: async () => ({ coordinates: { lat: 55.8, lon: 49.1 } }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ problem: "тест", say: "нет тарифа" }),
+    placesForGoal: async () => ({ places: [] }),
+  };
+  const call = (args) => ({ role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: JSON.stringify(args) } }] });
+  const first = await runTurn({ userText: "в Казань", snapshot: loadSnapshot(), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:lead",
+    chat: async ({ messages }) => (messages.at(-1).role === "user" ? call({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }) : { role: "assistant", content: "Вот варианты." }) });
+  const code = first.history.find((m) => m.role === "tool").content.match(/\[([A-Z2-9]{6}-1)\]/)[1];
+  const r = await runTurn({ userText: "а на два дня позже?", history: first.history, snapshot: loadSnapshot(), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:lead",
+    chat: async ({ messages }) => (messages.at(-1).role === "user" ? call({ rebuildOf: code, shiftDays: 2 }) : { role: "assistant", content: "Новый вариант [ABCDEF-1] готов." }) });
+  assert.match(r.reply, /^Было → стало \(самый дешёвый и самый быстрый\): 5000 ₽ → 5000 ₽ \(без изменений\)[\s\S]*Изменили: выезд: 2026-11-22 → 2026-11-24\.[\s\S]*\n\nНовый вариант готов\.$/);
+  assert.doesNotMatch(r.history.at(-2).content, /"lead"/, "в истории модели блок только внутри summary");
+});
