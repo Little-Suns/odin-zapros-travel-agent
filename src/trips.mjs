@@ -6,6 +6,10 @@ import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, weatherFor } from "./sou
 import * as demo from "./demo.mjs";
 import { remoteSources } from "./remote.mjs";
 
+// Группа (rank) решает только порядок: у синих по Passport Index стран бывает нужна электронная виза — это не «без визы».
+const noVisa = (v) => v.status === "visa free" || v.status === "visa on arrival";
+// Решение автора 2026-10-27: даты для человека — дд.мм.гггг, а не 2026-11-10.
+const dmy = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 const ISO_DAY = { test: (v) => isIsoDate(v) }; // строгая: 2026-02-31 — не дата (ревью Codex 2026-10-26)
 const MAX_WINDOW_DAYS = 4;
 const addDays = (day, n) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
@@ -232,8 +236,8 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   if ([v.out, v.back].some((o) => /^Примерная цена Tutu/.test(o?.note ?? ""))) risks.push("цена поезда примерная — «от» по Tutu без привязки к дате, точная — по ссылке");
   if ([v.out, v.back].some((o) => /^Поезд и цена — как сегодня/.test(o?.note ?? ""))) risks.push("поезд по Китаю — время и цена как сегодня по trip.com, расписание на вашу дату проверьте по ссылке");
   if (v.visa?.text) {
-    const longer = v.visa.rank === 0 && v.visa.days && v.nights + 1 > v.visa.days;
-    if (v.visa.rank === 0 && !longer) why.push(`виза: ${v.visa.text}`);
+    const longer = noVisa(v.visa) && v.visa.days && v.nights + 1 > v.visa.days;
+    if (noVisa(v.visa) && !longer) why.push(`виза: ${v.visa.text}`);
     else risks.push(`виза: ${v.visa.text}${longer ? " — а поездка дольше" : ""}`);
   }
   // Обратный в разы дороже — чаще всего в кэше на этот день только дорогой рейс (Telegram 2026-10-26: 9,5 тыс. туда и 53 тыс.
@@ -431,9 +435,9 @@ export async function planTrip(p = {}, deps = SOURCES) {
           // Решение автора 2026-10-26: самое дешёвое остаётся, даже если это кровать в общем номере, но рядом — отдельный номер.
           if (!pick.privateRoom) privateAlt = (found.offers ?? []).find((o) => fits(o) && o.privateRoom) ?? null;
         } else moreStays.push(pick);
-        if (!pick.privateRoom) notes.push(i === 0 && privateAlt ? `это кровать в общем номере; отдельный номер — ${privateAlt.title}, ${Math.round(rub(privateAlt))} ₽` : `${seg.city}, ${seg.checkIn}: кровать в общем номере`);
+        if (!pick.privateRoom) notes.push(i === 0 && privateAlt ? `это кровать в общем номере; отдельный номер — ${privateAlt.title}, ${Math.round(rub(privateAlt))} ₽` : `${seg.city}, ${dmy(seg.checkIn)}: кровать в общем номере`);
         const before = i === 0 ? c.city : segments[i - 1].city;
-        if (seg.city !== before) notes.push(`переезд ${before} → ${seg.city} к ${seg.checkIn} не посчитан — его нет в сумме`);
+        if (seg.city !== before) notes.push(`переезд ${before} → ${seg.city} к ${dmy(seg.checkIn)} не посчитан — его нет в сумме`);
       }
       if (segments.at(-1).city !== c.city) notes.push(`обратный переезд ${segments.at(-1).city} → ${c.city} к вылету не посчитан — его нет в сумме`);
       if (failed) continue;
@@ -547,6 +551,10 @@ const SHORT_TRAVEL_HOURS = 5; // решение автора 2026-10-26: «бе�
 const WARM_SEA_C = 24; // решение автора 2026-10-26: тёплое море — от 24 °C; ниже — вниз списка с пометкой, а не вон
 // Лимит Open-Meteo — 600 точек в минуту: 150 на море плюс 5 на воздух, с запасом на повтор.
 const SEA_CANDIDATES = 150;
+// Решение автора 2026-10-27: сияние — Мурманск, Кировск; Териберка — через Мурманск. Коды — Travelpayouts (проверено 27.10).
+// ponytail: два города — что одобрил автор; Архангельск, Салехард, Норильск в кэше есть, добавить по его решению.
+const AURORA = { MMK: "Мурманск", KVK: "Кировск (Апатиты)" };
+const AURORA_NOTE = "сияние видно только тёмной ясной ночью, сезон — с сентября по март; прогноз сияния и облачности не проверяли";
 const plusDays = (day, n) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 function windowOf(departure, stayNights) {
   if (departure.length === 10) return [departure, plusDays(departure, stayNights)];
@@ -558,8 +566,8 @@ const listOf = (ds) => `${ds.slice(0, 5).map((d) => d.city).join(", ")}${ds.leng
 
 function whyOf(d, { limitH, wantSea }) {
   const why = [
-    `${d.departAt.slice(0, 10)} — ${d.returnAt.slice(0, 10)}, ночей ${d.nights}`,
-    `билеты туда-обратно от ${Math.round(d.priceRub)} ₽ (кэш Aviasales${d.checkedAt ? ` от ${d.checkedAt}` : ""})`,
+    `${dmy(d.departAt)} — ${dmy(d.returnAt)}, ночей ${d.nights}`,
+    `билеты туда-обратно от ${Math.round(d.priceRub)} ₽ (кэш Aviasales${d.checkedAt ? ` от ${dmy(d.checkedAt)}` : ""})`,
   ];
   if (Number.isFinite(d.minutesTo)) {
     // Пересадки — в каждую сторону: «прямой» у Аланьи 2026-10-26 был только туда, обратно — через Стамбул.
@@ -571,7 +579,7 @@ function whyOf(d, { limitH, wantSea }) {
   const { air, sea } = d.weather;
   if (air?.problem) why.push(`погоду узнать не удалось: ${air.say}`);
   else if (air?.maxC != null) why.push(`днём около ${air.maxC} °C${air.rainyDays !== null ? `, дней с осадками ~${air.rainyDays} из ${air.days}` : ""} (${air.basis})`);
-  if (d.visa?.text) why.push(`виза (паспорт ${d.passport}): ${d.visa.text}${d.visa.rank === 0 && d.visa.days && d.nights + 1 > d.visa.days ? ` — поездка дольше безвиза` : ""}`);
+  if (d.visa?.text) why.push(`виза (паспорт ${d.passport}): ${d.visa.text}${noVisa(d.visa) && d.visa.days && d.nights + 1 > d.visa.days ? ` — поездка дольше безвиза` : ""}`);
   if (sea?.problem) why.push("температуру моря узнать не удалось");
   else if (typeof sea?.c === "number") why.push(`море ${sea.c} °C (${sea.basis})${wantSea && sea.c < WARM_SEA_C ? ` — прохладное, ниже ${WARM_SEA_C} °C` : ""}`);
   return why;
@@ -627,6 +635,11 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
   // Предел — в каждую сторону: короткий рейс туда и 12 часов обратно — это «долгий перелёт» (ревью 2026-10-26).
   if (limitH) pool = drop(pool, (d) => d.minutesTo <= limitH * 60 && d.minutesBack <= limitH * 60, `дольше ${limitH} ч в пути`);
   if (p.maxTicketsRub !== undefined) pool = drop(pool, (d) => d.priceRub <= p.maxTicketsRub, `билеты дороже ${p.maxTicketsRub} ₽`);
+  // Северное сияние (решение автора 2026-10-27): только города, где его смотрят, — по коду из кэша билетов.
+  if (p.goal === "aurora") {
+    pool = pool.filter((d) => AURORA[d.code] || Object.values(AURORA).includes(d.city));
+    if (pool.length === 0) return { destinations: [], checked: [`под северное сияние (${Object.values(AURORA).join(", ")}) на эти даты билетов в кэше нет`] };
+  }
 
   // Визы (решения автора 2026-10-26): паспорт по умолчанию — РФ; страны с визой не исключаем, а помечаем и опускаем вниз.
   const passport = String(p.passport ?? "RU").toUpperCase();
@@ -675,7 +688,8 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
   }
   const air = await weatherFor(list, "air");
   list.forEach((d, i) => (d.weather.air = air[i].air));
-  const destinations = list.map((d) => ({ ...d, why: whyOf(d, { limitH, wantSea }), ...(wantSea ? { warmSea: d.weather.sea.c >= WARM_SEA_C } : {}) }));
+  const aurora = (d) => (p.goal !== "aurora" ? [] : [AURORA_NOTE, ...(d.city === AURORA.MMK || d.code === "MMK" ? ["Териберка — от Мурманска на машине, эта дорога не посчитана"] : [])]);
+  const destinations = list.map((d) => ({ ...d, why: [...whyOf(d, { limitH, wantSea }), ...aurora(d)], ...(wantSea ? { warmSea: d.weather.sea.c >= WARM_SEA_C } : {}) }));
   return { destinations, checked };
 }
 

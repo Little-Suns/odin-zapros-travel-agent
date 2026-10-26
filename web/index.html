@@ -791,7 +791,8 @@ function renderMarkdown(target, raw){
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/(^|\s)\*(?!\s)(.+?)(?<!\s)\*(?=\s|$)/g, '$1<em>$2</em>')
       // Адрес источника — короткой ссылкой: текст уже экранирован, кавычек и угловых скобок в нём нет.
-      .replace(/https?:\/\/[^\s<"]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">проверить</a>`);
+      // [текст](адрес) — ссылкой с этим текстом (2026-10-27: модель так пишет, Telegram так показывает).
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<"]+/g, (u, label, href) => `<a href="${href ?? u}" target="_blank" rel="noopener">${label ?? 'проверить'}</a>`);
     if(bullet){
       if(!list){ list = document.createElement('ul'); list.className = 'reply-list'; target.append(list); }
       const li = document.createElement('li');

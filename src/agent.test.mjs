@@ -842,7 +842,7 @@ test("runTurn: suggest_destinations сам завершает ход вопро�
   const r = await runTurn({ userText: "хочу к тёплому морю в ноябре", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources });
   assert.equal(calls, 1, "после выбора направлений модель второй раз не зовётся");
   assert.deepEqual(r.question.options, ["Аланья"]);
-  assert.match(r.reply, /Аланья \(TR\)\*\*\n- 2026-11-22[\s\S]*Куда едем\?/);
+  assert.match(r.reply, /Аланья \(TR\)\*\*\n- 22\.11\.2026[\s\S]*Куда едем\?/);
 
   // null в необязательном поле — «не задано», а не лимит «дороже null ₽», отсеивающий всё (живой чат 2026-10-26).
   const nullChat = async () => ({ role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "suggest_destinations", arguments: JSON.stringify({ from: "Москва", departure: "2026-11", stayNights: 7, maxTicketsRub: null }) } }] });
@@ -1095,7 +1095,7 @@ test("runTurn: plan_trip, затем ask_user — варианты в текст
     messages.at(-1).role === "user" ? call("plan_trip", { from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }) : call("ask_user", { question: "Оформить?", options: ["Да", "Нет"] });
   const r = await runTurn({ userText: "в Казань", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:q" });
   assert.match(r.question.text, /^Самый дешёвый и самый быстрый: [\s\S]*\n\nОформить\?$/);
-  assert.match(r.question.text, /\nЖильё: Хостел — Кровать в общем номере — 900 ₽, бесплатная отмена до 2026-11-20, кровать в общем номере\.\n/);
+  assert.match(r.question.text, /\nЖильё: Хостел — Кровать в общем номере — 900 ₽, бесплатная отмена до 20\.11\.2026, кровать в общем номере\.\n/);
   assert.match(r.reply, /^Самый дешёвый и самый быстрый: /);
 });
 
@@ -1331,4 +1331,17 @@ test("nearestWeekend: во вторник — ближайшие суббота 
   assert.equal(nearestWeekend(Date.parse("2026-10-31T09:00:00Z")), "суббота 2026-10-31 и воскресенье 2026-11-01");
   assert.equal(nearestWeekend(Date.parse("2026-11-01T09:00:00Z")), "суббота 2026-11-07 и воскресенье 2026-11-08");
   assert.equal(nearestWeekend(Date.parse("2026-10-31T22:00:00Z")), "суббота 2026-11-07 и воскресенье 2026-11-08", "в Москве уже воскресенье");
+});
+
+test("коды вариантов: без суммы рядом — заменяются суммой, с суммой — убираются (репетиция 2026-10-27)", async () => {
+  const { withoutCodes, useTripStore } = await import("./agent.mjs");
+  const m = new Map([["variant:ABCDEF-1", { totalRub: 57780 }], ["variant:ABCDEF-2", { totalRub: 74567 }]]);
+  useTripStore({ get: (k) => m.get(k), set: (k, v) => m.set(k, v) });
+  assert.match(withoutCodes("Какой подходит: самый дешёвый – [ABCDEF-1] или самый быстрый – [ABCDEF-2]?"), /самый дешёвый – 57\s?780 ₽ или самый быстрый – 74\s?567 ₽\?/);
+  assert.equal(withoutCodes("Самый дешёвый [ABCDEF-1]: 57 780 ₽"), "Самый дешёвый: 57 780 ₽");
+  assert.equal(withoutCodes("Вариант [ZZZZZZ-1] устарел"), "Вариант устарел", "неизвестный код просто убираем");
+  assert.equal(withoutCodes("Самый дешёвый — 57 780 ₽ [ABCDEF-1]"), "Самый дешёвый — 57 780 ₽", "сумма перед кодом — не дублируем");
+  assert.match(withoutCodes("дешёвый [ABCDEF-1]\nбыстрый [ABCDEF-2] — 74 567 ₽"), /^дешёвый 57\s?780 ₽\nбыстрый — 74 567 ₽$/, "чужая сумма на другой строке не считается");
+  assert.match(withoutCodes("Самый дешёвый — 50 000 ₽, быстрый [ABCDEF-2]?"), /быстрый 74\s?567 ₽\?$/, "чужая сумма рядом — не своя");
+  assert.equal(withoutCodes('Отель — <a href="https://ostrovok.ru/hotel/x/?dates=31.10.2026&guests=2">ссылка</a>'), "Отель — [ссылка](https://ostrovok.ru/hotel/x/?dates=31.10.2026&guests=2)");
 });
