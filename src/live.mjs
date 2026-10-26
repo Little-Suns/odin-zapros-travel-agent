@@ -124,8 +124,9 @@ function toOffer(f, component, origin, cities) {
   return {
     id: `live_${component === "transport_back" ? "back" : "out"}_${f.origin}_${f.destination}_${f.airline}${f.flight_number}_${f.departure_at.slice(0, 16).replace(/\D/g, "")}_${f.price}`,
     component,
+    // «рейс» в начале — модель в живом прогоне 2026-10-26 назвала «N4 59» поездом: у поездов «поезд 001Ь», у рейсов было пусто.
     title:
-      `${f.airline} ${f.flight_number}, ${origin.name} ${hm(f.departure_at)} → ${dest.name}${dest.countryCode ? ` (${dest.countryCode})` : ""} ` +
+      `рейс ${f.airline} ${f.flight_number}, ${origin.name} ${hm(f.departure_at)} → ${dest.name}${dest.countryCode ? ` (${dest.countryCode})` : ""} ` +
       `${arriveAt ? hm(arriveAt) + (days > 0 ? ` (+${days})` : "") : "— время прилёта не указано"}, ` +
       `${f.transfers ? `пересадок: ${f.transfers}` : "прямой"}${duration}`,
     route: { from: origin.name, to: dest.name },

@@ -67,6 +67,7 @@ test("liveFlights: куда угодно из города, только в др
   assert.equal(r.problem, undefined);
   assert.equal(r.offers.length, 1, "Наманган — та же страна, для выезда из страны не годится");
   const [ist] = r.offers;
+  assert.match(ist.title, /^рейс /, "у авиабилета в названии «рейс» — модель не спутает его с поездом");
   assert.equal(ist.route.to, "Стамбул");
   assert.equal(ist.arriveAt, "2026-09-15T13:30:00+03:00", "прилёт — местное время назначения с его поясом");
   assert.equal(ist.priceCovers.baggage, "только ручная кладь");

@@ -84,7 +84,7 @@ function windowDays(p) {
 
 // Ночи на месте по фактическому маршруту (С8): ночь в пути — не ночь жилья; прилёт до 06:00 — ночь накануне;
 // в 06:xx по умолчанию не нужна, но решает пользователь (nightBefore).
-function stayFor(out, back, nightBefore) {
+function stayFor(out, back, nightBefore, city = "городе назначения") {
   const arriveDay = out.arriveAt.slice(0, 10);
   const hour = Number(out.arriveAt.slice(11, 13));
   const eve = hour < 6 ? nightBefore !== false : hour === 6 ? nightBefore === true : false;
@@ -92,7 +92,9 @@ function stayFor(out, back, nightBefore) {
   const nights = Math.max(0, Math.round((Date.parse(back.departAt.slice(0, 10)) - Date.parse(firstNight)) / DAY_MS));
   const ask =
     hour === 6 && nightBefore === undefined
-      ? `прибытие ${arriveDay} в ${out.arriveAt.slice(11, 16)} — спроси пользователя, нужна ли ночь накануне, и повтори с nightBefore`
+      ? // Модель 2026-10-26 спросила про «ночь в Москве перед выездом» — где эта ночь, говорим прямо.
+        `прибытие в ${city} ${arriveDay} в ${out.arriveAt.slice(11, 16)} — спроси пользователя, бронировать ли жильё в ${city} ` +
+        `с вечера накануне, чтобы заселиться сразу по приезде (иначе заселение обычно с 14:00), и повтори с nightBefore`
       : null;
   return { firstNight, nights, ask };
 }
@@ -144,6 +146,43 @@ function forTravelers(o, n, children) {
     priceCovers: { ...o.priceCovers, travelers: n },
     note: `${o.note ?? `Цена за одно место × ${n}`}${note}`,
   };
+}
+
+// Объяснение выбора (ТЗ О4): почему подходит, чем пожертвовали, какие риски — из данных варианта, а не из головы модели.
+const hourOf = (iso) => Number(iso?.slice(11, 13));
+const daysOld = (day, now) => (day ? Math.floor((now - Date.parse(day)) / DAY_MS) : null);
+export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.now() } = {}) {
+  const why = [];
+  const sacrifices = [];
+  const risks = [];
+  const rubDiff = other ? Math.round(Math.abs(v.totalRub - other.totalRub)) : 0;
+  const minDiff = other ? Math.abs(v.travelMinutes - other.travelMinutes) : 0;
+  if (v.label.includes("дешёвый")) why.push(`самый дешёвый из ${checkedCount} проверенных вариантов с жильём`);
+  if (v.label.includes("быстрый")) why.push(`самый быстрый: в дороге ${hoursOf(v.travelMinutes)} туда и обратно`);
+  if (other && v.totalRub < other.totalRub) why.push(`дешевле другого варианта на ${rubDiff} ₽`), sacrifices.push(`дольше в дороге на ${hoursOf(minDiff)}`);
+  if (other && v.travelMinutes < other.travelMinutes) why.push(`быстрее другого варианта на ${hoursOf(minDiff)}`), sacrifices.push(`дороже на ${rubDiff} ₽`);
+  const asked = [p.breakfast && v.lodging?.breakfast && "с завтраком", p.freeCancellation && v.lodging?.freeCancelBefore && "с бесплатной отменой", p.withPets && v.lodging?.petsAllowed && "можно с животными"].filter(Boolean);
+  if (asked.length > 0) why.push(`жильё ${asked.join(", ")}, как просили`);
+
+  const l = v.lodging;
+  if (l && l.privateRoom === false) sacrifices.push("кровать в общем номере, а не отдельный номер");
+  // Удалённость от центра сама по себе не жертва: считаем от цели поездки (search-rules.md, ревью 2026-10-26).
+  for (const leg of [v.out, v.back]) if (/только ручная кладь/.test(leg?.priceCovers?.baggage ?? "")) sacrifices.push(`${leg === v.out ? "туда" : "обратно"} только ручная кладь, багаж — за доплату`);
+
+  // Риски заселения — по датам брони: при прилёте до 06:00 жильё уже взято с вечера накануне (С8), без жилья нечего и
+  // предупреждать (ревью 2026-10-26).
+  const arrive = hourOf(v.out?.arriveAt);
+  const bookedEve = l?.priceCovers?.checkIn && v.out?.arriveAt && l.priceCovers.checkIn < v.out.arriveAt.slice(0, 10);
+  if (l && arrive < 6) {
+    if (bookedEve) why.push(`жильё с вечера накануне — при прилёте в ${v.out.arriveAt.slice(11, 16)} заселитесь сразу`);
+    else risks.push(`прилёт ночью, в ${v.out.arriveAt.slice(11, 16)} — до заселения несколько часов`);
+  } else if (l && arrive >= 22) risks.push(`прибытие поздно, в ${v.out.arriveAt.slice(11, 16)} — предупредите жильё о позднем заезде`);
+  if (hourOf(v.back?.departAt) < 6) risks.push(`выезд обратно рано, в ${v.back.departAt.slice(11, 16)}`);
+  if (l && l.freeCancelBefore === null) risks.push("жильё без бесплатной отмены — при смене планов деньги могут не вернуть");
+  const stale = [v.out, v.back].map((o) => daysOld(o?.checkedAt?.slice(0, 10), now)).filter((d) => d !== null && d >= 2);
+  if (stale.length > 0) risks.push(`цена билетов из кэша ${Math.max(...stale)} дн. назад — может измениться`);
+  if (!v.localTransport && l) risks.push("доезд до жилья не посчитан — его нет в сумме");
+  return { why, sacrifices, risks };
 }
 
 export async function planTrip(p = {}, deps = LIVE_SOURCES) {
@@ -216,7 +255,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
   const full = [];
   for (const c of shortlist) {
     const notes = [];
-    const { firstNight, nights, ask } = stayFor(c.out, c.back, p.nightBefore);
+    const { firstNight, nights, ask } = stayFor(c.out, c.back, p.nightBefore, c.city);
     if (ask) notes.push(ask);
     let lodging = null;
     let privateAlt = null;
@@ -267,6 +306,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
         ? [{ ...fastest, label: "самый быстрый" }, { ...cheapest, label: "самый дешёвый" }]
         : [{ ...cheapest, label: "самый дешёвый" }, { ...fastest, label: "самый быстрый" }];
   if (PLACE_GOALS.includes(p.goal)) for (const v of variants) v.dayPlan = await dayPlanFor(deps, v, p.goal);
+  for (const v of variants) Object.assign(v, explainVariant(v, variants.find((x) => x !== v), { p, checkedCount: full.length }));
   return { variants, checked: [...new Set(checked)], days };
 }
 

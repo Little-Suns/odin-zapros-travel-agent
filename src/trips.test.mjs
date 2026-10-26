@@ -1,7 +1,7 @@
 // Самопроверка сборки поездки на подменённых источниках — без сети и браузера.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findTickets, planTrip, suggestDestinations } from "./trips.mjs";
+import { explainVariant, findTickets, planTrip, suggestDestinations } from "./trips.mjs";
 
 // Вид транспорта: у фейковых самолётов есть багаж в тарифе, у поездов — нет; этим и различаем.
 const leg = (id, component, from, to, departAt, arriveAt, amount, baggage) => ({
@@ -87,7 +87,7 @@ test("planTrip: лимиты отсекают, прибытие в 06:xx про�
       ? { offers: [leg("early", "transport_out", "Ташкент", "Шымкент", "2026-09-15T01:00:00+05:00", "2026-09-15T06:30:00+05:00", 1000)] }
       : { offers: [leg("late", "transport_back", "Шымкент", "Ташкент", `${q.date}T18:00:00+05:00`, `${q.date}T23:00:00+05:00`, 1000)] };
   const early = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 1 }, deps);
-  assert.match(early.variants[0].notes.join(" "), /нужна ли ночь накануне/);
+  assert.match(early.variants[0].notes.join(" "), /бронировать ли жильё в Шымкент с вечера накануне/);
   assert.equal(early.variants[0].nights, 1, "без ответа пользователя ночь накануне при 06:xx не берём");
   const withEve = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 1, nightBefore: true }, deps);
   assert.equal(withEve.variants[0].nights, 2);
@@ -208,4 +208,37 @@ test("planTrip: билеты — на всех; «с ребёнком» без �
   assert.match(family.variants[0].out.note, /детский тариф источник не показывает/);
   assert.match(family.variants[0].notes.join("; "), /«можно с животными»/);
   assert.ok(calls);
+});
+
+test("explainVariant: почему, чем пожертвовали и риски — из данных варианта (ТЗ О4)", () => {
+  const leg = (departAt, arriveAt, baggage, checkedAt) => ({ departAt, arriveAt, priceCovers: { baggage }, checkedAt });
+  const cheap = {
+    label: "самый дешёвый", totalRub: 30000, travelMinutes: 600,
+    out: leg("2026-11-22T23:00:00+03:00", "2026-11-23T03:10:00+03:00", "только ручная кладь", "2026-10-20"),
+    back: leg("2026-11-29T05:00:00+03:00", "2026-11-29T08:00:00+03:00", "ручная кладь и багаж 1 место до 23 кг", "2026-10-25"),
+    lodging: { privateRoom: false, distanceKm: 18.5, freeCancelBefore: null, breakfast: true, priceCovers: { checkIn: "2026-11-23" } },
+    localTransport: null,
+  };
+  const fast = { label: "самый быстрый", totalRub: 34500, travelMinutes: 420, out: leg("2026-11-22T10:00:00+03:00", "2026-11-22T13:00:00+03:00"), back: leg("2026-11-29T15:00:00+03:00", "2026-11-29T18:00:00+03:00"), lodging: { privateRoom: true, freeCancelBefore: "2026-11-20", breakfast: true }, localTransport: {} };
+  const now = Date.parse("2026-10-26T12:00:00Z");
+  const e = explainVariant(cheap, fast, { p: { breakfast: true }, checkedCount: 4, now });
+  assert.deepEqual(e.why, ["самый дешёвый из 4 проверенных вариантов с жильём", "дешевле другого варианта на 4500 ₽", "жильё с завтраком, как просили"]);
+  assert.deepEqual(e.sacrifices, ["дольше в дороге на 3 ч", "кровать в общем номере, а не отдельный номер", "туда только ручная кладь, багаж — за доплату"], "далеко от центра — не жертва");
+  assert.deepEqual(e.risks, [
+    "прилёт ночью, в 03:10 — до заселения несколько часов",
+    "выезд обратно рано, в 05:00",
+    "жильё без бесплатной отмены — при смене планов деньги могут не вернуть",
+    "цена билетов из кэша 6 дн. назад — может измениться",
+    "доезд до жилья не посчитан — его нет в сумме",
+  ]);
+  // Жильё взято с вечера накануне — ночной прилёт уже не риск, а довод «за».
+  const eve = explainVariant({ ...cheap, lodging: { ...cheap.lodging, priceCovers: { checkIn: "2026-11-22" } } }, fast, { now });
+  assert.ok(eve.why.includes("жильё с вечера накануне — при прилёте в 03:10 заселитесь сразу"));
+  assert.ok(!eve.risks.some((r) => r.startsWith("прилёт ночью")));
+  // Без жилья — ни «до заселения», ни «предупредите жильё».
+  const noStay = explainVariant({ ...fast, out: { ...fast.out, arriveAt: "2026-11-22T23:30:00+03:00" }, lodging: null }, cheap, { now });
+  assert.ok(!noStay.risks.some((r) => /жильё|заселени/.test(r)));
+  const f = explainVariant(fast, cheap, { now });
+  assert.deepEqual(f.sacrifices, ["дороже на 4500 ₽"]);
+  assert.deepEqual(f.risks, [], "дневные рейсы, отмена есть, доезд посчитан — рисков нет");
 });
