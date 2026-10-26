@@ -13,6 +13,7 @@ import {
   cheapDestinations,
   liveRoundTrips,
   liveChinaTrains,
+  liveEuropeTrains,
 } from "./live.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -472,4 +473,29 @@ test("liveChinaTrains: поезда «как сегодня» со страни�
   const far = r.offers[2];
   assert.match(far.title, /Hangzhou South 00:15 \(\+2\), 25 ч 5 мин в пути$/, "тот же номер до другого вокзала — отдельный вариант; сдвиг дня точный");
   assert.notEqual(far.id, z.id);
+});
+
+test("liveEuropeTrains: самый дешёвый поезд дня с ценой на дату; дальше окна — причина со ссылкой (решение автора 2026-10-26)", async () => {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("https://autocomplete.travelpayouts.com/")) {
+      return u.includes(encodeURIComponent("Берлин")) ? json([{ code: "BER", name: "Берлин", country_code: "DE" }]) : json([{ code: "MUC", name: "Мюнхен", country_code: "DE" }]);
+    }
+    throw new Error(`неожиданный запрос ${u}`);
+  };
+  // Форма снята со страницы 2026-10-26.
+  const state = { moduleList: [null, { props: { seoLowestPrice: [
+    { priceDay: 20261029, amount: { price: 59.33, currency: "USD", showAmount: "US$59.33" }, transportNumber: "1009", departureTime: "12:05", duration: 280, transfersCount: 0 },
+    { priceDay: 20261031, amount: { price: 29.05, currency: "USD", showAmount: "US$29.05" }, transportNumber: "605-729", departureTime: "23:29", duration: 318, transfersCount: 1 },
+  ] } }] };
+  const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialState: state } } })}</script>`;
+  const deps = { page: async () => ({ html }), rate: async () => 80, cities: async () => new Map([["BER", { nameEn: "Berlin" }], ["MUC", { nameEn: "Munich" }]]), now: Date.parse("2026-10-26T12:00:00Z") };
+  const r = await liveEuropeTrains({ from: "Берлин", to: "Мюнхен", date: "2026-10-31" }, deps);
+  const [o] = r.offers;
+  assert.equal(o.departAt, "2026-10-31T23:29:00+01:00", "31.10 — уже зимнее время");
+  assert.equal(o.arriveAt, "2026-11-01T04:47:00+01:00");
+  assert.match(o.title, /^поезд 605-729, Берлин 23:29 → Мюнхен 04:47 \(\+1\), 5 ч 18 мин в пути, пересадок: 1$/);
+  assert.deepEqual(o.price, { amount: 2324, currency: "RUB" });
+  const far = await liveEuropeTrains({ from: "Берлин", to: "Мюнхен", date: "2026-11-20" }, deps);
+  assert.match(far.say, /цены есть только до 31\.10; расписание и цены: https:\/\/www\.trip\.com\/trains\/germany\/route\/berlin-to-munich\//);
 });

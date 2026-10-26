@@ -890,7 +890,7 @@ function rememberVariants(variants, sessionId, args, rebuiltFrom = null) {
 // ponytail: память процесса на 30 минут — цены живые, дольше держать нельзя, а переживать перезапуск кэшу незачем.
 const SOURCE_CACHE_MS = 30 * 60_000;
 const sourceCaches = new Map();
-const FRESH_LABEL = { liveFlights: "билеты", liveSchedule: "билеты", liveRoundTrips: "билеты", liveChinaTrains: "билеты", liveLodging: "жильё", liveTaxi: "доезд", placesForGoal: "места под цель" };
+const FRESH_LABEL = { liveFlights: "билеты", liveSchedule: "билеты", liveRoundTrips: "билеты", liveChinaTrains: "билеты", liveEuropeTrains: "билеты", liveLodging: "жильё", liveTaxi: "доезд", placesForGoal: "места под цель" };
 function sessionSources(sessionId, deps, fresh) {
   if (!sessionId) return deps;
   let cache = sourceCaches.get(sessionId);
