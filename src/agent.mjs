@@ -2308,6 +2308,22 @@ function unnamedCity(name, args, convo) {
   };
 }
 
+// «На выходные» без даты — эти выходные: подсказку «ближайшие выходные» модель игнорировала (живой прогон 2026-10-27:
+// во вторник взяла среду). Выезд — пятница или суббота; назвал пользователь дату или месяц — не вмешиваемся.
+function offWeekend(name, args, convo, now = Date.now()) {
+  if (name !== "plan_trip" || !args?.dateFrom || args.rebuildOf) return undefined;
+  const said = convo.filter((m) => m.role === "user").map((m) => String(m.content ?? "").toLowerCase()).join(" ");
+  if (!/выходн/.test(said) || /\d|январ|феврал|март|апрел|мая|май|июн|июл|август|сентябр|октябр|ноябр|декабр|следующ|через/.test(said)) return undefined;
+  const [sat] = nearestWeekend(now).match(/\d{4}-\d{2}-\d{2}/g);
+  const fri = new Date(Date.parse(sat) - 86400e3).toISOString().slice(0, 10);
+  if (args.dateFrom === sat || args.dateFrom === fri) return undefined;
+  return {
+    status: "error",
+    summary: `«На выходные» — это ${nearestWeekend(now)}, а dateFrom ${args.dateFrom}`,
+    next: `Повтори plan_trip с dateFrom ${sat} (или ${fri}, если выезд вечером в пятницу) и одной ночью, если пользователь не сказал иначе`,
+  };
+}
+
 // Путешественников за пользователя не выдумываем (живой прогон 2026-10-27: на «как удобнее» модель сама вписала
 // «Иван Иванов, 1990-01-01»). Путешественник принимается, только если в сообщениях пользователя перед его датой
 // рождения (дд.мм.гггг, дд.мм.гг, ГГГГ-ММ-ДД, «12 марта 1990») и после предыдущей даты есть каждое слово имени — целиком
@@ -2538,7 +2554,7 @@ export async function runTurn({
       }
       // null от модели — «не задано»: иначе фильтр «билеты дороже null ₽» отсеял все направления (Telegram 2026-10-26).
       if (args && typeof args === "object") args = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null));
-      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo);
+      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
 
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,
