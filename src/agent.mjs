@@ -832,8 +832,8 @@ export async function searchLodgingLiveTool(args) {
 
 const rubText = (n) => `${Math.round(n)} ₽`;
 // Жильё одной строкой с тем, по чему его сравнивают (ТЗ О3): питание, отмена, тип места.
-const lodgingText = (o) =>
-  `${o.title} — ${rubText(o.price.amount)}` +
+const lodgingText = (o, title = o.title) =>
+  `${title} — ${rubText(o.price.amount)}` +
   `${o.breakfast ? ", с завтраком" : ""}` +
   `${o.freeCancelBefore ? `, бесплатная отмена до ${o.freeCancelBefore.slice(0, 10)}` : o.freeCancelBefore === null ? ", без бесплатной отмены" : ""}` +
   `${o.privateRoom === false ? ", кровать в общем номере" : ""}`;
@@ -924,7 +924,11 @@ const signed = (n, fmt) => (n === 0 ? "без изменений" : `${n > 0 ? "
 // Варианты для пользователя — построчно, из тех же полей, что видит модель; длинные названия укорочены, полные — в карточке.
 function variantsText(variants, diff) {
   const leg = (o) => `${o.title.split(";")[0]} — ${rubText(o.price.amount)}`;
-  const stay = (l) => `${l.title.split(", ")[0]}${l.title.includes(" — ") ? ` — ${l.title.split(" — ")[1]}` : ""}, ${rubText(l.price.amount)}`;
+  // «Отель, адрес, город — номер» → «Отель — номер»; без адреса заголовок уже «Отель — номер». Условия — как у модели.
+  const stay = (l) => {
+    const [head, ...room] = l.title.split(" — ");
+    return lodgingText(l, [head.split(", ")[0], ...room].join(" — "));
+  };
   const one = (v) =>
     [
       `${v.label[0].toUpperCase()}${v.label.slice(1)}: ${rubText(v.totalRub)}${v.travelers > 1 ? ` на ${v.travelers} чел.` : ""}, ${v.city}, в дороге туда и обратно ${hoursText(v.travelMinutes)}, ночей ${v.nights}.`,
@@ -2135,7 +2139,8 @@ export async function runTurn({
       const reply = `${lead ? `${lead}\n\n` : ""}${formatQuestion(askedQuestion)}`;
       // question — отдельно от reply: канал с кнопками (веб, Telegram) рисует варианты, а
       // канал без них показывает reply, где те же варианты уже пронумерованы текстом.
-      const question = { text: askedQuestion.question, options: askedQuestion.options };
+      // Веб без пузыря ответа рисует только question.text — варианты должны быть и там (ревью 2026-10-26).
+      const question = { text: `${lead ? `${lead}\n\n` : ""}${askedQuestion.question}`, options: askedQuestion.options };
       emit({ type: "done", reply, question, ...(lastPackage ? { package: lastPackage } : {}) });
       return { reply, history: convo, events, problems, cost, package: lastPackage, question };
     }
