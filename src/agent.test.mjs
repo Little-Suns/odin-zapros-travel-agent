@@ -768,7 +768,7 @@ test("plan_trip: текст для модели и карточка первог
   assert.equal(r.status, "ok", r.summary);
   assert.match(r.summary, /самый дешёвый и самый быстрый: 5366 ₽/);
   // Варианты с объяснением пишет код — модели остаются вступление и вопрос (решение автора 2026-10-26).
-  assert.match(r.lead, /^Самый дешёвый и самый быстрый: 5366 ₽, Шымкент, в дороге туда и обратно 12 ч 57 мин, ночей 1\.\nТуда: t_out — 1364 ₽\. Обратно: t_back — 1376 ₽\.\nЖильё: Отель, 2626 ₽\.\n/);
+  assert.match(r.lead, /^Самый дешёвый и самый быстрый: 5366 ₽, Шымкент, в дороге туда и обратно 12 ч 57 мин, ночей 1\.\nТуда: t_out — 1364 ₽\. Обратно: t_back — 1376 ₽\.\nЖильё: Отель — 2626 ₽\.\n/);
   assert.match(r.lead, /\nПочему: [^\n]+\n[\s\S]*Цены живые и примерные — перед покупкой проверьте по ссылкам в карточке\.$/);
   assert.doesNotMatch(r.lead, /\[[A-Z2-9]{6}-\d\]/, "код варианта пользователю не показывается");
   assert.equal(r.package.totalRub, 5366);
@@ -1063,4 +1063,24 @@ test("defaultChat: шлюз не ответил — повтор, затем р�
     if (realKey === undefined) delete process.env.BOTHUB_API_KEY;
     else process.env.BOTHUB_API_KEY = realKey;
   }
+});
+
+test("runTurn: plan_trip, затем ask_user — варианты в тексте вопроса; жильё без адреса не повторяет номер и несёт условия (ревью 2026-10-26)", async () => {
+  const leg = (id, departAt, arriveAt) => ({ id, title: `поезд ${id}`, transport: "train", departAt, arriveAt, price: { amount: 1000, currency: "RUB" }, priceCovers: {}, sourceUrl: "https://rasp.yandex.ru/", live: true });
+  const sources = {
+    liveSchedule: async (q) => ({ offers: [q.component === "transport_out" ? leg("o", `${q.date}T08:00:00+03:00`, `${q.date}T12:00:00+03:00`) : leg("b", `${q.date}T16:00:00+03:00`, `${q.date}T20:00:00+03:00`)] }),
+    liveFlights: async () => ({ offers: [] }),
+    liveLodging: async (q) => ({ offers: [{ id: "h", title: "Хостел — Кровать в общем номере", price: { amount: 900, currency: "RUB" }, privateRoom: false, freeCancelBefore: "2026-11-20", priceCovers: { checkIn: q.checkIn }, sourceUrl: "https://ostrovok.ru/h", live: true }] }),
+    findCity: async () => ({ coordinates: { lat: 55.8, lon: 49.1 } }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ problem: "тест", say: "нет тарифа" }),
+    placesForGoal: async () => ({ places: [] }),
+  };
+  const call = (name, args) => ({ role: "assistant", content: null, tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  const chat = async ({ messages }) =>
+    messages.at(-1).role === "user" ? call("plan_trip", { from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }) : call("ask_user", { question: "Оформить?", options: ["Да", "Нет"] });
+  const r = await runTurn({ userText: "в Казань", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:q" });
+  assert.match(r.question.text, /^Самый дешёвый и самый быстрый: [\s\S]*\n\nОформить\?$/);
+  assert.match(r.question.text, /\nЖильё: Хостел — Кровать в общем номере — 900 ₽, бесплатная отмена до 2026-11-20, кровать в общем номере\.\n/);
+  assert.match(r.reply, /^Самый дешёвый и самый быстрый: /);
 });
