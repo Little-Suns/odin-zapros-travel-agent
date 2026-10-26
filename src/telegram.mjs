@@ -236,12 +236,19 @@ async function main() {
     let lastDraft = 0;
     const draftId = 1 + Math.floor(Math.random() * 2 ** 30);
     const created = telegram(token, "sendMessage", { chat_id: chatId, text: statusText([], false).text }).then((r) => (msgId = r.result?.message_id ?? null));
-    const refresh = async () => {
-      if (Date.now() - lastEdit < 1_500) return;
+    // Правки — цепочкой, и после finish() ни одна не применяется: иначе запоздавшая «Работаю…» затёрла бы свёрнутый итог.
+    let finished = false;
+    let edits = Promise.resolve();
+    const refresh = () => {
+      if (finished || Date.now() - lastEdit < 1_500) return;
       lastEdit = Date.now();
-      await created;
-      if (msgId) await telegram(token, "editMessageText", { chat_id: chatId, message_id: msgId, text: statusText(steps, false).text });
+      edits = edits.then(async () => {
+        await created;
+        if (msgId && !finished) await telegram(token, "editMessageText", { chat_id: chatId, message_id: msgId, text: statusText(steps, false).text });
+      });
     };
+    let doneResolve;
+    const gotDone = new Promise((ok) => (doneResolve = ok));
     const controller = new AbortController();
     let connectedResolve;
     const connected = new Promise((ok) => (connectedResolve = ok));
@@ -271,6 +278,7 @@ async function main() {
             } catch {
               continue;
             }
+            if (event.type === "done") doneResolve();
             if (event.type === "delta" && typeof event.text === "string") {
               draft += event.text;
               if (Date.now() - lastDraft > 800 && draft.length <= 4096) {
@@ -293,7 +301,11 @@ async function main() {
     return {
       connected: Promise.race([connected, new Promise((ok) => setTimeout(ok, 3_000))]),
       async finish() {
+        // POST вернулся раньше, чем поток дочитан: ждём done хода (не дольше 1,5 с), чтобы итог не потерял шаги.
+        await Promise.race([gotDone, new Promise((ok) => setTimeout(ok, 1_500))]);
+        finished = true;
         controller.abort();
+        await edits;
         await created;
         if (!msgId) return;
         const st = statusText(steps, true);
