@@ -152,8 +152,9 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
   }
   busySessions.add(sessionId);
   let result;
+  let history = [];
   try {
-    const { history } = loadSession(sessionId);
+    ({ history } = loadSession(sessionId));
     // Прошлые условия — только в начале нового разговора: дальше они уже в истории (вопрос «как в прошлый раз?»).
     const memory = userId && history.length === 0 ? loadProfile(userId) : null;
     result = await runTurnImpl({
@@ -181,7 +182,10 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     saveSession(sessionId, result.history, result.problems);
     if (userId && result.forgotten) deleteProfileStmt.run(userId);
     else if (userId) {
-      const facts = rememberedFacts(result.history);
+      // Только то, что пользователь сказал в этом ходе: старая вкладка не должна вернуть забытое из своей истории.
+      // Пересборка дополняет профиль; её прежние условия — из профиля, а не из истории (ревью 2026-10-26).
+      const fresh = result.history.slice(history.length);
+      const facts = rememberedFacts(fresh, loadProfile(userId));
       if (facts) upsertProfileStmt.run(userId, JSON.stringify(facts), Date.now());
     }
   } catch (e) {
@@ -264,6 +268,8 @@ async function handleMessageRequest(req, res, runTurnImpl) {
   }
 
   // userId — необязательный: канал без постоянного пользователя памяти между разговорами просто не получает.
+  // Входа нет, поэтому userId — секрет канала, а не имя: веб шлёт случайный UUID, бот — хэш от своего токена и id
+  // пользователя; голый id Telegram угадывается, и по нему чужой открыл бы или стёр профиль (ревью 2026-10-26).
   const { userId } = body;
   if (userId !== undefined && (typeof userId !== "string" || !userId.trim() || userId.length > 200)) {
     sendJson(res, 400, { error: { code: "invalid_request", message: "userId — непустая строка до 200 символов, если передан" } });

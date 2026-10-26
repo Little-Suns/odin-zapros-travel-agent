@@ -1991,8 +1991,8 @@ async function bothubChat({ messages, tools, onDelta, model, idleMs = BOTHUB_IDL
 // Память между разговорами (веха 13, решение автора 2026-10-26): сколько едет и откуда — из последнего plan_trip
 // после последней просьбы забыть. Только условия, не даты и не города назначения — их каждый раз спрашивают заново.
 const MEMORY_KEYS = ["from", "guests", "childrenAges", "withPets"];
-export function rememberedFacts(history = []) {
-  let facts = null;
+export function rememberedFacts(history = [], previous = null) {
+  let facts = previous;
   for (const m of history) {
     for (const call of m?.tool_calls ?? []) {
       const name = String(call.function?.name ?? "").split("<|")[0];
@@ -2005,7 +2005,9 @@ export function rememberedFacts(history = []) {
         continue;
       }
       const picked = Object.fromEntries(MEMORY_KEYS.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
-      if (typeof picked.from === "string") facts = { ...facts, ...picked };
+      // Пересборка дополняет прежние условия; новая поездка их заменяет — «в этот раз без собаки» не наследует собаку.
+      if (args.rebuildOf !== undefined) facts = facts ? { ...facts, ...picked } : null;
+      else if (typeof picked.from === "string") facts = picked;
     }
   }
   return facts;

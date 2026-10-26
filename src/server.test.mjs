@@ -352,9 +352,10 @@ await test("сессия переживает перезапуск процес�
 test("память между разговорами: условия из plan_trip — в профиль userId, в новый разговор — как memory, forgotten стирает (веха 13)", async () => {
   const seen = [];
   const plan = { role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Москва", to: "Казань", dateFrom: "2026-11-21", guests: 2 }) } }] };
+  // plan_trip — только когда пользователь называет поездку; остальные ходы его не зовут.
   const fake = (extra = {}) => async ({ userText, history, memory }) => {
     seen.push(memory);
-    return { reply: "ок", history: [...history, { role: "user", content: userText }, plan], problems: [], ...extra };
+    return { reply: "ок", history: [...history, { role: "user", content: userText }, ...(/в Казань/.test(userText) ? [plan] : [])], problems: [], ...extra };
   };
   const user = `web-user-${randomUUID()}`;
   await processMessage(`s1-${randomUUID()}`, "в Казань вдвоём", fake(), user);
@@ -369,4 +370,13 @@ test("память между разговорами: условия из plan_t
   assert.equal(seen[4], null, "после «забудь» прошлые условия не предлагаются");
   await processMessage(`s5-${randomUUID()}`, "привет", fake(), null);
   assert.equal(seen[5], null, "без userId памяти нет");
+
+  // Старая вкладка с plan_trip в истории после «забудь» не возвращает забытое.
+  const old = `old-${randomUUID()}`;
+  const other = `web-user-${randomUUID()}`;
+  await processMessage(old, "в Казань вдвоём", fake(), other);
+  await processMessage(`f-${randomUUID()}`, "забудь", fake({ forgotten: true }), other);
+  await processMessage(old, "а что с погодой?", fake(), other);
+  await processMessage(`n-${randomUUID()}`, "привет", fake(), other);
+  assert.equal(seen.at(-1), null, "история старой вкладки не восстанавливает профиль");
 });
