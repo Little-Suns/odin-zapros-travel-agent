@@ -388,15 +388,18 @@ test("визы: в подборе направлений визовые стра
   const deps = {
     cheapDestinations: async () => ({ destinations: [dest("Ларнака", "CY", 20000), dest("Ереван", "AM", 25000)] }),
     weatherFor: async ({ points }) => ({ results: points.map(() => ({ air: { maxC: 20, rainyDays: 2, days: 8, basis: "среднее" } })) }),
-    visaFor: async (passport, country) => (country === "CY" ? { rank: 2, text: "нужна виза — оформлять заранее, одобрение не гарантировано" } : { rank: 0, days: 180, text: "без визы до 180 дней" }),
+    visaFor: async (passport, country) => (country === "CY" ? { status: "visa required", rank: 2, text: "нужна виза — оформлять заранее, одобрение не гарантировано" } : { status: "visa free", rank: 0, days: 180, text: "без визы до 180 дней" }),
   };
   const r = await suggestDestinations({ from: "Москва", departure: "2026-12", stayNights: 7 }, deps);
   assert.deepEqual(r.destinations.map((d) => d.city), ["Ереван", "Ларнака"], "дешевле, но с визой — ниже, не исключён");
   assert.match(r.destinations[1].why.join("; "), /виза \(паспорт RU\): нужна виза/);
 
-  const v = { label: "самый дешёвый", totalRub: 1000, travelMinutes: 100, nights: 40, out: { arriveAt: "2026-12-01T12:00:00+04:00" }, back: { departAt: "2027-01-10T10:00:00+04:00" }, notes: [], visa: { rank: 0, days: 30, text: "без визы до 30 дней" } };
+  const v = { label: "самый дешёвый", totalRub: 1000, travelMinutes: 100, nights: 40, out: { arriveAt: "2026-12-01T12:00:00+04:00" }, back: { departAt: "2027-01-10T10:00:00+04:00" }, notes: [], visa: { status: "visa free", rank: 0, days: 30, text: "без визы до 30 дней" } };
   assert.match(explainVariant(v, null).risks.join("; "), /виза: без визы до 30 дней — а поездка дольше/);
   assert.match(explainVariant({ ...v, nights: 5 }, null).why.join("; "), /виза: без визы до 30 дней/);
+  // Синяя у Passport Index Индия — в первой группе, но электронная виза — это риск, а не «Почему» (решение автора 2026-10-27).
+  const india = { ...v, nights: 5, visa: { status: "e-visa", rank: 0, days: 30, text: "нужна электронная виза до 30 дней — оформить заранее" } };
+  assert.match(explainVariant(india, null).risks.join("; "), /виза: нужна электронная виза/);
 });
 
 test("обратный билет в разы дороже — риск с подсказкой сдвинуть возвращение (Telegram 2026-10-26)", () => {
@@ -451,7 +454,20 @@ test("разное жильё под части поездки: курорт «�
   const many = await planTrip({ from: "Казань", to: "Анталья", dateFrom: "2026-11-08", stayNights: 2, stays: [{ nights: 1 }, { nights: 1 }, { nights: 1 }] }, deps);
   assert.match(many.checked.join("; "), /частей жилья \(3\) больше, чем ночей \(2\)/);
   const away = await planTrip({ from: "Казань", to: "Анталья", dateFrom: "2026-11-08", stayNights: 4, stays: [{ nights: 2, city: "Кемер" }, { nights: 2 }] }, deps);
-  assert.match(away.variants[0].notes.join("; "), /переезд Анталья → Кемер к 2026-11-08[\s\S]*переезд Кемер → Анталья к 2026-11-10/);
+  assert.match(away.variants[0].notes.join("; "), /переезд Анталья → Кемер к 08\.11\.2026[\s\S]*переезд Кемер → Анталья к 10\.11\.2026/);
   const gap = { ...v, moreStays: [{ ...v.moreStays[0], priceCovers: { ...v.moreStays[0].priceCovers, checkIn: "2026-11-11" } }] };
   assert.match(checkConnections(gap).errors.join("; "), /выезд 2026-11-10, а заезд 2026-11-11 — ночь без жилья/);
+});
+
+test("северное сияние: только Мурманск и Кировск из кэша, с оговоркой о погоде и Териберкой (решение автора 2026-10-27)", async () => {
+  const dest = (code, city, priceRub) => ({ code, city, countryCode: code === "MSQ" ? "BY" : "RU", priceRub, departAt: "2026-11-28T08:00:00+03:00", returnAt: "2026-12-01T20:00:00+03:00", nights: 3, minutesTo: 120, minutesBack: 120, transfers: 0, transfersBack: 0, checkedAt: "2026-10-26" });
+  const deps = {
+    cheapDestinations: async () => ({ destinations: [dest("MSQ", "Минск", 7529), dest("MMK", "Мурманск", 10206), dest("ARH", "Архангельск", 12253)] }),
+    weatherFor: async ({ points }) => ({ results: points.map(() => ({ air: { maxC: -5, rainyDays: 3, days: 4, basis: "среднее" } })) }),
+  };
+  const r = await suggestDestinations({ from: "Москва", departure: "2026-11-28", stayNights: 3, goal: "aurora" }, deps);
+  assert.deepEqual(r.destinations.map((d) => d.city), ["Мурманск"], "Минск дешевле, но сияния там нет");
+  assert.match(r.destinations[0].why.join("; "), /тёмной ясной ночью[\s\S]*Териберка — от Мурманска/);
+  const none = await suggestDestinations({ from: "Москва", departure: "2026-11-28", stayNights: 3, goal: "aurora" }, { ...deps, cheapDestinations: async () => ({ destinations: [dest("MSQ", "Минск", 7529)] }) });
+  assert.match(none.checked[0], /под северное сияние/);
 });

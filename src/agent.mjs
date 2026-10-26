@@ -834,7 +834,7 @@ const rubText = (n) => `${Math.round(n)} ₽`;
 const lodgingText = (o, title = o.title) =>
   `${title} — ${rubText(o.price.amount)}` +
   `${o.allInclusive ? ", всё включено" : o.breakfast ? ", с завтраком" : ""}` +
-  `${o.freeCancelBefore ? `, бесплатная отмена до ${o.freeCancelBefore.slice(0, 10)}` : o.freeCancelBefore === null ? ", без бесплатной отмены" : ""}` +
+  `${o.freeCancelBefore ? `, бесплатная отмена до ${o.freeCancelBefore.slice(8, 10)}.${o.freeCancelBefore.slice(5, 7)}.${o.freeCancelBefore.slice(0, 4)}` : o.freeCancelBefore === null ? ", без бесплатной отмены" : ""}` +
   `${o.privateRoom === false ? ", кровать в общем номере" : ""}`;
 const hoursText = (m) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ""}`);
 
@@ -1614,8 +1614,8 @@ function askUserTool(args, askUserCount) {
     status: "ok",
     summary: "Уточняющий вопрос задан пользователю",
     next: "Ход завершён — дождись ответа пользователя, дальше инструменты в этом ходу не вызываются",
-    question,
-    options,
+    question: withoutCodes(question),
+    options: options.map(withoutCodes),
     allowFreeText: args?.allowFreeText === true,
   };
 }
@@ -1738,7 +1738,8 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 бесплатная отмена, завтрак; лимиты бюджета; окна времени; цель поездки; приоритет; гражданство (passport), если названо.
 «С ребёнком» — это children: 1.
 2. Если не хватает того, без чего поездку не собрать (откуда, когда, на сколько), — задай один вопрос через ask_user.
-Примерный срок — это уже «когда» (решение автора 2026-10-27): «в ноябре», «в начале декабря», «в конце месяца» при названном
+Примерный срок — это уже «когда» (решение автора 2026-10-27): «на новогодние праздники» — выезд 30.12–02.01 (без города —
+suggest_destinations: departure — 30.12, departureUntil — 02.01). «В ноябре», «в начале декабря», «в конце месяца» при названном
 городе — точную дату не спрашивай (без города — suggest_destinations с месяцем, как ниже), окно выезда возьми сам: начало месяца — 1–4, середина — 14–17, конец — 25–28, просто месяц — 4 дня с 1-го
 (или с завтра, если месяц текущий), но не дальше конца месяца; окно уже прошло — до 4 дней с завтра в пределах месяца,
 а не осталось ни одного — спроси; в ответе скажи, какие даты взял. Срока нет вовсе — спроси
@@ -1748,13 +1749,19 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 3. Поездка туда и обратно — plan_trip: жильё есть только в нём. «Билеты и отель», «на выходные», «на 10 дней» — это plan_trip,
 а не find_tickets. find_tickets — только когда просят одни билеты; find_lodging — одно жильё или жильё к уже найденным
 билетам. Спросили «а отель?» после списка направлений, не выбрав город, — спроси город через ask_user и собери plan_trip.
-«На выходные» — ближайшие суббота и воскресенье: их даты даны ниже. Визаран — выезд в другую
+«На выходные» — ближайшие суббота и воскресенье: их даты даны ниже; ночь одна, с субботы на воскресенье, если не сказано иначе. Визаран — выезд в другую
 страну и обратно: plan_trip с abroadOnly и без to. «Выехать до 17-го» — окно выезда с ближайшего дня по 16-е.
 Не знает, куда ехать («к тёплому морю», «в тёплое место», «куда-нибудь за границу») — suggest_destinations с abroadOnly, warmSea
 и maxTravelHours из запроса; город сам не придумывай. plan_trip с abroadOnly — только визаран, для отдыха он даёт Уральск и Актобе.
 Названа страна без города («куда угодно в Казахстане», «по Турции») — suggest_destinations с country (KZ, TR): без него придут города других стран.
+«Посмотреть северное сияние» — suggest_destinations с goal: aurora, города сам не называй.
+«На природу», «лес и баня», «загородный отель» недалеко от города без названного места (решение автора 2026-10-27) — не перелёт:
+find_lodging по области этого города (из Москвы — city «Московская область», из Петербурга — «Ленинградская область»),
+spa: true, если просят баню, сауну или SPA; maxDistanceKm — названный предел, «недалеко» без числа — 150 (у области расстояние
+считается от её центра — от Москвы, от Петербурга). Дорогу до отеля код не считает — так и скажи: на машине или электричке.
 Даты гибкие («любые до 1 января», «в декабре») — в suggest_destinations передавай месяц, а «до …» — в departureUntil.
-4. Покажи результат: варианты, их суммы, разницу в рублях и часах, что не посчитано и почему. Таблиц не рисуй никогда, ни для
+4. Покажи результат: варианты, их суммы, разницу в рублях и часах, что не посчитано и почему. Не посчитанное
+(«доезд не посчитать») так и назови — не спрашивай про него («нужен ли трансфер?»): ответ ничего не изменит. Таблиц не рисуй никогда, ни для
 чего — ни Telegram, ни сайт их не показывают: варианты — списком, по пункту на вариант. Все числа, даты и названия —
 только из результата инструмента. Цены примерные: перед покупкой их надо проверить по ссылкам в карточке; у предложений с пометкой «Демо» — демо-данные, так и говори, не называй их живыми.
 5. Если в результате есть «Важно: спроси…» — задай этот вопрос через ask_user и повтори вызов с ответом.
@@ -1878,7 +1885,7 @@ export const TASK_TOOLS = [
       parameters: {
         type: "object",
         properties: {
-          city: { type: "string", description: "Город по-русски" },
+          city: { type: "string", description: "Город по-русски; для отдыха на природе рядом с городом — область: «Московская область»" },
           checkIn: { type: "string", description: "Дата заезда, YYYY-MM-DD" },
           nights: { type: "integer", minimum: 1, maximum: 30, description: "Число ночей" },
           guests: { type: "integer", minimum: 1, maximum: 6, description: "Число взрослых; по умолчанию 1" },
@@ -1888,6 +1895,7 @@ export const TASK_TOOLS = [
           breakfast: { type: "boolean", description: "Нужен завтрак" },
           privateRoomOnly: { type: "boolean", description: "Только отдельный номер" },
           maxDistanceKm: { type: "number", minimum: 0, description: "Не дальше этого расстояния от центра, км" },
+          spa: { type: "boolean", description: "Нужны баня, сауна или SPA — только отели с отметкой SPA" },
         },
         required: ["city", "checkIn", "nights"],
         additionalProperties: false,
@@ -1914,6 +1922,7 @@ export const TASK_TOOLS = [
           maxTicketsRub: { type: "number", minimum: 0, description: "Лимит на билеты туда-обратно на человека, ₽" },
           abroadOnly: { type: "boolean", description: "Только за границу" },
           country: { type: "string", pattern: "^[A-Za-z]{2}$", description: "Только эта страна — код ISO из двух букв: «куда угодно в Казахстане» — KZ, «по Турции» — TR" },
+          goal: { type: "string", enum: ["aurora"], description: "Цель, под которую подбирать города: aurora — «посмотреть северное сияние»" },
           passport: PASSPORT,
           transport: TRIP_WHERE.transport,
         },
@@ -2001,6 +2010,20 @@ const TOOL_PROGRESS = {
   forget_me: "Стираю прошлые условия",
   manage_order: "Работаю с заказом",
 };
+
+// Код варианта нужен модели для book_trip и пересборки, пользователю — нет. Репетиция 2026-10-27: «самый дешёвый – [4U6RQW-1]
+// или самый быстрый – [4U6RQW-2]?» после вырезания кодов показал пустые места. Рядом нет суммы — код заменяем суммой варианта.
+export function withoutCodes(text) {
+  // HTML-ссылку модели — в [текст](адрес): веб экранирует теги, Telegram шлёт без parse_mode (живой прогон 2026-10-27).
+  return String(text).replace(/<a\s+href="(https?:\/\/[^"]+)"[^>]*>([^<]*)<\/a>/gi, "[$2]($1)").replace(/ ?\[([A-Z2-9]{6}-\d+)\]/g, (all, code, at, whole) => {
+    const v = trips.get(`variant:${code}`);
+    // Рядом уже стоит сумма этого варианта (до или после кода, в пределах строки) — код просто убираем.
+    const before = whole.slice(Math.max(0, at - 24), at).split(/[\]\n]/).at(-1);
+    const after = whole.slice(at + all.length, at + all.length + 24).split(/[[\n]/)[0];
+    const own = `${before}${after}`.replace(/[\s\u00a0]/g, "").includes(String(Math.round(v?.totalRub)));
+    return v && !own ? ` ${rubText(v.totalRub)}` : "";
+  });
+}
 
 function formatQuestion({ question, options }) {
   const lines = [question, "", ...options.map((o, i) => `${i + 1}. ${o}`)];
@@ -2434,8 +2457,7 @@ export async function runTurn({
       if (empty) problems.push("модель дважды вернула пустой ответ");
       const reply = empty
         ? "Не получилось собрать ответ: модель ответила пустотой. Попробуй повторить запрос."
-        : // Код варианта нужен модели для book_trip и пересборки, пользователю — нет, а модель его иногда показывает.
-          `${lead ? `${lead}\n\n` : ""}${assistantMessage.content.replace(/ ?\[[A-Z2-9]{6}-\d+\]/g, "")}`;
+        : `${lead ? `${lead}\n\n` : ""}${withoutCodes(assistantMessage.content)}`;
       emit({ type: "done", reply, ...(lastPackage ? { package: lastPackage } : {}) });
       return remembered({ reply, history: convo, events, problems, cost, package: lastPackage });
     }

@@ -15,6 +15,7 @@ import {
   liveChinaTrains,
   liveEuropeTrains,
   visasFromWiki,
+  visaFor,
 } from "./live.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -553,4 +554,53 @@ test("liveSchedule: лимит Расписаний — «не отвечают�
   await liveSchedule({ from: "Уфа", to: "Уфа", date: "2026-11-21" });
   await liveSchedule({ from: "Уфа", to: "Уфа", date: "2026-11-22" });
   assert.ok(settlementCalls <= 2, `код города берётся из памяти, а запросов было ${settlementCalls}`);
+});
+
+test("визы: две группы по цветам Passport Index, текст всегда называет визу (решение автора 2026-10-27)", async () => {
+  // Википедия не ответила — данные из датасета; группы для паспорта РФ поправлены по странице Passport Index.
+  globalThis.fetch = async (url) =>
+    String(url).includes("wikipedia") ? json({}, 503) : json({ RU: { IN: { status: "e-visa", days: 30 }, AL: { status: "e-visa", days: 90 }, LK: { status: "visa on arrival", days: 30 }, KR: { status: "eta", days: 60 } } });
+  const india = await visaFor("RU", "IN");
+  assert.equal(india.rank, 0, "у Passport Index Индия синяя — первая группа");
+  assert.match(india.text, /нужна электронная виза до 30 дней — оформить заранее/, "но текст говорит, что виза нужна");
+  assert.equal((await visaFor("RU", "AL")).rank, 2, "красная электронная виза — вторая группа");
+  const lanka = await visaFor("RU", "LK");
+  assert.deepEqual([lanka.rank, lanka.status], [2, "eta"], "Шри-Ланка у Passport Index жёлтая — ETA");
+  assert.match(lanka.text, /ETA\) до 30 дней/, "срок — со страницы Passport Index");
+  assert.equal((await visaFor("RU", "KR")).rank, 2, "ETA — вторая группа");
+});
+
+test("liveLodging: «Московская область» — регион, а не первый город подсказки; spa — фильтром выдачи и по отметке (2026-10-27)", async () => {
+  // Подсказка Ostrovok снята 2026-10-27: регион идёт первым, но тип у него не City.
+  globalThis.fetch = async () =>
+    json({ regions: [
+      { id: 965825039, type: "Province (State)", name: "Московская область", country_code: "RU", slug: "russia/central_russia_podmoskovie_vicinity" },
+      { id: 179603, type: "City", name: "Химки", country_code: "RU", slug: "russia/khimki" },
+    ] });
+  const hotel = (id, name, city, marks) => ({
+    static_vm: { master_id: id, otahotel_id: `h${id}`, name, city, search_region_center_distance: 104, serp_filters: marks },
+    rates: [{ room_name: "Номер Standard", payment_options: { payment_types: [{ show_amount: "8902", show_currency_code: "RUB" }] } }],
+  });
+  const urls = [];
+  const r = await liveLodging(
+    { city: "Московская область", checkIn: "2026-10-31", nights: 1, guests: 2, spa: true },
+    { serp: async (u) => (urls.push(u), { serp: { search_finished: true, hotels: [hotel(1, "ЭкоДеревушка", "Коломна", ["has_spa"]), hotel(2, "Без бани", "Тверь", [])] } }) },
+  );
+  assert.match(urls[0], /\/hotel\/russia\/central_russia_podmoskovie_vicinity\/.*amenities=has_spa/);
+  assert.deepEqual(r.offers.map((o) => o.title), ["ЭкоДеревушка, Коломна — Номер Standard, 104,0 км от центра региона"]);
+});
+
+test("cheapDestinations: короткое окно выезда — каждый день, а не выборка месяца (ревью Codex 2026-10-27)", async () => {
+  process.env.TRAVELPAYOUTS_TOKEN = "токен";
+  Date.now = () => Date.parse("2026-10-27T12:00:00Z");
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("cities.json")) return json([]);
+    if (u.startsWith("https://autocomplete.travelpayouts.com/")) return json([{ code: "MOW", name: "Москва", country_code: "RU", coordinates: { lon: 37.6, lat: 55.75 } }]);
+    asked.push(new URL(u).searchParams.get("departure_at"));
+    return json({ success: true, data: [] });
+  };
+  await cheapDestinations({ from: "Москва", departure: "2026-12-30", departureUntil: "2027-01-02", stayNights: 5 });
+  assert.deepEqual([...asked].sort(), ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
 });

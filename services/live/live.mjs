@@ -325,7 +325,10 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
     if (months.length > 4) return { problem: "диапазон выезда больше 4 месяцев", say: "Это больше четырёх месяцев — назовите диапазон покороче, например «в ноябре–декабре»." };
   }
   // Названный день начала диапазона — тоже в выборке, а не только 1, 8, 15 и 22 (ревью 2026-10-26).
-  const sample = [...months.flatMap((mo) => MONTH_DEPARTURE_DAYS.map((d) => `${mo}-${d}`)), ...(departure.length === 10 ? [departure] : []), ...(tomorrow.startsWith(departure) ? [tomorrow] : [])];
+  // Короткое окно («новогодние: выезд 30.12–02.01») — каждый день, а не выборка 1, 8, 15, 22 (ревью Codex 2026-10-27).
+  const span = departure.length === 10 && isIsoDate(departureUntil ?? "") ? (Date.parse(departureUntil) - Date.parse(departure)) / DAY_MS : Infinity;
+  const everyDay = span <= 7 ? Array.from({ length: span + 1 }, (_, i) => new Date(Date.parse(departure) + i * DAY_MS).toISOString().slice(0, 10)) : [];
+  const sample = [...months.flatMap((mo) => MONTH_DEPARTURE_DAYS.map((d) => `${mo}-${d}`)), ...everyDay, ...(departure.length === 10 ? [departure] : []), ...(tomorrow.startsWith(departure) ? [tomorrow] : [])];
   const fromDay = departure.length === 7 ? `${departure}-01` : departure;
   const days =
     departure.length === 10 && !departureUntil
@@ -357,6 +360,7 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
     if (maxMinutes && (Number(f.duration_to) > maxMinutes || Number(f.duration_back) > maxMinutes)) continue;
     if (best.has(f.destination) && best.get(f.destination).priceRub <= f.price) continue;
     best.set(f.destination, {
+      code: f.destination,
       city: city?.name ?? f.destination,
       countryCode: city?.countryCode ?? null,
       coordinates: city?.coordinates ?? null,
@@ -646,9 +650,11 @@ async function ostrovokRegion(name) {
   });
   if (r.problem) return { problem: `подсказка городов Ostrovok: ${r.problem}` };
   const regions = r.json?.regions ?? [];
-  const region = regions.find((x) => x.type === "City" && x.slug) ?? regions.find((x) => x.slug);
+  // Сначала точное имя: «Московская область» — регион, а не первый город подсказки (Химки) — 2026-10-27.
+  const exact = regions.find((x) => x.slug && String(x.name).toLowerCase() === String(name).trim().toLowerCase());
+  const region = exact ?? regions.find((x) => x.type === "City" && x.slug) ?? regions.find((x) => x.slug);
   if (!region) return { problem: `город «${name}» не найден на Ostrovok`, notFound: true };
-  return { id: region.id, name: region.name, slug: region.slug, countryCode: region.country_code ?? null };
+  return { id: region.id, name: region.name, slug: region.slug, countryCode: region.country_code ?? null, type: region.type ?? null };
 }
 
 // Ответ выдачи → предложения в формате снимка: у каждого отеля самый дешёвый подходящий тариф.
@@ -656,14 +662,16 @@ async function ostrovokRegion(name) {
 // Отметки отеля — serp_filters выдачи: has_pets — «можно с животными», has_kids — «подходит для детей» (2026-10-26).
 export function lodgingOffersFrom(
   serp,
-  { region, checkIn, checkOut, nights, guests = 1, childrenAges = [], privateRoomOnly = false, withPets = false, breakfast = false, freeCancellation = false, allInclusive = false, checkedAt },
+  { region, checkIn, checkOut, nights, guests = 1, childrenAges = [], privateRoomOnly = false, withPets = false, spa = false, breakfast = false, freeCancellation = false, allInclusive = false, checkedAt },
 ) {
   const offers = [];
+  const wide = region?.type != null && region.type !== "City";
   for (const h of serp?.hotels ?? []) {
     const v = h?.static_vm;
     if (!v?.name) continue;
     const marks = Array.isArray(v.serp_filters) ? v.serp_filters : [];
     if (withPets && !marks.includes("has_pets")) continue;
+    if (spa && !marks.includes("has_spa")) continue;
     const priced = (h.rates ?? [])
       .map((rate) => ({ rate, pay: rate?.payment_options?.payment_types?.[0] }))
       // Условия — к тарифу, а не к отелю: самый дешёвый тариф обычно без питания, хотя у того же отеля есть с завтраком.
@@ -688,7 +696,8 @@ export function lodgingOffersFrom(
     offers.push({
       id: `live_hotel_${v.master_id ?? v.otahotel_id}_${checkIn.replace(/-/g, "")}_${nights}n_g${guestsParam(guests, childrenAges)}${privateRoomOnly ? "_private" : ""}`,
       component: "lodging",
-      title: `${clean(v.name)}${v.address ? `, ${clean(v.address)}` : ""} — ${clean(room, 120)}${distance ? `, ${distance} от центра` : ""}`,
+      // Область — не город: населённый пункт в названии, а расстояние — от центра региона (Подмосковье — от Москвы).
+      title: `${clean(v.name)}${wide && v.city ? `, ${clean(v.city)}` : ""}${v.address ? `, ${clean(v.address)}` : ""} — ${clean(room, 120)}${distance ? `, ${distance} от центра${wide ? " региона" : ""}` : ""}`,
       lodgingType: String(v.kind ?? "").toLowerCase() || null,
       privateRoom: !SHARED_BED.test(room),
       sharedBathroom: /общая ванная/i.test(room),
@@ -760,13 +769,15 @@ export async function serpFromPage(url) {
  * Живое жильё в городе на даты. city — по-русски; checkIn — YYYY-MM-DD; nights — целое 1..30; guests — взрослых 1..6;
  * childrenAges — возраст каждого ребёнка 0..17; privateRoomOnly — без кроватей в общем номере; maxDistanceKm — не дальше
  * от центра; withPets — только с отметкой «можно с животными»; freeCancellation — только с бесплатной отменой;
- * breakfast — только с завтраком. Успех: { offers, region, checkOut, searchUrl, dropped }. Неудача: { problem, say }.
+ * breakfast — только с завтраком; spa — только с отметкой SPA (сауна, баня). Успех: { offers, region, checkOut, searchUrl, dropped }. Неудача: { problem, say }.
  */
 export async function liveLodging(
   {
     city, checkIn, nights, guests = 1, childrenAges = [], privateRoomOnly = false, maxDistanceKm, withPets = false, freeCancellation = false, breakfast = false,
     // Стиль «курорт» (просьба автора 2026-10-26: «крутой отель, всё включено, бассейны, близко к морю»).
     stars = null, beachDistance = null, pool = false, allInclusive = false,
+    // «Лес и баня» (просьба автора 2026-10-27): has_spa — отметка выдачи Ostrovok «SPA», в неё входят сауна и баня.
+    spa = false,
   } = {},
   { serp = serpFromPage } = {},
 ) {
@@ -796,7 +807,7 @@ export async function liveLodging(
     // 7 из 20, а с завтраком — 0 из 20; с фильтром — 20 из 20 (Сочи, 2026-10-26). Имя параметра — meal_types, не meals.
     // ponytail: бесплатную отмену адресом задать не удалось (4 варианта имени не применились) — отбираем по тарифам ниже.
     // Несколько удобств — через точку, как bedding_types (single.double).
-    ([withPets && "has_pets", pool && "has_pool"].filter(Boolean).length ? `&amenities=${[withPets && "has_pets", pool && "has_pool"].filter(Boolean).join(".")}` : "") +
+    ([withPets && "has_pets", pool && "has_pool", spa && "has_spa"].filter(Boolean).length ? `&amenities=${[withPets && "has_pets", pool && "has_pool", spa && "has_spa"].filter(Boolean).join(".")}` : "") +
     (stars ? `&stars=${stars}` : "") +
     (beachDistance ? `&beach_distance=${beachDistance}` : "") +
     (breakfast ? "&meal_types=breakfast" : "");
@@ -809,8 +820,8 @@ export async function liveLodging(
   }
 
   const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
-  const q = { region, checkIn, checkOut, nights, guests, childrenAges, privateRoomOnly, withPets, checkedAt };
-  const style = `${stars ? `_s${stars}` : ""}${beachDistance ? `_b${beachDistance}` : ""}${pool ? "_pool" : ""}`;
+  const q = { region, checkIn, checkOut, nights, guests, childrenAges, privateRoomOnly, withPets, spa, checkedAt };
+  const style = `${stars ? `_s${stars}` : ""}${beachDistance ? `_b${beachDistance}` : ""}${pool ? "_pool" : ""}${spa ? "_spa" : ""}`;
   // Сколько отелей и почему отсеяно: «нет жилья» без причины агенту нечего сказать пользователю.
   const dropped = [];
   const loose = lodgingOffersFrom(got.serp, q);
@@ -1138,17 +1149,36 @@ export async function liveEuropeTrains({ from, to, date, component = "transport_
 // опускать вниз списка. ponytail: таблица на процесс без обновления — данные меняются раз в месяцы.
 const VISA_URL = "https://raw.githubusercontent.com/imorte/passport-index-data/main/passport-index.json";
 let visaTable = null;
+// Решение автора 2026-10-27: две группы, как цвета Passport Index — зелёные и синие (без визы, виза по прибытии) наверх,
+// жёлтые и красные (ETA и виза, в том числе электронная) — вниз. rank 0 — первая группа, 2 — вторая, 3 — въезд закрыт.
 const VISA = {
-  "visa free": { rank: 0, text: "без визы", then: "" },
-  "visa on arrival": { rank: 0, text: "виза по прибытии", then: "" },
-  eta: { rank: 1, text: "нужно электронное разрешение на въезд (ETA)", then: " — оформить заранее" },
-  "e-visa": { rank: 1, text: "нужна электронная виза", then: " — оформить заранее" },
+  "visa free": { rank: 0, text: "без визы", then: "", days: true },
+  "visa on arrival": { rank: 0, text: "виза по прибытии", then: "", days: true },
+  eta: { rank: 2, text: "нужно электронное разрешение на въезд (ETA)", then: " — оформить заранее", days: true },
+  "e-visa": { rank: 2, text: "нужна электронная виза", then: " — оформить заранее", days: true },
   "visa required": { rank: 2, text: "нужна виза", then: " — оформлять заранее, одобрение не гарантировано" },
   permit: { rank: 2, text: "нужно специальное разрешение на въезд", then: " — оформлять заранее" },
   "no admission": { rank: 3, text: "въезд для этого паспорта закрыт", then: "" },
 };
 // «без визы до 30 дней», «нужна электронная виза до 30 дней — оформить заранее»; у обычной визы срок — не про безвиз.
-const visaText = (kind, days, extra = "") => `${kind.text}${kind.rank < 2 && days ? ` до ${days} дней` : ""}${kind.then}${extra}`;
+const visaText = (kind, days, extra = "") => `${kind.text}${kind.days && days ? ` до ${days} дней` : ""}${kind.then}${extra}`;
+// Паспорт РФ: где Википедия и датасет расходятся с Passport Index, группу задаёт Passport Index — сверено по его странице
+// для паспорта РФ, сохранённой автором 2026-10-27 (сам сайт закрыт для ботов, его не запрашиваем). "blue" — у Passport Index
+// синие, хотя нужна электронная виза: текст остаётся точным, группа — первая. Черногорию не трогаем: безвиз до 01.11.2026
+// учитывается по дате въезда. ponytail: список ручной — пересверять, когда автор сохранит новую страницу.
+const RU_PASSPORT_INDEX = {
+  CD: "blue", DJ: "blue", GQ: "blue", GA: "blue", GN: "blue", IN: "blue", MR: "blue", NG: "blue", PG: "blue", SS: "blue", TW: "blue", TG: "blue", UG: "blue",
+  // Срок — тоже со страницы Passport Index: у Шри-Ланки «eTA 30», у остальных срока там нет.
+  AD: ["visa required", null], IR: ["e-visa", null], LR: ["e-visa", null], SY: ["e-visa", null], LK: ["eta", 30],
+};
+function byPassportIndex(passport, country, v) {
+  const fix = String(passport).toUpperCase() === "RU" && v && !v.problem && RU_PASSPORT_INDEX[country.toUpperCase()];
+  if (!fix || (v.status === "visa required" && v.text.startsWith("с "))) return v; // окончание безвиза по дате — не перекрываем
+  if (fix === "blue") return { ...v, rank: 0 };
+  const [status, days] = fix;
+  const kind = VISA[status];
+  return { ...v, status, days, rank: kind.rank, text: visaText(kind, days) };
+}
 // Датасет отстаёт: автор заметил 2026-10-26, что Черногория для россиян уже по визе, а в датасете — «без визы 30 дней».
 // Для паспорта РФ основной источник — английская Википедия «Visa requirements for Russian citizens» (MediaWiki API,
 // CC BY-SA): там «Visa not required until November 1, 2026» со ссылкой на gov.me — дата окончания безвиза учитывается.
@@ -1215,6 +1245,10 @@ let wikiVisas = null;
  */
 export async function visaFor(passport = "RU", country, date = null) {
   if (typeof country !== "string" || !country) return null;
+  return byPassportIndex(passport, country, await visaRaw(passport, country, date));
+}
+
+async function visaRaw(passport, country, date) {
   if (String(passport).toUpperCase() === country.toUpperCase()) return null;
   if (String(passport).toUpperCase() === "RU") {
     wikiVisas ??= getJson(WIKI_VISAS, { "User-Agent": "o-din-zapros/0.1 (hackathon travel agent)" }).then((r) => {
