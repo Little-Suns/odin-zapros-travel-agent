@@ -3,7 +3,7 @@
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
 import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, weatherFor } from "./sources.mjs";
-import { airportCoordinates, cheapDestinations, findCity, liveChinaTrains, liveFlights, liveLodging, liveRoundTrips, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
+import { airportCoordinates, cheapDestinations, findCity, liveChinaTrains, liveEuropeTrains, liveFlights, liveLodging, liveRoundTrips, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
 
 const ISO_DAY = { test: (v) => isIsoDate(v) }; // строгая: 2026-02-31 — не дата (ревью Codex 2026-10-26)
 const MAX_WINDOW_DAYS = 4;
@@ -15,7 +15,7 @@ const inWindow = (iso, notBefore, notAfter) =>
 
 export const LIVE_SOURCES = {
   liveFlights, liveLodging, liveSchedule, nearestForeignCities, placesForGoal, findCity, liveTaxi, airportCoordinates, cheapDestinations, weatherFor,
-  liveRoundTrips, liveChinaTrains,
+  liveRoundTrips, liveChinaTrains, liveEuropeTrains,
   // «Сегодня» — зависимостью: тесты с подставными источниками живут на фиксированных датах и проверку прошлого не проходят.
   today: () => new Date().toISOString().slice(0, 10),
 };
@@ -55,12 +55,13 @@ function legFinder(deps) {
       memo.set(
         key,
         // Поезда Китая — trip.com (у Расписаний их нет); не Китай — источник сразу отвечает пустым списком.
-        Promise.all([deps.liveSchedule(q), deps.liveFlights(q), deps.liveChinaTrains?.(q) ?? { offers: [] }]).then(([ground, air, china]) => ({
-          priced: [...(ground.offers ?? []), ...(air.offers ?? []), ...(china.offers ?? [])].filter((o) => rub(o) !== null).sort((a, b) => rub(a) - rub(b)),
+        // Поезда Европы — trip.com: самый дешёвый поезд дня с ценой на дату (Германия, Испания, Великобритания).
+        Promise.all([deps.liveSchedule(q), deps.liveFlights(q), deps.liveChinaTrains?.(q) ?? { offers: [] }, deps.liveEuropeTrains?.(q) ?? { offers: [] }]).then(([ground, air, china, europe]) => ({
+          priced: [...(ground.offers ?? []), ...(air.offers ?? []), ...(china.offers ?? []), ...(europe.offers ?? [])].filter((o) => rub(o) !== null).sort((a, b) => rub(a) - rub(b)),
           unpriced: (ground.offers ?? []).filter((o) => rub(o) === null),
           // Сбой источника — не «рейсов нет»: причина доходит до «Проверено и отсеяно» (ревью 2026-10-26).
           // «Маршрута нет» (notFound) — не сбой; у каждого источника — свои виды транспорта (Расписания — все).
-          failed: [[ground, null], [air, ["plane"]], [china, ["train"]]]
+          failed: [[ground, null], [air, ["plane"]], [china, ["train"]], [europe, ["train"]]]
             .filter(([r]) => r?.problem && !r.notFound)
             .map(([r, modes]) => ({ say: r.say ?? r.problem, modes })),
         })),

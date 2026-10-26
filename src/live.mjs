@@ -997,3 +997,80 @@ export async function liveChinaTrains({ from, to, date, component = "transport_o
   return { offers, origin: a, destination: b };
 }
 const minutesOk = (o) => Date.parse(o.arriveAt) > Date.parse(o.departAt);
+
+// ---- Поезда Европы: страница маршрута trip.com (решение автора 2026-10-26: «поезда Европы — добавить») ----
+// Проверено 2026-10-26: /trains/<страна>/route/<a>-to-<b>/ открыта в robots.txt; в seoLowestPrice — самый дешёвый поезд на
+// каждый из ближайших дней (дата, номер, отправление, длительность, пересадки, цена) — настоящий для своей даты, в отличие от
+// Китая. Номер и время есть у Германии, Испании и Великобритании; у Франции и Италии — только цена, такие не берём: без
+// времени поезд не поставить в план. Австрии, Швейцарии, Нидерландов, Бельгии, Чехии, Польши у trip.com нет (404).
+const EUROPE = { DE: ["germany", "Europe/Berlin"], ES: ["spain", "Europe/Madrid"], GB: ["uk", "Europe/London"], FR: ["france", "Europe/Paris"], IT: ["italy", "Europe/Rome"] };
+const zoneOffset = (zone, iso) => {
+  const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(new Date(iso)).find((x) => x.type === "timeZoneName")?.value ?? "GMT";
+  return name === "GMT" ? "+00:00" : name.slice(3);
+};
+
+export async function liveEuropeTrains({ from, to, date, component = "transport_out" } = {}, { page = tripComPage, rate = rubPerUnit, cities = cityDirectory, now = Date.now() } = {}) {
+  if (!ISO_DAY.test(date ?? "")) return { problem: "date — нужна дата YYYY-MM-DD", say: "Не понял дату поездки." };
+  const [a, b] = await Promise.all([findCity(from), findCity(to)]);
+  const failed = [a, b].find((c) => c.problem && !c.notFound);
+  if (failed) return { problem: failed.problem, say: "Справочник городов не ответил — поезда Европы не проверены." };
+  const country = EUROPE[a.countryCode];
+  if (a.problem || b.problem || !country || a.countryCode !== b.countryCode) return { offers: [] }; // не наш маршрут
+  const dir = await cities();
+  const slug = (c) => (dir.problem ? null : dir.get(c.code)?.nameEn?.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, ""));
+  if (!slug(a) || !slug(b)) return { problem: "нет английского названия города для адреса trip.com", say: "Поезда Европы сейчас не найти." };
+  const url = `https://www.trip.com/trains/${country[0]}/route/${slug(a)}-to-${slug(b)}/`;
+  const got = await page(url);
+  if (got.problem) return { problem: got.problem, notFound: got.notFound, say: got.notFound ? "У trip.com нет поездов на этом маршруте." : "trip.com сейчас не ответил." };
+  let state;
+  try {
+    state = JSON.parse(got.html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)[1]).props.pageProps.initialState;
+  } catch {
+    return { problem: "trip.com: на странице нет данных маршрута", say: "trip.com сейчас не ответил." };
+  }
+  const modules = state.moduleList ?? state.modules ?? state.components ?? [];
+  const days = modules.flatMap((m) => [...(m?.props?.seoLowestPrice ?? []), ...(m?.props?.weeklyMinPrice ?? [])]);
+  const day = date.replaceAll("-", "");
+  const picks = days.filter((d) => String(d?.priceDay) === day && /^\d\d:\d\d$/.test(d.departureTime ?? "") && Number.isFinite(d.duration) && typeof d.amount?.price === "number");
+  if (picks.length === 0) {
+    const last = days.map((d) => String(d?.priceDay ?? "")).filter((d) => /^\d{8}$/.test(d)).sort().at(-1);
+    const until = last ? ` — цены есть только до ${last.slice(6, 8)}.${last.slice(4, 6)}` : "";
+    return { problem: `trip.com: нет поезда с ценой и временем на ${date}`, say: `trip.com не показал поезд на ${date}${until}; расписание и цены: ${url}` };
+  }
+  const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
+  const offers = [];
+  const seen = new Set();
+  for (const d of picks) {
+    const key = `${d.transportNumber}|${d.departureTime}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const perUnit = await rate(d.amount.currency ?? "USD");
+    if (!perUnit) continue;
+    const off = zoneOffset(country[1], `${date}T12:00:00Z`);
+    const departAt = `${date}T${d.departureTime}:00${off}`;
+    // Местное время прибытия — местное отправление плюс длительность. ponytail: смену летнего времени в пути не учитываем.
+    const arriveAt = `${new Date(Date.parse(`${date}T${d.departureTime}:00Z`) + d.duration * 60_000).toISOString().slice(0, 19)}${off}`;
+    const shift = Math.round((Date.parse(arriveAt.slice(0, 10)) - Date.parse(date)) / DAY_MS);
+    const h = Math.floor(d.duration / 60);
+    offers.push({
+      id: `live_tripcom_eu_${component === "transport_back" ? "back" : "out"}_${String(d.transportNumber ?? "x").replace(/[^A-Za-z0-9]+/g, "")}_${day}_${d.departureTime.replace(":", "")}`,
+      component,
+      title:
+        `поезд ${clean(d.transportNumber ?? "", 40) || "без номера"}, ${a.name} ${d.departureTime} → ${b.name} ${arriveAt.slice(11, 16)}${shift > 0 ? ` (+${shift})` : ""}, ` +
+        `${h ? `${h} ч ` : ""}${d.duration % 60 ? `${d.duration % 60} мин ` : ""}в пути${d.transfersCount ? `, пересадок: ${d.transfersCount}` : ", прямой"}`,
+      route: { from: a.name, to: b.name },
+      country: a.countryCode,
+      transport: "train",
+      number: d.transportNumber ?? null,
+      departAt,
+      arriveAt,
+      price: { amount: Math.round(d.amount.price * perUnit), currency: "RUB" },
+      priceCovers: { travelers: 1, date },
+      note: `Самый дешёвый поезд дня по trip.com: ${d.amount.showAmount ?? d.amount.price}; места и цену проверь по ссылке`,
+      sourceUrl: url,
+      checkedAt,
+      live: true,
+    });
+  }
+  return { offers: offers.filter((o) => Date.parse(o.departAt) > now), origin: a, destination: b };
+}
