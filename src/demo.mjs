@@ -5,7 +5,7 @@
 // предложения demo: true и пометка «Демо» в примечании — организаторы разрешили демо-цены поверх реальных отелей
 // (Q&A 25.10, вопросы 14 и 57).
 import { readFileSync } from "node:fs";
-import { DAY_MS, isIsoDate, routeCost } from "./sources.mjs";
+import { clean, DAY_MS, isIsoDate, routeCost } from "./sources.mjs";
 
 const BASE_FILE = new URL("../demo/sochi.json", import.meta.url);
 const SOCHI = "Сочи";
@@ -152,8 +152,9 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   let day = departure.length === 7 ? `${departure}-01` : departure;
   if (day < tomorrow) day = tomorrow;
   // Без конца диапазона — неделя от начала (месяц — весь месяц): как и кэш, отдаём самый дешёвый день.
-  const monthEnd = (d) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).toISOString().slice(0, 10);
-  const until = isIsoDate(departureUntil ?? "") ? departureUntil : departure.length === 7 ? monthEnd(day) : addDays(day, 6);
+  // Месяц — до его последнего дня, считая от названного месяца, а не от «завтра» (ревью Codex): прошедший месяц — пусто.
+  const monthEnd = new Date(Date.UTC(Number(departure.slice(0, 4)), Number(departure.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const until = isIsoDate(departureUntil ?? "") ? departureUntil : departure.length === 7 ? monthEnd : addDays(day, 6);
   if (Date.parse(until) - Date.parse(day) > 123 * DAY_MS) {
     return { problem: "диапазон выезда больше 4 месяцев", say: "Это больше четырёх месяцев — назовите диапазон покороче, например «в ноябре–декабре»." };
   }
@@ -261,6 +262,16 @@ function priceOf(h, m, { checkIn, nights, persons, breakfast, freeCancellation, 
   return Math.round(total / 10) * 10;
 }
 
+// Сайт отеля из OpenStreetMap — только настоящий http(s)-адрес; иначе ссылка на объект карты.
+function siteOf(h) {
+  try {
+    const u = new URL(h.website);
+    return /^https?:$/.test(u.protocol) ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 const KIND = { hotel: "отель", guest_house: "гостевой дом", hostel: "хостел", motel: "мотель", apartment: "апартаменты", chalet: "шале" };
 const distanceText = (km) => (km < 1 ? `${Math.round(km * 1000)} м` : `${km.toFixed(1).replace(".", ",")} км`);
 
@@ -318,7 +329,7 @@ export async function liveLodging({
     offers.push({
       id: `demo_hotel_${h.osm.replace("/", "")}_${checkIn.replace(/-/g, "")}_${nights}n_g${guests}${children}${privateRoomOnly ? "_private" : ""}${style}`,
       component: "lodging",
-      title: `${h.name}${h.address ? `, ${h.address}` : ""} — ${room}, ${distanceText(km)} от центра`,
+      title: `${clean(h.name, 120)}${h.address ? `, ${clean(h.address, 120)}` : ""} — ${room}, ${distanceText(km)} от центра`,
       lodgingType: h.kind,
       privateRoom: !shared,
       sharedBathroom: false,
@@ -341,7 +352,7 @@ export async function liveLodging({
         `Демо: ${KIND[h.kind] ?? "жильё"} — настоящий объект из OpenStreetMap; смоделированы кодом: ${modeled}. ` +
         `За ${nights} ноч. в среднем ${Math.round(amount / nights)} ₽ за ночь; ${mealText}; ${freeCancellation ? `бесплатная отмена до ${addDays(checkIn, -3)}` : "без бесплатной отмены"}` +
         (Number.isFinite(h.beachM) ? `; до пляжа ~${distanceText(h.beachM / 1000)} по карте` : ""),
-      sourceUrl: h.website && /^https?:\/\//.test(h.website) ? h.website : `https://www.openstreetmap.org/${h.osm}`,
+      sourceUrl: siteOf(h) ?? `https://www.openstreetmap.org/${h.osm}`,
       checkedAt: b.builtAt,
       foundVia: "other",
       demo: true,
