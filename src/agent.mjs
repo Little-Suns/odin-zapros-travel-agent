@@ -1025,10 +1025,16 @@ export async function planTripTool(args, deps, sessionId = null) {
   const checked = result.checked.length > 0 ? ` Проверено и отсеяно: ${result.checked.join("; ")}.` : "";
   if (result.variants.length === 0) {
     const kept = old ? ` С новыми условиями не собралось — прежний вариант (${old.label}, ${rubText(old.totalRub)}) остаётся в силе.` : "";
+    // Живой прогон в Telegram 2026-10-26: «в тёплое место у моря» модель искала визараном и дважды получила Уральск.
+    const visaRun = p.abroadOnly
+      ? "Это был поиск визарана — ближайших городов другой страны. Если человек хочет отдохнуть, а не просто выехать из страны, " +
+        "вызови suggest_destinations (from, departure — месяц или день, stayNights, abroadOnly, warmSea, maxTravelHours) и не предлагай ослаблять условия. "
+      : "";
     return {
       status: "warning",
       summary: `Поездку с ценой на ${result.days.join(", ")} собрать не удалось.${checked}${kept}`,
       next:
+        visaRun +
         "Скажи пользователю, что проверено и почему не подошло, и предложи, какое условие ослабить (даты, срок, лимит); варианты не выдумывай. " +
         "«Рейсы есть, но цену снять не удалось» — так и скажи: рейсы есть, назови причину и дай ссылку на расписание и цены",
     };
@@ -1699,7 +1705,8 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 Вид транспорта из запроса («только самолётом», «без поездов», «на автобусе») передавай в transport — это жёсткое условие.
 3. Поездка туда и обратно — plan_trip; только билеты — find_tickets; только жильё — find_lodging. Визаран — выезд в другую
 страну и обратно: plan_trip с abroadOnly и без to. «Выехать до 17-го» — окно выезда с ближайшего дня по 16-е.
-Не знает, куда ехать («к тёплому морю», «куда-нибудь недорого») — suggest_destinations; город сам не придумывай.
+Не знает, куда ехать («к тёплому морю», «в тёплое место», «куда-нибудь за границу») — suggest_destinations с abroadOnly, warmSea
+и maxTravelHours из запроса; город сам не придумывай. plan_trip с abroadOnly — только визаран, для отдыха он даёт Уральск и Актобе.
 4. Покажи результат: варианты, их суммы, разницу в рублях и часах, что не посчитано и почему. Все числа, даты и названия —
 только из результата инструмента. Цены живые и примерные: перед покупкой их надо проверить по ссылкам в карточке.
 5. Если в результате есть «Важно: спроси…» — задай этот вопрос через ask_user и повтори вызов с ответом.
@@ -1717,7 +1724,12 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 const TRIP_WHERE = {
   from: { type: "string", description: "Город отправления по-русски" },
   to: { type: "string", description: "Город назначения по-русски; не указывай вместе с abroadOnly" },
-  abroadOnly: { type: "boolean", description: "Любой ближайший город другой страны — например, визаран" },
+  abroadOnly: {
+    type: "boolean",
+    description:
+      "Только визаран: ближайшие по расстоянию города другой страны (Уральск, Актобе…). Отдых за границей — «в тёплое место», " +
+      "«к морю», «куда-нибудь» — это не abroadOnly, а suggest_destinations",
+  },
   dateFrom: { type: "string", description: "Самый ранний день выезда, YYYY-MM-DD" },
   dateTo: { type: "string", description: "Самый поздний день выезда, YYYY-MM-DD, не дальше трёх дней от dateFrom; для одного дня не указывай" },
   baggage: { type: "string", enum: ["hand", "checked"], description: "hand — ручная кладь (по умолчанию), checked — нужен багаж" },
@@ -2303,7 +2315,10 @@ export async function runTurn({
     }
     // gpt-oss изредка пишет вызов инструмента текстом — ```json {"order": …, "action": …}``` (живой прогон 2026-10-26).
     // Пользователю это не показываем: один повтор раунда с напоминанием вызвать инструмент.
-    const toolAsText = toolCalls.length === 0 && /```json\s*\{[\s\S]*"(order|action|from|code|rebuildOf)"\s*:/.test(String(assistantMessage?.content ?? ""));
+    // И без ```json: в Telegram 2026-10-26 ответ начался с голого {"question": …, "options": [], "allowFreeText": true}.
+    const toolAsText =
+      toolCalls.length === 0 &&
+      /(^\s*|```json\s*)\{[\s\S]*"(order|action|from|code|rebuildOf|question|allowFreeText|options)"\s*:/.test(String(assistantMessage?.content ?? ""));
     if (toolAsText && !retriedToolText) {
       retriedToolText = true;
       convo.push({ role: "user", content: "Ты написал вызов инструмента текстом. Вызови инструмент через tool_calls, а не пиши JSON в ответе." });
