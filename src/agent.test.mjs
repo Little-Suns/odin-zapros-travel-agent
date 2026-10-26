@@ -767,6 +767,10 @@ test("plan_trip: текст для модели и карточка первог
   const r = await planTripTool({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 1 }, deps);
   assert.equal(r.status, "ok", r.summary);
   assert.match(r.summary, /самый дешёвый и самый быстрый: 5366 ₽/);
+  // Варианты с объяснением пишет код — модели остаются вступление и вопрос (решение автора 2026-10-26).
+  assert.match(r.lead, /^Самый дешёвый и самый быстрый: 5366 ₽, Шымкент, в дороге туда и обратно 12 ч 57 мин, ночей 1\.\nТуда: t_out — 1364 ₽\. Обратно: t_back — 1376 ₽\.\nЖильё: Отель, 2626 ₽\.\n/);
+  assert.match(r.lead, /\nПочему: [^\n]+\n[\s\S]*Цены живые и примерные — перед покупкой проверьте по ссылкам в карточке\.$/);
+  assert.doesNotMatch(r.lead, /\[[A-Z2-9]{6}-\d\]/, "код варианта пользователю не показывается");
   assert.equal(r.package.totalRub, 5366);
   assert.deepEqual(r.package.breakdown.map((b) => b.component).sort(), ["lodging", "transport_back", "transport_out"]);
 });
@@ -936,7 +940,7 @@ test("plan_trip с rebuildOf: «с собакой», «на два дня поз
   assert.ok(pets.summary.startsWith(pets.lead), "модель видит тот же блок, что пользователь");
   assert.equal(calls.tickets, before.tickets, "билеты не запрашивались заново");
   assert.equal(calls.lodging, before.lodging + 1);
-  assert.match(pets.next, /^Блок «Было → стало» код уже поставил над твоим ответом/);
+  assert.match(pets.next, /^Варианты с суммами, «Почему», «Чем пожертвовали» и «Риски» код уже поставил над твоим ответом/);
 
   const later = await planTripTool({ from: "Москва", dateFrom: "2026-11-21", rebuildOf: code(pets), shiftDays: 2 }, deps, "web:r");
   assert.match(later.lead, /Изменили: выезд: 2026-11-21 → 2026-11-23\.\nВ поездке поменялось: туда: поезд o2026-11-21 21\.11 — 2000 ₽ → поезд o2026-11-23 23\.11 — 2000 ₽;[\s\S]*жильё: Отель с собаками 21\.11 — 9000 ₽ → Отель с собаками 23\.11 — 9000 ₽\./, "дата сдвинута кодом, собака осталась из прежнего варианта");
