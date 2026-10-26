@@ -6,7 +6,7 @@
 //   node --env-file=.env src/server.mjs      — сервер агента
 //   node --env-file=.env src/telegram.mjs    — бот; адрес сервера — AGENT_URL, по умолчанию http://localhost:3000
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -149,9 +149,13 @@ async function main() {
   const session = (chatId, fresh = false) => {
     if (fresh) {
       sessions.set(String(chatId), `tg:${chatId}:${Date.now()}`);
+      // Сутки — как хранит историю сервер: старше разговор уже стёрт, и сопоставление ни к чему.
+      // ponytail: срок — от /new, а не от последнего сообщения; разговор длиннее суток начнётся заново.
+      for (const [k, v] of sessions) if (Date.now() - Number(v.split(":")[2]) > 24 * 3_600_000) sessions.delete(k);
       try {
         mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, JSON.stringify(Object.fromEntries(sessions)));
+        writeFileSync(`${file}.tmp`, JSON.stringify(Object.fromEntries(sessions)));
+        renameSync(`${file}.tmp`, file); // целиком или никак: оборванная запись не стирает прежние разговоры
       } catch (e) {
         console.error(`разговоры чатов не сохранены: ${e.message}`);
       }
