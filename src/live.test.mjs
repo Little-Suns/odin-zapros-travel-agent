@@ -517,6 +517,9 @@ test("визы из Википедии: режим, срок, дата окон�
     "| {{flag|Indonesia}}\n| {{Optional|e-VOA / Visa on arrival}}\n| 30 days",
     "| {{flag|South Korea}}\n| {{yes|Electronic Travel Authorization}}\n| 60 days",
     "| {{flag|Abkhazia}}\n| {{yes|Visa not required}}",
+    "| {{flag|Germany}}\n| {{no|Visa required}}",
+    "| {{flag|Vietnam}}\n| {{yes|Visa not required}}\n| 45 days",
+    "| {{flag|Tokelau}}\n| {{no|Permit required}}",
   ].join("\n|-");
   const m = visasFromWiki(wiki);
   assert.deepEqual(m.get("ME"), { status: "visa free", days: 30, until: "2026-11-01" });
@@ -524,5 +527,8 @@ test("визы из Википедии: режим, срок, дата окон�
   assert.equal(m.get("EG").status, "visa on arrival");
   assert.equal(m.get("ID").status, "visa on arrival", "строка истории без режима не мешает основной");
   assert.equal(m.get("KR").status, "eta");
-  assert.equal(m.size, 5, "территория без ISO-кода пропущена");
+  assert.equal(m.get("DE").status, "visa required", "Германия — DE, а не устаревший DD");
+  assert.equal(m.get("VN").days, 45, "Вьетнам — VN, а не VD");
+  assert.equal(m.get("TK").status, "permit", "разрешение — не «въезд закрыт»");
+  assert.equal(m.size, 8, "территория без ISO-кода пропущена");
 });

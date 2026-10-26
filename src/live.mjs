@@ -1101,6 +1101,7 @@ const VISA = {
   eta: { rank: 1, text: "нужно электронное разрешение на въезд (ETA)", then: " — оформить заранее" },
   "e-visa": { rank: 1, text: "нужна электронная виза", then: " — оформить заранее" },
   "visa required": { rank: 2, text: "нужна виза", then: " — оформлять заранее, одобрение не гарантировано" },
+  permit: { rank: 2, text: "нужно специальное разрешение на въезд", then: " — оформлять заранее" },
   "no admission": { rank: 3, text: "въезд для этого паспорта закрыт", then: "" },
 };
 // «без визы до 30 дней», «нужна электронная виза до 30 дней — оформить заранее»; у обычной визы срок — не про безвиз.
@@ -1127,8 +1128,9 @@ function isoOf(name) {
     for (const x of A) for (const y of A) {
       try {
         const n = dn.of(x + y);
-        // Первое имя не перезаписываем: зарезервированный UK иначе затёр бы GB у «United Kingdom».
-        if (n && n !== x + y && !regionIndex.has(normName(n))) regionIndex.set(normName(n), x + y);
+        // Только канонические коды: устаревшие DD, VD, UK, SU тоже называются «Germany», «Vietnam»… и затёрли бы DE, VN, GB, RU.
+        const canonical = Intl.getCanonicalLocales(`und-${x}${y}`)[0] === `und-${x}${y}`;
+        if (canonical && n && n !== x + y && !regionIndex.has(normName(n))) regionIndex.set(normName(n), x + y);
       } catch {
         // не код региона
       }
@@ -1137,7 +1139,9 @@ function isoOf(name) {
   return regionIndex.get(normName(name)) ?? null; // непризнанные территории без ISO-кода — пропускаем
 }
 const WIKI_STATUS = [
-  [/admission refused|entry not permitted|not allowed|special permit|permit required|permission required/i, "no admission"],
+  [/admission refused|entry not permitted|not allowed/i, "no admission"],
+  // Разрешение — не «въезд закрыт»: его оформляют, как визу (ревью 2026-10-26: Токелау, Британская территория в Индийском океане).
+  [/special permit|permit required|permission required/i, "permit"],
   [/visa not required|visa free|freedom of movement/i, "visa free"],
   [/visa on arrival|e-voa/i, "visa on arrival"],
   [/electronic travel auth|electronic auth|\beta\b|electronic border/i, "eta"],
