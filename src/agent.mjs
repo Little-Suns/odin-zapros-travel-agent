@@ -1173,13 +1173,14 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
   }
   const line = (label, o, extra = "") => (o ? `${label}: ${o.title} — ${rubText(o.price.amount)}${extra}. Купить: ${o.sourceUrl}` : null);
   // Ссылки на билеты — поиск на одного пассажира (формат на нескольких не проверен): цена в заказе — за всех.
-  const perSeat = n > 1 ? ` (ссылка — поиск на одного пассажира, в заказе цена места × ${n})` : "";
+  const perSeat = (o) =>
+    n === 1 ? "" : /поиск на ваш состав/.test(o?.note ?? "") ? ` (ссылка — поиск на ваш состав; в заказе цена места × ${n})` : ` (ссылка — поиск на одного пассажира, в заказе цена места × ${n})`;
   const text = [
     `Заказ ${number} оформлен — это имитация: оплаты нет, брони у поставщиков не созданы. Купить можно по ссылкам ниже.`,
     replaced ? `Заменяет заказ ${replaced.number} — он отменён (имитация).` : null,
     `Путешественники: ${people.map((t) => `${t.name.trim()} (${ruDay(t.birthDate)})`).join(", ")}.`,
-    line("Туда", v.out, perSeat),
-    line("Обратно", v.back, perSeat),
+    line("Туда", v.out, perSeat(v.out)),
+    line("Обратно", v.back, perSeat(v.back)),
     line("Жильё", v.lodging),
     v.localTransport ? `Доезд: ${v.localTransport.title} — ${rubText(v.localTransport.price.amount)}, ориентировочно.` : null,
     `Итого: ${rubText(v.totalRub)}.`,
