@@ -29,6 +29,7 @@ import {
   TASK_PROMPT,
   TASK_TOOLS,
   planTripTool,
+  rememberedFacts,
   bookTripTool,
   suggestDestinationsTool,
   buildPackage,
@@ -708,7 +709,7 @@ test("runTurn: служебная разметка gpt-oss в имени инс�
 });
 
 test("TASK_TOOLS: у модели только инструменты задач и уточнение", () => {
-  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "book_trip", "find_lodging", "find_tickets", "plan_trip", "suggest_destinations"]);
+  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "book_trip", "find_lodging", "find_tickets", "forget_me", "plan_trip", "suggest_destinations"]);
   assert.deepEqual(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, shortTravel: true }), []);
   assert.match(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11" })[0], /stayNights/);
 });
@@ -1083,4 +1084,32 @@ test("runTurn: plan_trip, затем ask_user — варианты в текст
   assert.match(r.question.text, /^Самый дешёвый и самый быстрый: [\s\S]*\n\nОформить\?$/);
   assert.match(r.question.text, /\nЖильё: Хостел — Кровать в общем номере — 900 ₽, бесплатная отмена до 2026-11-20, кровать в общем номере\.\n/);
   assert.match(r.reply, /^Самый дешёвый и самый быстрый: /);
+});
+
+test("память между разговорами: условия — из последнего plan_trip после «забудь», в промпт — с запретом применять молча (веха 13)", async () => {
+  const call = (name, args) => ({ role: "assistant", content: null, tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+  const history = [
+    call("plan_trip", { from: "Казань", to: "Сочи", dateFrom: "2026-11-01", guests: 3 }),
+    call("forget_me", {}),
+    call("plan_trip", { from: "Москва", to: "Казань", dateFrom: "2026-11-21", guests: 2, withPets: true, childrenAges: [6] }),
+    call("plan_trip", { rebuildOf: "ABCDEF-1", shiftDays: 2 }),
+  ];
+  assert.deepEqual(rememberedFacts(history), { from: "Москва", guests: 2, withPets: true, childrenAges: [6] }, "пересборка без from не стирает условия");
+  assert.equal(rememberedFacts([call("plan_trip", { from: "Казань" }), call("forget_me", {})]), null);
+
+  let system = "";
+  const r = await runTurn({
+    userText: "забудь меня",
+    snapshot: loadSnapshot(),
+    tools: TASK_TOOLS,
+    systemPrompt: TASK_PROMPT,
+    memory: { from: "Москва", guests: 2, withPets: true },
+    chat: async ({ messages }) => {
+      system = messages[0].content;
+      return messages.at(-1).role === "user" ? call("forget_me", {}) : { role: "assistant", content: "Забыл." };
+    },
+  });
+  assert.match(system, /Прошлые условия этого пользователя \(из прошлых разговоров, не применять без «Да»\): откуда — Москва; взрослых — 2; с животным\./);
+  assert.equal(r.forgotten, true);
+  assert.equal((await runTurn({ userText: "привет", snapshot: loadSnapshot(), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, chat: async () => ({ role: "assistant", content: "Привет" }) })).forgotten, undefined);
 });

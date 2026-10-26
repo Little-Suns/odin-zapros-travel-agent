@@ -37,7 +37,7 @@ const SERVER_PATH = join(here, "server.mjs");
 // server.mjs читает SESSIONS_DB_FILE один раз при импорте — задаём ДО импорта, как и
 // src/contract.test.mjs, чтобы самопроверка не писала в настоящий data/sessions.db приложения.
 process.env.SESSIONS_DB_FILE = ":memory:";
-const { createApp } = await import("./server.mjs");
+const { createApp, processMessage } = await import("./server.mjs");
 
 
 function postJson(base, path, payload) {
@@ -348,3 +348,25 @@ await test("сессия переживает перезапуск процес�
   assert.equal(history[1].content, "второй ход после перезапуска");
 });
 
+
+test("память между разговорами: условия из plan_trip — в профиль userId, в новый разговор — как memory, forgotten стирает (веха 13)", async () => {
+  const seen = [];
+  const plan = { role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Москва", to: "Казань", dateFrom: "2026-11-21", guests: 2 }) } }] };
+  const fake = (extra = {}) => async ({ userText, history, memory }) => {
+    seen.push(memory);
+    return { reply: "ок", history: [...history, { role: "user", content: userText }, plan], problems: [], ...extra };
+  };
+  const user = `web-user-${randomUUID()}`;
+  await processMessage(`s1-${randomUUID()}`, "в Казань вдвоём", fake(), user);
+  assert.equal(seen[0], null, "первого разговора нечего вспоминать");
+  const s2 = `s2-${randomUUID()}`;
+  await processMessage(s2, "хочу в Сочи", fake(), user);
+  assert.deepEqual(seen[1], { from: "Москва", guests: 2 }, "новый разговор получает прошлые условия");
+  await processMessage(s2, "да", fake(), user);
+  assert.equal(seen[2], null, "внутри разговора память уже в истории");
+  await processMessage(`s3-${randomUUID()}`, "забудь", fake({ forgotten: true }), user);
+  await processMessage(`s4-${randomUUID()}`, "привет", fake(), user);
+  assert.equal(seen[4], null, "после «забудь» прошлые условия не предлагаются");
+  await processMessage(`s5-${randomUUID()}`, "привет", fake(), null);
+  assert.equal(seen[5], null, "без userId памяти нет");
+});

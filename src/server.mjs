@@ -9,7 +9,7 @@ import { createReadStream } from "node:fs";
 import { extname, join, normalize, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runTurn, TASK_PROMPT, TASK_TOOLS } from "./agent.mjs";
+import { rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS } from "./agent.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_ROOT = join(ROOT, "web");
@@ -57,6 +57,29 @@ const upsertSessionStmt = db.prepare(`
   ON CONFLICT(id) DO UPDATE SET history = excluded.history, problems = excluded.problems, updated_at = excluded.updated_at
 `);
 const deleteStaleStmt = db.prepare("DELETE FROM sessions WHERE updated_at < ?");
+
+// Память между разговорами (веха 13): прошлые условия пользователя — откуда и сколько едет. Ключ — userId канала
+// (веб — постоянный id браузера, Telegram — id пользователя); сессии живут сутки, профиль — пока не попросят забыть.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY,
+    facts TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )
+`);
+const selectProfileStmt = db.prepare("SELECT facts FROM profiles WHERE id = ?");
+const upsertProfileStmt = db.prepare(`
+  INSERT INTO profiles (id, facts, updated_at) VALUES (?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET facts = excluded.facts, updated_at = excluded.updated_at
+`);
+const deleteProfileStmt = db.prepare("DELETE FROM profiles WHERE id = ?");
+function loadProfile(userId) {
+  try {
+    return JSON.parse(selectProfileStmt.get(userId)?.facts ?? "null");
+  } catch {
+    return null; // битая строка — помнить нечего, а не повод падать
+  }
+}
 
 // Отдельного объекта "состояние подбора" не заводим: agent.mjs его не отдаёт, а история
 // хода уже содержит результаты search_offers/price_package и вопросы ask_user — то есть
@@ -121,7 +144,7 @@ const busySessions = new Set();
  *   подменяются параметром, а не мок-библиотекой, которой в проекте нет.
  * @returns {Promise<{ reply: string, package?: object, question?: object } | { error: { code: string, message: string } }>}
  */
-export async function processMessage(sessionId, text, runTurnImpl = runTurn) {
+export async function processMessage(sessionId, text, runTurnImpl = runTurn, userId = null) {
   if (busySessions.has(sessionId)) {
     return {
       error: { code: "turn_in_progress", message: "предыдущий ход этой сессии ещё выполняется, подождите ответа" },
@@ -131,7 +154,10 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn) {
   let result;
   try {
     const { history } = loadSession(sessionId);
+    // Прошлые условия — только в начале нового разговора: дальше они уже в истории (вопрос «как в прошлый раз?»).
+    const memory = userId && history.length === 0 ? loadProfile(userId) : null;
     result = await runTurnImpl({
+      memory,
       userText: text,
       history,
       tools: TASK_TOOLS,
@@ -153,6 +179,11 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn) {
   // Сбой записи (база занята, диск полон) теряет только историю этого хода — не ответ.
   try {
     saveSession(sessionId, result.history, result.problems);
+    if (userId && result.forgotten) deleteProfileStmt.run(userId);
+    else if (userId) {
+      const facts = rememberedFacts(result.history);
+      if (facts) upsertProfileStmt.run(userId, JSON.stringify(facts), Date.now());
+    }
   } catch (e) {
     console.error(`сессия ${sessionId} не сохранена: ${e.message}`);
   }
@@ -232,7 +263,13 @@ async function handleMessageRequest(req, res, runTurnImpl) {
     return;
   }
 
-  const result = await processMessage(sessionId, text, runTurnImpl);
+  // userId — необязательный: канал без постоянного пользователя памяти между разговорами просто не получает.
+  const { userId } = body;
+  if (userId !== undefined && (typeof userId !== "string" || !userId.trim() || userId.length > 200)) {
+    sendJson(res, 400, { error: { code: "invalid_request", message: "userId — непустая строка до 200 символов, если передан" } });
+    return;
+  }
+  const result = await processMessage(sessionId, text, runTurnImpl, userId ?? null);
   sendJson(res, result.error ? ERROR_STATUS[result.error.code] ?? 500 : 200, result);
 }
 
