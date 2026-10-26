@@ -121,16 +121,41 @@ async function dayPlanFor(deps, v, goal) {
 
 /**
  * Поездка туда и обратно под ключ. Параметры повторяют условия эталонов:
- * from; to или abroadOnly; окно выезда dateFrom..dateTo (до 4 дней); stayNights или returnDate; guests;
- * baggage "hand" | "checked"; privateRoomOnly; лимиты maxLodgingPerNightRub, maxTransportRub, maxTotalRub;
+ * from; to или abroadOnly; окно выезда dateFrom..dateTo (до 4 дней); stayNights или returnDate; guests — взрослых;
+ * children и childrenAges — дети и их возраст; withPets, freeCancellation, breakfast — условия жилья;
+ * baggage "hand" | "checked"; privateRoomOnly; лимиты maxLodgingPerNightRub, maxTransportRub (на всех), maxTotalRub;
  * окна arriveNotBefore/arriveNotAfter и returnDepartNotBefore/returnDepartNotAfter; nightBefore; goal; priority.
  * Успех: { variants: [{ label, city, totalRub, travelMinutes, nights, out, back, lodging, dayPlan, notes }], checked, days }.
- * Неудача: { problem, say }.
+ * Нужен ответ пользователя: { ask, problem }. Неудача: { problem, say }.
  */
+// Билеты на всех: кэш и Расписания дают цену одного места, и до 2026-10-26 сумма поездки на двоих считала один билет.
+// Детский тариф источники не показывают — считаем как взрослый, это верхняя граница; так и пишем.
+function forTravelers(o, n, children) {
+  if (n === 1) return o;
+  // Ссылка источника — поиск на одного пассажира (формат на нескольких не проверен): так и пишем, сумму не прячем.
+  const note =
+    `; ссылка — поиск на одного пассажира, сумма = цена места × ${n}` +
+    (children > 0 ? "; детский тариф источник не показывает — посчитан как взрослый, у перевозчика может быть дешевле" : "");
+  return {
+    ...o,
+    id: `${o.id}_x${n}`,
+    title: `${o.title} — ${n} чел.`,
+    price: { ...o.price, amount: o.price.amount * n },
+    priceCovers: { ...o.priceCovers, travelers: n },
+    note: `${o.note ?? `Цена за одно место × ${n}`}${note}`,
+  };
+}
+
 export async function planTrip(p = {}, deps = LIVE_SOURCES) {
   const bad = checkPlace(p);
   if (bad) return bad;
-  const { from, returnDate, stayNights, guests = 1, privateRoomOnly = false } = p;
+  const { from, returnDate, stayNights, guests = 1, childrenAges = [], withPets = false, freeCancellation = false, breakfast = false } = p;
+  // Решение автора 2026-10-26: «с ребёнком» — сначала возраст (от него билеты и место в номере), номер — только отдельный.
+  if ((p.children ?? 0) > childrenAges.length) {
+    return { ask: "Сколько лет ребёнку? От возраста зависят билеты и место в номере.", problem: "children без childrenAges" };
+  }
+  const travelers = guests + childrenAges.length;
+  const privateRoomOnly = p.privateRoomOnly === true; // с детьми отдельный номер требует сам liveLodging
   if (returnDate !== undefined ? !ISO_DAY.test(returnDate) || returnDate < p.dateFrom : !Number.isInteger(stayNights) || stayNights < 0 || stayNights > 14) {
     return { problem: "нужен stayNights (целое 0–14) или returnDate (YYYY-MM-DD, не раньше выезда)", say: "Не понял, на сколько поездка." };
   }
@@ -145,7 +170,11 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     const outs = [];
     for (const date of days) {
       const { priced } = await legs({ from, to: city.name, date, component: "transport_out" });
-      outs.push(...priced.filter((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter)));
+      outs.push(
+        ...priced
+          .filter((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter))
+          .map((o) => forTravelers(o, travelers, childrenAges.length)),
+      );
     }
     if (outs.length === 0) {
       checked.push(`${city.name}: дороги туда с ценой${p.transport?.length ? ` (${p.transport.join(", ")})` : ""} на ${days.join(", ")} нет`);
@@ -156,13 +185,15 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     for (const out of new Set([...[...outs].sort((a, b) => rub(a) - rub(b)).slice(0, 2), fastestOut])) {
       const backDay = returnDate ?? addDays(out.arriveAt.slice(0, 10), stayNights);
       const { priced } = await legs({ from: city.name, to: from, date: backDay, component: "transport_back" });
-      const backs = priced.filter(
-        (b) =>
-          Date.parse(b.departAt) > Date.parse(out.arriveAt) &&
-          modeOk(b, p.transport) &&
-          baggageOk(b, p.baggage) &&
-          inWindow(b.departAt, p.returnDepartNotBefore, p.returnDepartNotAfter),
-      );
+      const backs = priced
+        .filter(
+          (b) =>
+            Date.parse(b.departAt) > Date.parse(out.arriveAt) &&
+            modeOk(b, p.transport) &&
+            baggageOk(b, p.baggage) &&
+            inWindow(b.departAt, p.returnDepartNotBefore, p.returnDepartNotAfter),
+        )
+        .map((b) => forTravelers(b, travelers, childrenAges.length));
       if (backs.length === 0) {
         checked.push(`${city.name}: обратно ${backDay} с ценой нет`);
         continue;
@@ -188,17 +219,26 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     const { firstNight, nights, ask } = stayFor(c.out, c.back, p.nightBefore);
     if (ask) notes.push(ask);
     let lodging = null;
+    let privateAlt = null;
     if (nights > 0) {
       const key = `${c.city}|${firstNight}|${nights}`;
-      if (!stays.has(key)) stays.set(key, deps.liveLodging({ city: c.city, checkIn: firstNight, nights, guests, privateRoomOnly }));
+      if (!stays.has(key)) {
+        stays.set(key, deps.liveLodging({ city: c.city, checkIn: firstNight, nights, guests, childrenAges, privateRoomOnly, withPets, freeCancellation, breakfast }));
+      }
       const found = await stays.get(key);
-      lodging =
-        (found.offers ?? []).find((o) => rub(o) !== null && (p.maxLodgingPerNightRub === undefined || rub(o) / nights <= p.maxLodgingPerNightRub)) ?? null;
+      const fits = (o) => rub(o) !== null && (p.maxLodgingPerNightRub === undefined || rub(o) / nights <= p.maxLodgingPerNightRub);
+      lodging = (found.offers ?? []).find(fits) ?? null;
       if (!lodging) {
         const limit = p.maxLodgingPerNightRub !== undefined ? ` до ${p.maxLodgingPerNightRub} ₽ за ночь` : "";
-        checked.push(`${c.city}: жильё на ${nights} ноч. с ${firstNight}${limit} не нашлось${found.say ? ` — ${found.say}` : ""}`);
+        const wants = [withPets && "с животными", freeCancellation && "с бесплатной отменой", breakfast && "с завтраком"].filter(Boolean);
+        const why = [found.say, found.dropped?.length ? `отсеяно ${found.dropped.join(", ")}` : null].filter(Boolean).join("; ");
+        checked.push(`${c.city}: жильё на ${nights} ноч. с ${firstNight}${limit}${wants.length ? ` ${wants.join(", ")}` : ""} не нашлось${why ? ` — ${why}` : ""}`);
         continue;
       }
+      // Решение автора 2026-10-26: самое дешёвое остаётся, даже если это кровать в общем номере, но рядом — отдельный номер.
+      if (!lodging.privateRoom) privateAlt = (found.offers ?? []).find((o) => fits(o) && o.privateRoom) ?? null;
+      if (!lodging.privateRoom) notes.push(privateAlt ? `это кровать в общем номере; отдельный номер — ${privateAlt.title}, ${Math.round(rub(privateAlt))} ₽` : "это кровать в общем номере; отдельного номера в выдаче нет");
+      if (withPets) notes.push("у жилья отметка Ostrovok «можно с животными» — вес, доплату и правила уточните у отеля, перевозку животного — у перевозчика");
     }
     // Доезд (С4, С5): такси от аэропорта или вокзала до жилья и обратно по тарифу Яндекс Такси города.
     let localTransport = null;
@@ -213,7 +253,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
       checked.push(`${c.city}: ${Math.round(totalRub)} ₽ — дороже общего лимита ${p.maxTotalRub} ₽`);
       continue;
     }
-    full.push({ city: c.city, totalRub, travelMinutes: time(c), nights, out: c.out, back: c.back, lodging, localTransport, dayPlan: null, notes });
+    full.push({ city: c.city, totalRub, travelMinutes: time(c), nights, travelers, out: c.out, back: c.back, lodging, privateAlt, localTransport, dayPlan: null, notes });
   }
   if (full.length === 0) return { variants: [], checked: [...new Set(checked)], days };
 

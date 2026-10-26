@@ -178,3 +178,34 @@ test("suggestDestinations: «только поездом» — честный о
   assert.match(why, /в пути туда 3 ч 45 мин; обратно 3 ч 50 мин/);
   assert.doesNotMatch(why, /прямой/);
 });
+
+test("planTrip: билеты — на всех; «с ребёнком» без возраста — вопрос; общий номер — с отдельным рядом; с животным — пометка", async () => {
+  const { deps, calls } = fakeSources();
+  const lodgingArgs = [];
+  deps.liveLodging = async (q) => {
+    lodgingArgs.push(q);
+    const o = (id, amount, privateRoom) => ({ id, component: "lodging", title: id, price: { amount, currency: "RUB" }, privateRoom, live: true });
+    return { offers: [o("dorm", 2000, false), o("room", 5000, true)] };
+  };
+  const base = { from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2, transport: ["train"] };
+
+  const two = await planTrip({ ...base, guests: 2 }, deps);
+  const [v] = two.variants;
+  assert.equal(v.travelers, 2);
+  assert.deepEqual([v.out.price.amount, v.back.price.amount], [1364 * 2, 1376 * 2], "билеты на двоих, а не на одного");
+  assert.equal(v.totalRub, 1364 * 2 + 1376 * 2 + 2000 + 500);
+  assert.match(v.out.title, /2 чел\./);
+  assert.match(v.out.note, /ссылка — поиск на одного пассажира, сумма = цена места × 2/);
+  assert.match(v.notes.join("; "), /кровать в общем номере; отдельный номер — room, 5000 ₽/);
+
+  const ask = await planTrip({ ...base, children: 1 }, deps);
+  assert.match(ask.ask, /Сколько лет ребёнку/);
+
+  const family = await planTrip({ ...base, guests: 2, children: 1, childrenAges: [7], withPets: true }, deps);
+  assert.deepEqual(lodgingArgs.at(-1).childrenAges, [7]);
+  assert.equal(lodgingArgs.at(-1).withPets, true);
+  assert.equal(family.variants[0].travelers, 3);
+  assert.match(family.variants[0].out.note, /детский тариф источник не показывает/);
+  assert.match(family.variants[0].notes.join("; "), /«можно с животными»/);
+  assert.ok(calls);
+});

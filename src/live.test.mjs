@@ -320,3 +320,43 @@ test("cheapDestinations: невозможная дата — ошибкой да
     else process.env.TRAVELPAYOUTS_TOKEN = saved;
   }
 });
+
+test("lodgingOffersFrom и liveLodging: животные, дети, завтрак и отмена — по данным выдачи (решения автора 2026-10-26)", async () => {
+  // Отметки отеля и питание — как в выдаче Сочи 2026-10-26: serp_filters, rate.meal, cancellation_info.
+  const hotel = (id, marks, meal, cancel, amount) => ({
+    static_vm: { master_id: id, otahotel_id: `h${id}`, name: `Отель ${id}`, search_region_center_distance: 1, serp_filters: marks },
+    rates: [{
+      room_name: "Двухместный номер", meal, cancellation_info: { free_cancellation_before: cancel },
+      payment_options: { payment_types: [{ show_amount: String(amount), show_currency_code: "RUB" }] },
+    }],
+  });
+  const serp = { search_finished: true, hotels: [hotel(1, ["has_kids"], ["nomeal"], null, 9000), hotel(2, ["has_pets"], ["breakfast"], "2026-11-20T09:00:00Z", 12000)] };
+  const q = { region: { name: "Сочи", slug: "russia/sochi", countryCode: "RU" }, checkIn: "2026-11-22", checkOut: "2026-11-29", nights: 7 };
+
+  const [noMeal, withAll] = lodgingOffersFrom(serp, q);
+  assert.deepEqual([noMeal.breakfast, noMeal.freeCancelBefore, noMeal.petsAllowed], [false, null, false]);
+  assert.deepEqual([withAll.breakfast, withAll.freeCancelBefore, withAll.petsAllowed], [true, "2026-11-20T09:00:00Z", true]);
+  assert.deepEqual(lodgingOffersFrom(serp, { ...q, withPets: true }).map((o) => o.title.split(" —")[0]), ["Отель 2"], "без отметки «можно с животными» не предлагаем");
+  // Номер на троих не годится семье из четырёх: occupancy тарифа должен покрывать всех.
+  const forThree = { hotels: [{ ...serp.hotels[0], rates: [{ ...serp.hotels[0].rates[0], occupancy: 3 }] }] };
+  assert.equal(lodgingOffersFrom(forThree, { ...q, guests: 2, childrenAges: [7, 3] }).length, 0);
+  assert.equal(lodgingOffersFrom(forThree, { ...q, guests: 2, childrenAges: [7] }).length, 1);
+  const kid = lodgingOffersFrom(serp, { ...q, guests: 2, childrenAges: [7] })[0];
+  assert.deepEqual([kid.priceCovers.travelers, kid.priceCovers.childrenAges], [3, [7]]);
+  assert.match(kid.sourceUrl, /&guests=2and7$/);
+
+  globalThis.fetch = async () => json({ regions: [{ id: 1, type: "City", name: "Сочи", country_code: "RU", slug: "russia/sochi" }] });
+  const urls = [];
+  const r = await liveLodging(
+    { city: "Сочи", checkIn: "2026-11-22", nights: 7, guests: 2, childrenAges: [7], withPets: true, breakfast: true, freeCancellation: true },
+    { serp: async (u) => (urls.push(u), { serp }) },
+  );
+  assert.match(urls[0], /guests=2and7&.*&bedding_types=single\.double&amenities=has_pets&meal_types=breakfast$/, "с ребёнком — отдельный номер; животные и завтрак — фильтры выдачи");
+  assert.deepEqual(r.offers.map((o) => o.title.split(" —")[0]), ["Отель 2"]);
+  assert.match((await liveLodging({ city: "Сочи", checkIn: "2026-11-22", nights: 7, breakfast: true }, { serp: async () => ({ serp: { hotels: [serp.hotels[0]] } }) })).dropped.join(), /без тарифа с завтраком: 1/);
+  // Самый дешёвый тариф отеля — без питания, но есть дороже с завтраком: берём его, а не отбрасываем отель.
+  const twoRates = { hotels: [{ ...serp.hotels[0], rates: [serp.hotels[0].rates[0], { ...serp.hotels[1].rates[0], payment_options: { payment_types: [{ show_amount: "9900", show_currency_code: "RUB" }] } }] }] };
+  const picked = lodgingOffersFrom(twoRates, { ...q, breakfast: true, freeCancellation: true });
+  assert.deepEqual(picked.map((o) => [o.price.amount, o.breakfast]), [[9900, true]]);
+  assert.match((await liveLodging({ city: "Сочи", checkIn: "2026-11-22", nights: 7, childrenAges: [18] })).problem, /childrenAges/);
+});

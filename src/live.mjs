@@ -471,6 +471,13 @@ const OSTROVOK = "https://ostrovok.ru";
 const SHARED_BED = /кровать в общем|место в общем|койко|капсул|\bdorm|shared room/i;
 const MEALS = { nomeal: "без питания", breakfast: "завтрак", halfboard: "полупансион", fullboard: "полный пансион", allinclusive: "всё включено" };
 const ruDate = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+// Питание, в которое входит завтрак.
+const WITH_BREAKFAST = new Set(["breakfast", "halfboard", "fullboard", "allinclusive"]);
+// Гости в адресе выдачи: «2and7» — двое взрослых и ребёнок 7 лет, номер считается на троих (проверено 2026-10-26).
+// «2and7and3» и «2and7,3» сайт молча обрезает до «2»; «2and7.3» сохраняет, но номер всё равно считает на троих —
+// Поэтому тариф берём, только если его occupancy покрывает всех (ревью 2026-10-26): иначе семья из четырёх получит
+// номер на троих и заниженную сумму.
+const guestsParam = (adults, childrenAges = []) => `${adults}${childrenAges.length > 0 ? `and${childrenAges.join(".")}` : ""}`;
 
 async function ostrovokRegion(name) {
   const r = await getJson(`${OSTROVOK}/api/site/multicomplete.json?query=${encodeURIComponent(name)}&locale=ru`, {
@@ -485,14 +492,28 @@ async function ostrovokRegion(name) {
 
 // Ответ выдачи → предложения в формате снимка: у каждого отеля самый дешёвый подходящий тариф.
 // Общая ванная — всё ещё отдельный номер (О1); кровать в общем номере — нет.
-export function lodgingOffersFrom(serp, { region, checkIn, checkOut, nights, guests = 1, privateRoomOnly = false, checkedAt }) {
+// Отметки отеля — serp_filters выдачи: has_pets — «можно с животными», has_kids — «подходит для детей» (2026-10-26).
+export function lodgingOffersFrom(
+  serp,
+  { region, checkIn, checkOut, nights, guests = 1, childrenAges = [], privateRoomOnly = false, withPets = false, breakfast = false, freeCancellation = false, checkedAt },
+) {
   const offers = [];
   for (const h of serp?.hotels ?? []) {
     const v = h?.static_vm;
     if (!v?.name) continue;
+    const marks = Array.isArray(v.serp_filters) ? v.serp_filters : [];
+    if (withPets && !marks.includes("has_pets")) continue;
     const priced = (h.rates ?? [])
       .map((rate) => ({ rate, pay: rate?.payment_options?.payment_types?.[0] }))
-      .filter(({ rate, pay }) => Number.isFinite(Number(pay?.show_amount)) && (!privateRoomOnly || !SHARED_BED.test(rate.room_name ?? "")))
+      // Условия — к тарифу, а не к отелю: самый дешёвый тариф обычно без питания, хотя у того же отеля есть с завтраком.
+      .filter(
+        ({ rate, pay }) =>
+          Number.isFinite(Number(pay?.show_amount)) &&
+          (!privateRoomOnly || !SHARED_BED.test(rate.room_name ?? "")) &&
+          (!breakfast || (rate.meal ?? []).some((m) => WITH_BREAKFAST.has(m))) &&
+          (!freeCancellation || Boolean(rate.cancellation_info?.free_cancellation_before)) &&
+          (!Number.isFinite(Number(rate.occupancy)) || Number(rate.occupancy) >= guests + childrenAges.length),
+      )
       .sort((a, b) => Number(a.pay.show_amount) - Number(b.pay.show_amount));
     if (priced.length === 0) continue;
     const { rate, pay } = priced[0];
@@ -503,24 +524,28 @@ export function lodgingOffersFrom(serp, { region, checkIn, checkOut, nights, gue
     const freeCancel = rate.cancellation_info?.free_cancellation_before;
     const perNight = Number(pay.average_show_price_per_day);
     offers.push({
-      id: `live_hotel_${v.master_id ?? v.otahotel_id}_${checkIn.replace(/-/g, "")}_${nights}n_g${guests}${privateRoomOnly ? "_private" : ""}`,
+      id: `live_hotel_${v.master_id ?? v.otahotel_id}_${checkIn.replace(/-/g, "")}_${nights}n_g${guestsParam(guests, childrenAges)}${privateRoomOnly ? "_private" : ""}`,
       component: "lodging",
       title: `${v.name}${v.address ? `, ${v.address}` : ""} — ${room}${distance ? `, ${distance} от центра` : ""}`,
       lodgingType: String(v.kind ?? "").toLowerCase() || null,
       privateRoom: !SHARED_BED.test(room),
       sharedBathroom: /общая ванная/i.test(room),
+      meal: Array.isArray(rate.meal) ? rate.meal : [],
+      breakfast: (rate.meal ?? []).some((m) => WITH_BREAKFAST.has(m)),
+      freeCancelBefore: freeCancel ?? null,
+      petsAllowed: marks.includes("has_pets"),
       city: v.city ?? region.name,
       country: region.countryCode,
       coordinates: Number.isFinite(v.longitude) && Number.isFinite(v.latitude) ? [v.longitude, v.latitude] : null,
       distanceKm: Number.isFinite(km) ? Math.round(km * 100) / 100 : null,
       price: { amount: Number(pay.show_amount), currency: pay.show_currency_code ?? pay.currency_code ?? "RUB" },
-      priceCovers: { travelers: guests, checkIn, checkOut, nights },
+      priceCovers: { travelers: guests + childrenAges.length, ...(childrenAges.length > 0 ? { childrenAges } : {}), checkIn, checkOut, nights },
       note:
         `Цена со страницы выдачи Ostrovok за ${nights} ноч.` +
         (Number.isFinite(perNight) ? `, в среднем ${Math.round(perNight)} за ночь` : "") +
         `${meal ? `; ${meal}` : ""}; ${freeCancel ? `бесплатная отмена до ${freeCancel.slice(0, 10)}` : "без бесплатной отмены"}` +
         (v.rating_total ? `; оценка ${v.rating_total}` : ""),
-      sourceUrl: `${OSTROVOK}/hotel/${v.region_catalog_slug ?? region.slug}/mid${v.master_id}/${v.otahotel_id}/?dates=${ruDate(checkIn)}-${ruDate(checkOut)}&guests=${guests}`,
+      sourceUrl: `${OSTROVOK}/hotel/${v.region_catalog_slug ?? region.slug}/mid${v.master_id}/${v.otahotel_id}/?dates=${ruDate(checkIn)}-${ruDate(checkOut)}&guests=${guestsParam(guests, childrenAges)}`,
       checkedAt,
       foundVia: "aggregator",
       live: true,
@@ -566,35 +591,59 @@ export async function serpFromPage(url) {
 }
 
 /**
- * Живое жильё в городе на даты. city — по-русски; checkIn — YYYY-MM-DD; nights — целое 1..30; guests — целое 1..6;
- * privateRoomOnly — без кроватей в общем номере; maxDistanceKm — не дальше от центра.
- * Успех: { offers, region, checkOut, searchUrl }. Неудача: { problem, say }.
+ * Живое жильё в городе на даты. city — по-русски; checkIn — YYYY-MM-DD; nights — целое 1..30; guests — взрослых 1..6;
+ * childrenAges — возраст каждого ребёнка 0..17; privateRoomOnly — без кроватей в общем номере; maxDistanceKm — не дальше
+ * от центра; withPets — только с отметкой «можно с животными»; freeCancellation — только с бесплатной отменой;
+ * breakfast — только с завтраком. Успех: { offers, region, checkOut, searchUrl, dropped }. Неудача: { problem, say }.
  */
-export async function liveLodging({ city, checkIn, nights, guests = 1, privateRoomOnly = false, maxDistanceKm } = {}, { serp = serpFromPage } = {}) {
+export async function liveLodging(
+  { city, checkIn, nights, guests = 1, childrenAges = [], privateRoomOnly = false, maxDistanceKm, withPets = false, freeCancellation = false, breakfast = false } = {},
+  { serp = serpFromPage } = {},
+) {
   if (typeof city !== "string" || !city.trim()) return { problem: "city — нужен город", say: "Не понял, в каком городе искать жильё." };
   if (!ISO_DAY.test(checkIn ?? "")) return { problem: "checkIn — нужна дата YYYY-MM-DD", say: "Не понял дату заезда." };
   if (!Number.isInteger(nights) || nights < 1 || nights > 30) return { problem: "nights — целое от 1 до 30", say: "Не понял, на сколько ночей нужно жильё." };
   if (!Number.isInteger(guests) || guests < 1 || guests > 6) return { problem: "guests — целое от 1 до 6", say: "Не понял, на сколько гостей искать." };
+  if (!Array.isArray(childrenAges) || childrenAges.length > 4 || !childrenAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 17)) {
+    return { problem: "childrenAges — до 4 целых от 0 до 17", say: "Не понял возраст детей." };
+  }
 
   const region = await ostrovokRegion(city);
   if (region.problem) {
     return { problem: region.problem, say: region.notFound ? `Не нашёл город «${city}» на Ostrovok.` : "Ostrovok сейчас не ответил — повтори чуть позже." };
   }
   const checkOut = new Date(Date.parse(checkIn) + nights * DAY_MS).toISOString().slice(0, 10);
+  // Решение автора 2026-10-26: с детьми — только отдельный номер.
+  if (childrenAges.length > 0) privateRoomOnly = true;
   // Отдельный номер — фильтром в самой выдаче: она отдаёт 20 самых дешёвых отелей по одному тарифу, и в Казани
   // все двадцать оказались койками (2026-09-14). bedding_types=single.double отсекает кровати в общем номере
   // (у них «nobedding») — проверено живьём; фильтр по названию номера ниже остаётся страховкой.
   const searchUrl =
-    `${OSTROVOK}/hotel/${region.slug}/?dates=${ruDate(checkIn)}-${ruDate(checkOut)}&guests=${guests}&sort=price.asc&type_tab=hotels&cur=RUB` +
-    (privateRoomOnly ? "&bedding_types=single.double" : "");
+    `${OSTROVOK}/hotel/${region.slug}/?dates=${ruDate(checkIn)}-${ruDate(checkOut)}&guests=${guestsParam(guests, childrenAges)}` +
+    `&sort=price.asc&type_tab=hotels&cur=RUB` +
+    (privateRoomOnly ? "&bedding_types=single.double" : "") +
+    // «Можно с животными» и завтрак — фильтрами самой выдачи: она отдаёт 20 самых дешёвых отелей, и без фильтра у собаки
+    // 7 из 20, а с завтраком — 0 из 20; с фильтром — 20 из 20 (Сочи, 2026-10-26). Имя параметра — meal_types, не meals.
+    // ponytail: бесплатную отмену адресом задать не удалось (4 варианта имени не применились) — отбираем по тарифам ниже.
+    (withPets ? "&amenities=has_pets" : "") +
+    (breakfast ? "&meal_types=breakfast" : "");
   const got = await serp(searchUrl);
   if (got.problem) return { problem: got.problem, say: "Не получилось загрузить выдачу жилья Ostrovok." };
 
   const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
-  const offers = lodgingOffersFrom(got.serp, { region, checkIn, checkOut, nights, guests, privateRoomOnly, checkedAt }).filter(
-    (o) => typeof maxDistanceKm !== "number" || (o.distanceKm ?? Infinity) <= maxDistanceKm,
-  );
-  return { offers, region, checkOut, searchUrl };
+  const q = { region, checkIn, checkOut, nights, guests, childrenAges, privateRoomOnly, withPets, checkedAt };
+  // Сколько отелей и почему отсеяно: «нет жилья» без причины агенту нечего сказать пользователю.
+  const dropped = [];
+  const loose = lodgingOffersFrom(got.serp, q);
+  let offers = lodgingOffersFrom(got.serp, { ...q, breakfast, freeCancellation });
+  const wants = [breakfast && "завтраком", freeCancellation && "бесплатной отменой"].filter(Boolean);
+  if (loose.length > offers.length) dropped.push(`без тарифа с ${wants.join(" и ")}: ${loose.length - offers.length}`);
+  if (typeof maxDistanceKm === "number") {
+    const far = offers.filter((o) => (o.distanceKm ?? Infinity) > maxDistanceKm).length;
+    if (far > 0) dropped.push(`дальше ${maxDistanceKm} км от центра: ${far}`);
+    offers = offers.filter((o) => (o.distanceKm ?? Infinity) <= maxDistanceKm);
+  }
+  return { offers, region, checkOut, searchUrl, dropped };
 }
 
 // ---- Яндекс Такси: доезд от аэропорта или вокзала до жилья (решение автора 2026-09-14 — тарифы через Playwright) ----
