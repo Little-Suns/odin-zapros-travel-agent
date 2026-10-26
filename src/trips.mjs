@@ -79,7 +79,7 @@ function checkPlace(p, today = null) {
   }
   // Прошедшая дата — почти всегда не тот год: «на новогодние» в октябре модель отправила в январь прошедшего года и ходила
   // по кругу без цен (метрики 2026-10-26). Подсказываем ближайший такой день, а не молча ищем в прошлом.
-  if (today && dateTo < today) {
+  if (today && (dateTo < today || (p.returnDate && p.returnDate < today))) {
     let next = p.dateFrom;
     while (next < today) next = `${Number(next.slice(0, 4)) + 1}${next.slice(4)}`;
     return { problem: `dateFrom ${p.dateFrom} уже прошла`, say: `Дата ${p.dateFrom} уже прошла — если имелись в виду ближайшие, это ${next}; поправь год во всех датах и повтори.` };
@@ -218,7 +218,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     return { problem: "нужен stayNights (целое 0–14) или returnDate (YYYY-MM-DD, не раньше выезда)", say: "Не понял, на сколько поездка." };
   }
   // Окно, начатое в прошлом, — с сегодняшнего дня (до предела окна от него, а не от прошлой даты).
-  const days = windowDays(today && p.dateFrom < today ? { ...p, dateFrom: today } : p);
+  const days = windowDays(today && p.dateFrom < today ? { ...p, dateFrom: today } : p).filter((d) => !p.returnDate || d <= p.returnDate);
   const near = await destinations(p, deps);
   if (near.problem) return { problem: near.problem, say: near.say };
 
@@ -389,7 +389,7 @@ export async function findTickets(p = {}, deps = LIVE_SOURCES) {
     return { problem: "returnDate — дата YYYY-MM-DD, не раньше выезда", say: "Не понял дату возвращения." };
   }
   // Окно, начатое в прошлом, — с сегодняшнего дня (до предела окна от него, а не от прошлой даты).
-  const days = windowDays(today && p.dateFrom < today ? { ...p, dateFrom: today } : p);
+  const days = windowDays(today && p.dateFrom < today ? { ...p, dateFrom: today } : p).filter((d) => !p.returnDate || d <= p.returnDate);
   const near = await destinations(p, deps);
   if (near.problem) return { problem: near.problem, say: near.say };
   const legs = legFinder(deps);

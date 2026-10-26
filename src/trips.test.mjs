@@ -332,4 +332,6 @@ test("planTrip: прошедшая дата — подсказка про бли
   asked.length = 0;
   await planTrip({ from: "Москва", to: "Казань", dateFrom: `${year}-10-20`, dateTo: `${year}-10-27`, stayNights: 1 }, deps);
   assert.deepEqual([...new Set(asked)], [`${year}-10-26`, `${year}-10-27`], "давно начатое окно не съедается пределом в прошлом");
+  const back = await planTrip({ from: "Москва", to: "Казань", dateFrom: `${year}-10-20`, dateTo: `${year}-10-30`, returnDate: `${year}-10-25` }, deps);
+  assert.match(back.problem ?? "", /уже прошла/, "прошедшая дата возвращения — тоже ошибка-данные");
 });
