@@ -217,7 +217,8 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
   if (returnDate !== undefined ? !ISO_DAY.test(returnDate) || returnDate < p.dateFrom : !Number.isInteger(stayNights) || stayNights < 0 || stayNights > 14) {
     return { problem: "нужен stayNights (целое 0–14) или returnDate (YYYY-MM-DD, не раньше выезда)", say: "Не понял, на сколько поездка." };
   }
-  const days = windowDays(p).filter((d) => !today || d >= today); // окно, начатое в прошлом, — с сегодняшнего дня
+  // Окно, начатое в прошлом, — с сегодняшнего дня (до предела окна от него, а не от прошлой даты).
+  const days = windowDays(today && p.dateFrom < today ? { ...p, dateFrom: today } : p);
   const near = await destinations(p, deps);
   if (near.problem) return { problem: near.problem, say: near.say };
 
@@ -387,7 +388,8 @@ export async function findTickets(p = {}, deps = LIVE_SOURCES) {
   if (p.returnDate !== undefined && (!ISO_DAY.test(p.returnDate) || p.returnDate < p.dateFrom)) {
     return { problem: "returnDate — дата YYYY-MM-DD, не раньше выезда", say: "Не понял дату возвращения." };
   }
-  const days = windowDays(p).filter((d) => !today || d >= today); // окно, начатое в прошлом, — с сегодняшнего дня
+  // Окно, начатое в прошлом, — с сегодняшнего дня (до предела окна от него, а не от прошлой даты).
+  const days = windowDays(today && p.dateFrom < today ? { ...p, dateFrom: today } : p);
   const near = await destinations(p, deps);
   if (near.problem) return { problem: near.problem, say: near.say };
   const legs = legFinder(deps);
