@@ -450,6 +450,7 @@ test("liveChinaTrains: поезда «как сегодня» со страни�
       { props: { todayDate: "2026-10-26 18:38:04", todayRoutes: [
         { trainNumber: "G7359", departTime: "18:40", departName: "Shanghai Hongqiao", arrivalName: "Hangzhou East", interval: "49m", lowestPrice: { price: 10.14, currency: "USD", showPrice: "US$10.14" } },
         { trainNumber: "Z281", departTime: "23:10", departName: "Shanghai", arrivalName: "Hangzhou", interval: "1h 5m", lowestPrice: { price: 4, currency: "USD", showPrice: "US$4.00" } },
+        { trainNumber: "Z281", departTime: "23:10", departName: "Shanghai", arrivalName: "Hangzhou South", interval: "25h 5m", lowestPrice: { price: 5, currency: "USD", showPrice: "US$5.00" } },
       ] } },
       { props: { routeSummaries: { TrainNumPerDay: { value: "Around 340" }, FirstTrain: { value: "04:08" }, LastTrain: { value: "22:30" } } } },
     ],
@@ -468,4 +469,7 @@ test("liveChinaTrains: поезда «как сегодня» со страни�
   assert.match(g.note, /^Поезд и цена — как сегодня \(2026-10-26\) по trip\.com: US\$10\.14 за самое дешёвое место; на 2026-11-05 расписание и цену проверь по ссылке\. Маршрут: поездов в день: Around 340, первый 04:08, последний 22:30$/);
   assert.equal(z.arriveAt, "2026-11-06T00:15:00+08:00");
   assert.match(z.title, /00:15 \(\+1\), 1 ч 5 мин в пути$/);
+  const far = r.offers[2];
+  assert.match(far.title, /Hangzhou South 00:15 \(\+2\), 25 ч 5 мин в пути$/, "тот же номер до другого вокзала — отдельный вариант; сдвиг дня точный");
+  assert.notEqual(far.id, z.id);
 });

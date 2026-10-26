@@ -56,6 +56,8 @@ function legFinder(deps) {
         Promise.all([deps.liveSchedule(q), deps.liveFlights(q), deps.liveChinaTrains?.(q) ?? { offers: [] }]).then(([ground, air, china]) => ({
           priced: [...(ground.offers ?? []), ...(air.offers ?? []), ...(china.offers ?? [])].filter((o) => rub(o) !== null).sort((a, b) => rub(a) - rub(b)),
           unpriced: (ground.offers ?? []).filter((o) => rub(o) === null),
+          // Сбой источника — не «рейсов нет»: причина доходит до «Проверено и отсеяно» (ревью 2026-10-26).
+          failed: [ground, air, china].filter((r) => r?.problem).map((r) => r.say ?? r.problem),
         })),
       );
     }
@@ -212,8 +214,10 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
   for (const city of near.cities) {
     const outs = [];
     const noPrice = [];
+    const failed = new Set();
     for (const date of days) {
-      const { priced, unpriced } = await legs({ from, to: city.name, date, component: "transport_out" });
+      const { priced, unpriced, failed: down } = await legs({ from, to: city.name, date, component: "transport_out" });
+      for (const say of down) failed.add(say);
       noPrice.push(...unpriced.filter((o) => modeOk(o, p.transport) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter)));
       outs.push(
         ...priced
@@ -223,12 +227,13 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     }
     if (outs.length === 0) {
       // «Поездов нет» и «цену не снять» — разное: во втором случае поезда есть, и пользователь купит по ссылке (веха 10).
-      const failed = noPrice.find((o) => /снять не удалось/.test(o.note ?? ""));
+      const noFare = noPrice.find((o) => /снять не удалось/.test(o.note ?? ""));
       const mode = p.transport?.length ? ` (${p.transport.join(", ")})` : "";
+      const down = failed.size > 0 ? `; не ответили источники: ${[...failed].join("; ")}` : "";
       checked.push(
-        failed
-          ? `${city.name}: рейсы туда${mode} на ${days.join(", ")} есть (${noPrice.length}), но цену снять не удалось — ${failed.note.match(/\((.+)\)/)?.[1] ?? "источник не ответил"}; расписание и цены: ${failed.sourceUrl}`
-          : `${city.name}: дороги туда с ценой${mode} на ${days.join(", ")} нет${noPrice.length ? `; без цены в источнике — ${noPrice.length}` : ""}`,
+        noFare
+          ? `${city.name}: рейсы туда${mode} на ${days.join(", ")} есть (${noPrice.length}), но цену снять не удалось — ${noFare.note.match(/\((.+)\)/)?.[1] ?? "источник не ответил"}; расписание и цены: ${noFare.sourceUrl}${down}`
+          : `${city.name}: дороги туда с ценой${mode} на ${days.join(", ")} нет${noPrice.length ? `; без цены в источнике — ${noPrice.length}` : ""}${down}`,
       );
       continue;
     }
@@ -378,14 +383,16 @@ export async function findTickets(p = {}, deps = LIVE_SOURCES) {
   const checked = [];
   for (const city of near.cities) {
     let found = 0;
+    const failed = new Set();
     for (const date of days) {
       const r = await legs({ from: p.from, to: city.name, date, component: "transport_out" });
       const ok = r.priced.filter((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter));
       outs.push(...ok);
       unpriced.push(...r.unpriced);
+      for (const say of r.failed) failed.add(say);
       found += ok.length;
     }
-    if (found === 0) checked.push(`${city.name}: дороги туда с ценой на ${days.join(", ")} нет`);
+    if (found === 0) checked.push(`${city.name}: дороги туда с ценой на ${days.join(", ")} нет${failed.size > 0 ? `; не ответили источники: ${[...failed].join("; ")}` : ""}`);
     else if (p.returnDate) {
       const r = await legs({ from: city.name, to: p.from, date: p.returnDate, component: "transport_back" });
       backs.push(...r.priced.filter((b) => modeOk(b, p.transport) && baggageOk(b, p.baggage)));

@@ -305,3 +305,13 @@ test("planTrip: поезда есть, но цену не снять — при�
   assert.doesNotMatch(late.checked[0], /цену снять не удалось/, "поезд вне окна прибытия — не «есть, но без цены»");
   assert.match(r.checked[0], /^Казань: рейсы туда \(train\) на 2026-11-21 есть \(1\), но цену снять не удалось — Яндекс показал проверку «Вы не робот» — автоматически цену не снять; расписание и цены: https:\/\/rasp\.yandex\.ru\/search\/train\/\?x$/);
 });
+
+test("planTrip: сбой источника дороги — причиной в отсеянном, а не «рейсов нет» (ревью 2026-10-26)", async () => {
+  const deps = {
+    liveSchedule: async () => ({ offers: [] }),
+    liveFlights: async () => ({ offers: [] }),
+    liveChinaTrains: async () => ({ problem: "trip.com ответил HTTP 503", say: "trip.com сейчас не ответил." }),
+  };
+  const r = await planTrip({ from: "Шанхай", to: "Ханчжоу", dateFrom: "2026-11-05", stayNights: 2, transport: ["train"] }, deps);
+  assert.match(r.checked[0], /дороги туда с ценой \(train\) на 2026-11-05 нет; не ответили источники: trip\.com сейчас не ответил\.$/);
+});
