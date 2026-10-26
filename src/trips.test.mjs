@@ -329,4 +329,7 @@ test("planTrip: прошедшая дата — подсказка про бли
   const deps = { today: () => `${year}-10-26`, liveSchedule: async (q) => (asked.push(q.date), { offers: [] }), liveFlights: async () => ({ offers: [] }) };
   await planTrip({ from: "Москва", to: "Казань", dateFrom: `${year}-10-25`, dateTo: `${year}-10-27`, stayNights: 1 }, deps);
   assert.deepEqual([...new Set(asked)], [`${year}-10-26`, `${year}-10-27`], "окно, начатое вчера, ищется с сегодняшнего дня");
+  asked.length = 0;
+  await planTrip({ from: "Москва", to: "Казань", dateFrom: `${year}-10-20`, dateTo: `${year}-10-27`, stayNights: 1 }, deps);
+  assert.deepEqual([...new Set(asked)], [`${year}-10-26`, `${year}-10-27`], "давно начатое окно не съедается пределом в прошлом");
 });
