@@ -772,7 +772,10 @@ test("plan_trip: текст для модели и карточка первог
 test("живой билет находится по id в расчёте пакета и в карточке", async () => {
   const realFetch = globalThis.fetch;
   const realToken = process.env.TRAVELPAYOUTS_TOKEN;
+  const realNow = Date.now;
   process.env.TRAVELPAYOUTS_TOKEN = "тест";
+  // Билет на 15.09.2026 снят 14.09; ушедшие рейсы код отбрасывает — «сейчас» в тесте накануне вылета.
+  Date.now = () => Date.parse("2026-09-14T12:00:00+05:00");
   const reply = (body) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
   const local = (h, m) => Date.UTC(2026, 8, 15, h, m) / 1000;
   globalThis.fetch = async (url) => {
@@ -803,6 +806,7 @@ test("живой билет находится по id в расчёте пак�
     assert.match(priced.next, /В пакете нет/);
     assert.match(buildPackage(snap, priced).breakdown[0].sourceUrl, /aviasales\.ru\/search\/TAS1509ALA1/);
   } finally {
+    Date.now = realNow;
     globalThis.fetch = realFetch;
     if (realToken === undefined) delete process.env.TRAVELPAYOUTS_TOKEN;
     else process.env.TRAVELPAYOUTS_TOKEN = realToken;
