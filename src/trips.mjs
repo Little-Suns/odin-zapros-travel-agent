@@ -187,6 +187,7 @@ function forTravelers(o, n, children, ages = [], adults = n - children) {
 
 // Объяснение выбора (ТЗ О4): почему подходит, чем пожертвовали, какие риски — из данных варианта, а не из головы модели.
 const hourOf = (iso) => Number(iso?.slice(11, 13));
+const rubOf = (o) => (o?.price?.currency === "RUB" ? o.price.amount : 0);
 const daysOld = (day, now) => (day ? Math.floor((now - Date.parse(day)) / DAY_MS) : null);
 export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.now() } = {}) {
   const why = [];
@@ -224,6 +225,11 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
     const longer = v.visa.rank === 0 && v.visa.days && v.nights + 1 > v.visa.days;
     if (v.visa.rank === 0 && !longer) why.push(`виза: ${v.visa.text}`);
     else risks.push(`виза: ${v.visa.text}${longer ? " — а поездка дольше" : ""}`);
+  }
+  // Обратный в разы дороже — чаще всего в кэше на этот день только дорогой рейс (Telegram 2026-10-26: 9,5 тыс. туда и 53 тыс.
+  // обратно). Не прячем, а подсказываем, что двигать.
+  if (!v.back?.bundledWith && rubOf(v.back) > 3 * rubOf(v.out) && rubOf(v.out) > 0) {
+    risks.push(`обратный билет в ${Math.round(rubOf(v.back) / rubOf(v.out))} раз дороже — на эту дату дешёвых рейсов в кэше нет, сдвиг возвращения на день-два может сильно удешевить`);
   }
   if (!v.localTransport && l) risks.push("доезд до жилья не посчитан — его нет в сумме");
   return { why, sacrifices, risks };
@@ -515,7 +521,8 @@ export async function suggestDestinations(p = {}, deps = LIVE_SOURCES) {
       say: "Подбирать направления я умею только по авиабилетам. Назови город — соберу поездку поездом или автобусом.",
     };
   }
-  const offers = await deps.cheapDestinations({ from: p.from, departure: p.departure, stayNights: p.stayNights, abroadOnly: p.abroadOnly === true });
+  const limitHours = p.maxTravelHours ?? (p.shortTravel === true ? SHORT_TRAVEL_HOURS : null);
+  const offers = await deps.cheapDestinations({ from: p.from, departure: p.departure, stayNights: p.stayNights, abroadOnly: p.abroadOnly === true, maxMinutes: limitHours ? limitHours * 60 : null, departureUntil: p.departureUntil ?? null });
   if (offers.problem) return { problem: offers.problem, say: offers.say };
   const checked = [];
   const drop = (pool, keep, why) => {
