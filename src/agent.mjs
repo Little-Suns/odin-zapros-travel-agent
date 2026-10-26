@@ -2172,7 +2172,11 @@ function unrequested(name, userText, convo) {
     const shown = (m) =>
       m.role !== "assistant"
         ? ""
-        : `${typeof m.content === "string" ? m.content : ""} ${(m.tool_calls ?? []).filter((c) => c.function?.name === "ask_user").map((c) => c.function.arguments).join(" ")}`;
+        : `${typeof m.content === "string" ? m.content : ""} ${(m.tool_calls ?? [])
+            .map((c) => ({ name: String(c.function?.name ?? "").split("<|")[0], args: c.function?.arguments ?? "" }))
+            // book_trip в прошлом ходе — оформление уже идёт (он сам спросил имена); ask_user — показанный вопрос
+            .map((c) => (c.name === "book_trip" ? "оформ" : c.name === "ask_user" ? c.args : ""))
+            .join(" ")}`;
     if (before.some((m) => rule.asked.test(shown(m)))) return undefined;
   }
   return {
