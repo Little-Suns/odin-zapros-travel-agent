@@ -113,7 +113,8 @@ test("findTickets: туда и обратно по возрастанию цен
   assert.equal(party.outs[0].price.amount, r.outs[0].price.amount * 3);
   assert.equal(party.backs[0].priceCovers.travelers, 3);
   assert.match(party.outs[0].title, /— 3 чел\.$/);
-  assert.match((await findTickets({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", guests: 2, children: 1 }, deps)).ask, /Сколько лет/);
+  assert.match((await findTickets({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", guests: 2, children: 1 }, deps)).ask, /Сколько лет ребёнку/);
+  assert.match((await findTickets({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", children: 2, childrenAges: [5] }, deps)).ask, /каждому из 2 детей/);
 });
 
 // Вдохновение: Анталья — тёплое море, Сочи — прохладное, Ереван — без моря, Шарм — 6 ч, Бангкок — 9 ч, у Дубая сбой погоды.

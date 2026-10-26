@@ -490,7 +490,8 @@ export async function findTickets(p = {}, deps = SOURCES) {
   if (bad) return bad;
   // Как в planTrip: ребёнок без возраста — сначала вопрос, а не билет на одного меньше (ревью Codex 2026-10-27).
   if ((p.children ?? 0) > (p.childrenAges ?? []).length) {
-    return { ask: "Сколько лет ребёнку? От возраста зависит билет.", problem: "children без childrenAges" };
+    const ask = p.children > 1 ? `Сколько лет каждому из ${p.children} детей? От возраста зависит билет.` : "Сколько лет ребёнку? От возраста зависит билет.";
+    return { ask, problem: "children без childrenAges" };
   }
   if (p.returnDate !== undefined && (!ISO_DAY.test(p.returnDate) || p.returnDate < p.dateFrom)) {
     return { problem: "returnDate — дата YYYY-MM-DD, не раньше выезда", say: "Не понял дату возвращения." };
