@@ -805,6 +805,17 @@ function handleEvent(evt){
 // --- живой канал: EventSource на приём, fetch на отправку (это два разных провала, не один) ---
 
 const sessionId = getOrCreateSessionId();
+// Постоянный id браузера — для памяти между разговорами (веха 13): прошлые условия агент предложит в новой вкладке.
+// localStorage, а не sessionStorage: переживает закрытие вкладки. Хранилище недоступно — память просто не работает.
+const userId = (() => {
+  try{
+    let id = localStorage.getItem('ozapros.userId');
+    if(!id){ id = 'web-' + makeId(); localStorage.setItem('ozapros.userId', id); }
+    return id;
+  }catch{
+    return undefined;
+  }
+})();
 let es = null;
 let reconnectAttempts = 0;
 let reconnectTimer = null;
@@ -850,7 +861,7 @@ async function sendMessage(text){
     const res = await fetch('/message', {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ sessionId, text: trimmed }),
+      body: JSON.stringify({ sessionId, text: trimmed, userId }),
     });
     if(!res.ok) throw new Error('http_' + res.status);
     // Обычно done уже пришёл по /stream. Но у потока нет буфера (контракт): если ход завершился,
