@@ -125,9 +125,10 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
   await live?.connected;
   const r = await post(sid, text, uid);
   // Статус сворачивается параллельно с ответом: зависшая правка Telegram не должна задерживать сам ответ.
-  const closing = live?.finish();
-  if (r.status === 409) return Promise.all([send(chatId, "Ещё собираю ответ на прошлое сообщение — подождите немного.", {}), closing]);
-  if (!r.ok) return Promise.all([send(chatId, "Не получилось связаться с агентом. Попробуйте ещё раз чуть позже.", {}), closing]);
+  // В фоне: ни ответ, ни подтверждение сообщения Telegram от неё не зависят — перезапуск не повторит отвеченный ход.
+  live?.finish().catch(() => {});
+  if (r.status === 409) return send(chatId, "Ещё собираю ответ на прошлое сообщение — подождите немного.", {});
+  if (!r.ok) return send(chatId, "Не получилось связаться с агентом. Попробуйте ещё раз чуть позже.", {});
   const { reply, question, package: pkg } = r.body;
   // Вопрос с вариантами: текст — question.text (в reply те же варианты пронумерованы для каналов без кнопок), варианты — кнопками.
   const options = question?.options?.length ? question.options : null;
@@ -136,7 +137,6 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
     ? { reply_markup: { keyboard: options.map((o) => [{ text: o }]), one_time_keyboard: true, resize_keyboard: true } }
     : { reply_markup: { remove_keyboard: true } };
   for (const [i, m] of messages.entries()) await send(chatId, m, i === messages.length - 1 ? keyboard : {});
-  await closing;
 }
 
 /** Нажатие inline-кнопки меню — как сообщение пользователя: новый разговор, пример запроса или «забудь». */
