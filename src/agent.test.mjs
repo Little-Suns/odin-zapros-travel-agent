@@ -1261,6 +1261,7 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
     ["Иван Петров, 12.03.2000", [{ name: "Иван Петров", birthDate: "1900-03-12" }], "четырёхзначный год — целиком"],
     ["Иван Петров, 12.03.00", [{ name: "Иван Петров", birthDate: "1900-03-12" }], "«00» — 2000, не 1900"],
     ["Иван Петров, 12.03.1990", [{ name: "Ивар Петров", birthDate: "1990-03-12" }], "«Ивар» — не падеж «Ивана»"],
+    ["Иван Петров и Анна Сидорова, оба 12.03.1990", [{ name: "Иван Сидоров", birthDate: "1990-03-12" }], "имя собрано из двух людей"],
   ]) {
     calls = 0;
     const r = await runTurn({ userText, history: askedNames, snapshot: loadSnapshot(), chat: named(travelers), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
@@ -1276,6 +1277,9 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   calls = 0;
   const r13 = await runTurn({ userText: "Әлихан Нұрланов, 12.03.1990", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Әлихан Нұрланов", birthDate: "1990-03-12" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.doesNotMatch(r13.history.findLast((m) => m.role === "tool").content, /не называл/, "казахские буквы");
+  calls = 0;
+  const r14 = await runTurn({ userText: "Петров Иван, 12.03.1990", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Иван Петров", birthDate: "1990-03-12" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r14.history.findLast((m) => m.role === "tool").content, /не называл/, "фамилия первой");
 });
 
 test("book_trip: ссылка на поиск с составом — по датам рождения, возраст на день вылета (ревью 2026-10-26)", async () => {
