@@ -728,7 +728,7 @@ test("suggestDestinationsTool: города и числа — из резуль�
   const ok = await suggestDestinationsTool({ from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true }, deps);
   assert.equal(ok.status, "ok");
   assert.match(ok.summary, /Анталья \(TR\).*20000 ₽.*море 24 °C/);
-  assert.match(ok.question, /Тёплое море \(от 24 °C\): 1 из 1\.[\s\S]*\*\*1\. Анталья \(TR\)\*\*\n[\s\S]*туда 4 ч, прямой[\s\S]*Куда едем\?$/);
+  assert.match(ok.question, /Тёплое море \(от 24 °C\): 1 из 1\.[\s\S]*\*\*1\. Анталья \(TR\)\*\*\n[\s\S]*туда 4 ч, прямой[\s\S]*Куда едем\? Для выбранного города соберу дорогу туда-обратно и жильё\.$/);
   assert.deepEqual(ok.options, ["Анталья"]);
   assert.match(ok.question, /цена билетов: https:\/\/www\.aviasales\.ru\/search\/MOW1011AYT17111/, "у цены — ссылка на источник");
   const down = await suggestDestinationsTool({ from: "Москва", departure: "2026-11", stayNights: 7 }, { cheapDestinations: async () => ({ problem: "HTTP 500", say: "Живой источник билетов не ответил." }) });
@@ -843,6 +843,11 @@ test("runTurn: suggest_destinations сам завершает ход вопро�
   assert.equal(calls, 1, "после выбора направлений модель второй раз не зовётся");
   assert.deepEqual(r.question.options, ["Аланья"]);
   assert.match(r.reply, /Аланья \(TR\)\*\*\n- 2026-11-22[\s\S]*Куда едем\?/);
+
+  // null в необязательном поле — «не задано», а не лимит «дороже null ₽», отсеивающий всё (живой чат 2026-10-26).
+  const nullChat = async () => ({ role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "suggest_destinations", arguments: JSON.stringify({ from: "Москва", departure: "2026-11", stayNights: 7, maxTicketsRub: null }) } }] });
+  const n = await runTurn({ userText: "куда-нибудь в ноябре", snapshot: loadSnapshot(), chat: nullChat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources });
+  assert.deepEqual(n.question?.options, ["Аланья"]);
 });
 
 test("planTripTool: «с ребёнком» без возраста — модель получает вопрос для ask_user, а не ошибку", async () => {
