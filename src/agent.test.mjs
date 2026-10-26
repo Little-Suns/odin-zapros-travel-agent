@@ -1230,3 +1230,21 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   const r2 = await runTurn({ userText: "а что посмотреть?", history: stale, snapshot: loadSnapshot(), chat: book, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.match(r2.history.findLast((m) => m.role === "tool").content, /прямой просьбе/, "давний вопрос «оформить?» оформление не открывает");
 });
+
+test("book_trip: ссылка на поиск с составом — по датам рождения, возраст на день вылета (ревью 2026-10-26)", async () => {
+  const leg = (id, departAt, arriveAt, url) => ({ id, title: `рейс ${id}`, transport: "plane", departAt, arriveAt, price: { amount: 5000, currency: "RUB" }, priceCovers: {}, sourceUrl: url, live: true });
+  const deps = {
+    liveSchedule: async () => ({ offers: [] }),
+    liveFlights: async (q) => ({ offers: [q.component === "transport_out" ? leg("o", `${q.date}T08:00:00+03:00`, `${q.date}T10:00:00+03:00`, "https://www.aviasales.ru/search/MOW2211KZN1?t=1") : leg("b", `${q.date}T16:00:00+03:00`, `${q.date}T18:00:00+03:00`, "https://www.aviasales.ru/search/KZN2411MOW1?t=2")] }),
+    liveLodging: async (q) => ({ offers: [{ id: "h", title: "Отель", price: { amount: 3000, currency: "RUB" }, privateRoom: true, priceCovers: { checkIn: q.checkIn, checkOut: "2026-11-24" }, sourceUrl: "https://ostrovok.ru/h", live: true }] }),
+    findCity: async () => ({ coordinates: { lat: 55.8, lon: 49.1 } }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ problem: "тест", say: "нет тарифа" }),
+    placesForGoal: async () => ({ places: [] }),
+  };
+  const plan = await planTripTool({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2, guests: 1, children: 1, childrenAges: [7] }, deps, "web:party");
+  const code = plan.summary.match(/\[([A-Z2-9]{6}-1)\]/)[1];
+  // В заказе оба оказались взрослыми — ссылка на двух взрослых, а не «взрослый и ребёнок» из плана.
+  const order = bookTripTool({ code, travelers: [{ name: "Иван Петров", birthDate: "1990-03-12" }, { name: "Анна Петрова", birthDate: "2000-01-01" }] }, { today: "2026-10-26", sessionId: "web:party" });
+  assert.match(order.final, /Купить: https:\/\/www\.aviasales\.ru\/search\/MOW2211KZN200\?t=1/);
+});

@@ -14,7 +14,7 @@ import { searchOffers, priceRub } from "./snapshot.mjs";
 import { pricePackage, comparePackages } from "./pricing.mjs";
 import { DAY_MS, departureBoard, isIsoDate, nearbyDates, PLACE_GOALS, placesForGoal, routeCost } from "./sources.mjs";
 import { liveFlights, liveLodging, liveSchedule, liveScheduleAbroad } from "./live.mjs";
-import { checkConnections, findTickets, LIVE_SOURCES, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
+import { aviasalesForParty, checkConnections, findTickets, LIVE_SOURCES, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
 
 // Защита от зацикливания, а не норма. Цель PRD «полный пакет не больше чем за 3 уточнения» мерит прогон
 // (scenarios/eval.mjs). Жёсткий запрет на четвёртый вопрос заставлял агента угадывать там, где по правилам
@@ -1171,7 +1171,12 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
     const o = trips.get(`order:${c}`);
     if (o && !o.replacedBy && o.sessionId === sessionId) replaced = o;
   }
-  const line = (label, o, extra = "") => (o ? `${label}: ${o.title} — ${rubText(o.price.amount)}${extra}. Купить: ${o.sourceUrl}` : null);
+  // Ссылка на поиск с составом — по датам рождения из заказа, возраст на день вылета: план мог считать ребёнка иначе
+  // (ревью 2026-10-26).
+  const ageAt = (birth, day) => Number(day.slice(0, 4)) - Number(birth.slice(0, 4)) - (day.slice(5, 10) < birth.slice(5, 10) ? 1 : 0);
+  const ages = people.map((t) => ageAt(t.birthDate, v.out.departAt.slice(0, 10)));
+  const buyUrl = (o) => (n > 1 ? aviasalesForParty(o.sourceUrl, 0, ages) : null) ?? o.sourceUrl;
+  const line = (label, o, extra = "") => (o ? `${label}: ${o.title} — ${rubText(o.price.amount)}${extra}. Купить: ${buyUrl(o)}` : null);
   // Ссылки на билеты — поиск на одного пассажира (формат на нескольких не проверен): цена в заказе — за всех.
   const perSeat = (o) =>
     n === 1 ? "" : /поиск на ваш состав/.test(o?.note ?? "") ? ` (ссылка — поиск на ваш состав; в заказе цена места × ${n})` : ` (ссылка — поиск на одного пассажира, в заказе цена места × ${n})`;
