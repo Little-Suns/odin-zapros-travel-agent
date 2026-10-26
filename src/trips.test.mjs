@@ -319,3 +319,10 @@ test("planTrip: сбой источника дороги — причиной в
   const missing = await planTrip({ from: "Шанхай", to: "Ханчжоу", dateFrom: "2026-11-05", stayNights: 2, transport: ["train"] }, { ...deps, liveChinaTrains: async () => ({ problem: "404", notFound: true, say: "У trip.com нет поездов на этом маршруте." }) });
   assert.doesNotMatch(missing.checked[0], /не ответили/, "маршрута нет — не сбой");
 });
+
+test("planTrip: прошедшая дата — подсказка про ближайший такой день, а не поиск в прошлом (метрики 2026-10-26)", async () => {
+  const year = Number(new Date().toISOString().slice(0, 4));
+  const r = await planTrip({ from: "Екатеринбург", to: "Казань", dateFrom: `${year - 1}-01-02`, stayNights: 5 }, { today: () => `${year}-10-26` });
+  assert.match(r.problem, /уже прошла/);
+  assert.match(r.say, new RegExp(`это ${year + 1}-01-02`));
+});

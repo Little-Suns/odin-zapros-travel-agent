@@ -16,6 +16,8 @@ const inWindow = (iso, notBefore, notAfter) =>
 export const LIVE_SOURCES = {
   liveFlights, liveLodging, liveSchedule, nearestForeignCities, placesForGoal, findCity, liveTaxi, airportCoordinates, cheapDestinations, weatherFor,
   liveRoundTrips, liveChinaTrains,
+  // «Сегодня» — зависимостью: тесты с подставными источниками живут на фиксированных датах и проверку прошлого не проходят.
+  today: () => new Date().toISOString().slice(0, 10),
 };
 
 // Откуда и куда едет такси: аэропорт — по коду из справочника; вокзал и автовокзал — центр города с пометкой,
@@ -68,12 +70,19 @@ function legFinder(deps) {
   };
 }
 
-function checkPlace(p) {
+function checkPlace(p, today = null) {
   if (typeof p.from !== "string" || !p.from.trim()) return { problem: "from — нужен город отправления", say: "Не понял, откуда ехать." };
   if (!p.to && p.abroadOnly !== true) return { problem: "нужен to или abroadOnly", say: "Не понял, куда ехать." };
   const dateTo = p.dateTo ?? p.dateFrom;
   if (!ISO_DAY.test(p.dateFrom ?? "") || !ISO_DAY.test(dateTo ?? "") || dateTo < p.dateFrom) {
     return { problem: "dateFrom/dateTo — даты YYYY-MM-DD, dateTo не раньше dateFrom", say: "Не понял даты выезда." };
+  }
+  // Прошедшая дата — почти всегда не тот год: «на новогодние» в октябре модель отправила в январь прошедшего года и ходила
+  // по кругу без цен (метрики 2026-10-26). Подсказываем ближайший такой день, а не молча ищем в прошлом.
+  if (today && dateTo < today) {
+    let next = p.dateFrom;
+    while (next < today) next = `${Number(next.slice(0, 4)) + 1}${next.slice(4)}`;
+    return { problem: `dateFrom ${p.dateFrom} уже прошла`, say: `Дата ${p.dateFrom} уже прошла — если имелись в виду ближайшие, это ${next}; поправь год во всех датах и повтори.` };
   }
   return null;
 }
@@ -195,7 +204,7 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
 }
 
 export async function planTrip(p = {}, deps = LIVE_SOURCES) {
-  const bad = checkPlace(p);
+  const bad = checkPlace(p, await deps.today?.());
   if (bad) return bad;
   const { from, returnDate, stayNights, guests = 1, childrenAges = [], withPets = false, freeCancellation = false, breakfast = false } = p;
   // Решение автора 2026-10-26: «с ребёнком» — сначала возраст (от него билеты и место в номере), номер — только отдельный.
@@ -371,7 +380,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
  * Успех: { outs, backs, unpriced, checked, days }. Неудача: { problem, say }.
  */
 export async function findTickets(p = {}, deps = LIVE_SOURCES) {
-  const bad = checkPlace(p);
+  const bad = checkPlace(p, await deps.today?.());
   if (bad) return bad;
   if (p.returnDate !== undefined && (!ISO_DAY.test(p.returnDate) || p.returnDate < p.dateFrom)) {
     return { problem: "returnDate — дата YYYY-MM-DD, не раньше выезда", say: "Не понял дату возвращения." };
