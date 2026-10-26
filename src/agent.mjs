@@ -2152,7 +2152,7 @@ export function memoryText(facts) {
 
 // Промпт-инъекция: название отеля или места может «попросить» модель стереть память, оформить или поменять заказ
 // (ревью Codex 2026-10-26). Такие инструменты код выполняет, только если об этом говорит сообщение пользователя;
-// оформлению хватает и ответа на вопрос агента «оформить?» — но только если это непосредственно прошлая реплика: давний
+// оформлению хватает и ответа на вопрос агента «оформить?» — но только из непосредственно прошлого хода агента: давний
 // вопрос не должен открывать оформление по указке источника (ревью 2026-10-26).
 const INTENT = {
   forget_me: { user: /забуд|забыть|удал|сотр|стер/i },
@@ -2163,8 +2163,11 @@ function unrequested(name, userText, convo) {
   const rule = INTENT[name];
   if (!rule || rule.user.test(userText)) return undefined;
   if (rule.asked) {
-    const before = convo.slice(0, convo.findLastIndex((m) => m.role === "user")).slice(-1);
-    if (before.some((m) => rule.asked.test(typeof m.content === "string" ? m.content : JSON.stringify(m.tool_calls ?? "")))) return undefined;
+    // Предыдущий ход агента целиком: у ask_user вопрос — в аргументах вызова, а результат в истории ужат до summary.
+    const last = convo.findLastIndex((m) => m.role === "user");
+    const prev = convo.slice(0, last).findLastIndex((m) => m.role === "user");
+    const before = convo.slice(prev + 1, last);
+    if (before.some((m) => rule.asked.test(`${typeof m.content === "string" ? m.content : ""} ${JSON.stringify(m.tool_calls ?? "")}`))) return undefined;
   }
   return {
     status: "error",

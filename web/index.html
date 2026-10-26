@@ -895,7 +895,7 @@ async function sendMessage(text){
       body: JSON.stringify({ sessionId, text: trimmed }),
     });
     // Вход истёк: переписку с экрана убираем сразу — в эту вкладку может войти другой аккаунт (ревью 2026-10-26).
-    if(res.status === 401){ setTurnActive(false); threadEl.replaceChildren(); signedOut('Сессия входа закончилась — войдите снова.'); return; }
+    if(res.status === 401){ setTurnActive(false); threadEl.replaceChildren(); currentTurn = null; signedOut('Сессия входа закончилась — войдите снова.'); return; }
     if(!res.ok) throw new Error('http_' + res.status);
     // Обычно done уже пришёл по /stream. Но у потока нет буфера (контракт): если ход завершился,
     // пока EventSource переподключался, done потерян — тогда ответ берём из тела POST.
