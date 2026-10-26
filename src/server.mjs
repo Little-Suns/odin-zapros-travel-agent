@@ -87,7 +87,12 @@ const upsertTripStmt = db.prepare(`
   INSERT INTO trip_store (key, value, updated_at) VALUES (?, ?, ?)
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
 `);
-const deleteStaleVariantsStmt = db.prepare("DELETE FROM trip_store WHERE key LIKE 'variant:%' AND updated_at < ? AND substr(key, 9) NOT IN (SELECT substr(key, 7) FROM trip_store WHERE key LIKE 'order:%')");
+// Вариант живёт, пока жива его сессия (она стирается через сутки молчания), а оформленный — пока жив заказ.
+const deleteStaleVariantsStmt = db.prepare(`
+  DELETE FROM trip_store WHERE key LIKE 'variant:%'
+    AND json_extract(value, '$.sessionId') NOT IN (SELECT id FROM sessions)
+    AND substr(key, 9) NOT IN (SELECT substr(key, 7) FROM trip_store WHERE key LIKE 'order:%')
+`);
 useTripStore({
   get(key) {
     try {
@@ -129,7 +134,7 @@ function saveSession(sessionId, history, problems) {
 function cleanupStaleSessions() {
   const cutoff = Date.now() - SESSION_TTL_MS;
   const { changes } = deleteStaleStmt.run(cutoff);
-  deleteStaleVariantsStmt.run(cutoff); // оформленные варианты остаются — по ним меняют даты
+  deleteStaleVariantsStmt.run(); // после сессий: варианты стёртых сессий, кроме оформленных — по ним меняют даты
   if (changes > 0) console.log(`подчищено неактивных сессий: ${changes}`);
 }
 

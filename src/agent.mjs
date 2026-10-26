@@ -1255,6 +1255,7 @@ export async function manageOrderTool(args, deps, sessionId = null) {
       );
     }
     case "change_dates": {
+      if (o.replacedBy) return { status: "error", summary: `Заказ ${o.number} уже заменён заказом ${o.replacedBy}`, next: `Повтори manage_order с order = ${o.replacedBy}` };
       if (!Number.isInteger(args?.shiftDays) || args.shiftDays === 0) return { status: "error", summary: "На сколько дней сдвинуть?", next: "Спроси через ask_user и повтори с shiftDays" };
       if (!trips.get(`variant:${o.code}`)) return { status: "error", summary: "Вариант заказа устарел — пересобрать по нему нельзя", next: "Собери поездку на новые даты через plan_trip с полными условиями" };
       const r = await planTripTool({ rebuildOf: o.code, shiftDays: args.shiftDays }, deps, sessionId);
