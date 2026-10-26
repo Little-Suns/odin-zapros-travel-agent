@@ -1290,6 +1290,9 @@ export async function manageOrderTool(args, deps, sessionId = null) {
 
 export async function findTicketsTool(args, deps) {
   const result = await findTickets(args ?? {}, deps);
+  if (result.ask) {
+    return { status: "warning", summary: result.ask, next: "Задай этот вопрос через ask_user с allowFreeText: true и повтори find_tickets с childrenAges из ответа", problem: result.problem };
+  }
   if (result.problem) {
     return { status: "error", summary: result.say, next: "Проверь параметры по схеме и повтори один раз", problem: result.problem };
   }
@@ -1835,7 +1838,13 @@ export const TASK_TOOLS = [
       description: "Только дорога: поезда, автобусы и самолёты туда в окне дат и, если есть returnDate, обратно. Самые дешёвые с ценой; без цены — отдельно.",
       parameters: {
         type: "object",
-        properties: { ...TRIP_WHERE, returnDate: { type: "string", description: "Дата выезда обратно, YYYY-MM-DD, если нужен обратный путь" } },
+        properties: {
+          ...TRIP_WHERE,
+          returnDate: { type: "string", description: "Дата выезда обратно, YYYY-MM-DD, если нужен обратный путь" },
+          guests: { type: "integer", minimum: 1, maximum: 6, description: "Число взрослых; по умолчанию 1" },
+          children: { type: "integer", minimum: 0, maximum: 4, description: "Сколько детей едет, даже если возраст не назван" },
+          childrenAges: { type: "array", items: { type: "integer", minimum: 0, maximum: 17 }, maxItems: 4, description: "Возраст каждого ребёнка — билет на каждого" },
+        },
         required: ["from", "dateFrom"],
         additionalProperties: false,
       },
