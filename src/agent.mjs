@@ -2309,7 +2309,7 @@ function unnamedCity(name, args, convo) {
 }
 
 // Путешественников за пользователя не выдумываем (живой прогон 2026-10-27: на «как удобнее» модель сама вписала
-// «Иван Иванов, 1990-01-01»). Путешественник принимается, только если в одном сообщении пользователя перед его датой
+// «Иван Иванов, 1990-01-01»). Путешественник принимается, только если в сообщениях пользователя перед его датой
 // рождения (дд.мм.гггг, дд.мм.гг, ГГГГ-ММ-ДД, «12 марта 1990») и после предыдущей даты есть каждое слово имени — целиком
 // или с другим окончанием: «Анну», «Петра» (ревью Codex 2026-10-27). Беглую гласную («Павла») не узнаём — агент переспросит.
 const MONTHS = ["январ", "феврал", "март", "апрел", "ма[йя]", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр"];
@@ -2336,7 +2336,8 @@ const sameWord = (a, b) => {
 function unsaidTravelers(name, args, convo) {
   if (name !== "book_trip" || !Array.isArray(args?.travelers)) return undefined;
   const norm = (t) => String(t ?? "").toLowerCase().replace(/ё/g, "е");
-  const said = convo.filter((m) => m.role === "user").flatMap((m) => saidTravelers(norm(m.content)));
+  // Сообщения подряд: агент мог спросить имя и дату по отдельности (ревью Codex 2026-10-27).
+  const said = saidTravelers(convo.filter((m) => m.role === "user").map((m) => norm(m.content)).join("\n"));
   const unsaid = args.travelers.filter((t) => {
     const words = norm(t?.name).split(/[\s-]+/).filter((w) => w.length >= 2);
     const [y, m, d] = String(t?.birthDate ?? "").split("-");

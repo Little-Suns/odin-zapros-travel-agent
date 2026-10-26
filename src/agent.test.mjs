@@ -1264,6 +1264,10 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
     const r = await runTurn({ userText, history: askedNames, snapshot: loadSnapshot(), chat: named(travelers), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
     assert.match(r.history.findLast((m) => m.role === "tool").content, /не называл/, why);
   }
+  calls = 0;
+  const nameFirst = [...askedNames, { role: "user", content: "Пётр Сидоров" }, { role: "assistant", content: "Дата рождения?" }];
+  const r11 = await runTurn({ userText: "03.04.1988", history: nameFirst, snapshot: loadSnapshot(), chat: named([{ name: "Пётр Сидоров", birthDate: "1988-04-03" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r11.history.findLast((m) => m.role === "tool").content, /не называл/, "имя и дата в разных ответах");
 });
 
 test("book_trip: ссылка на поиск с составом — по датам рождения, возраст на день вылета (ревью 2026-10-26)", async () => {
