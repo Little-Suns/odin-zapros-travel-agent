@@ -2159,6 +2159,16 @@ const INTENT = {
   manage_order: { user: /заезд|засел|перенес|сдвин|дат[аыу]|напомн|трансфер|такси|заказ|статус|oz-/i },
   book_trip: { user: /оформ|бер[уё]|возьм|купи|брон|заказ|давай|^\s*(да|ок|ага|конечно)\b|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/i, asked: /оформ/i },
 };
+// Удачный ответ book_trip с вопросом об именах — по разобранному статусу и началу summary, а не по подстроке где угодно:
+// код варианта в тексте ошибки мог бы её подделать (ревью 2026-10-26).
+function askedForTravelers(content) {
+  try {
+    const r = JSON.parse(content);
+    return r?.status === "ok" && /^Для оформления нужны имена/.test(r.summary ?? "");
+  } catch {
+    return false;
+  }
+}
 function unrequested(name, userText, convo) {
   const rule = INTENT[name];
   if (!rule || rule.user.test(userText)) return undefined;
@@ -2172,7 +2182,7 @@ function unrequested(name, userText, convo) {
     // book_trip, который сам спросил имена и даты рождения, — оформление уже идёт; отказ или готовый заказ — нет.
     const shown = (m) =>
       m.role === "tool"
-        ? String(m.name ?? "").split("<|")[0] === "book_trip" && /Для оформления нужны имена/.test(String(m.content)) ? "оформ" : ""
+        ? String(m.name ?? "").split("<|")[0] === "book_trip" && askedForTravelers(m.content) ? "оформ" : ""
         : m.role !== "assistant"
           ? ""
           : `${typeof m.content === "string" ? m.content : ""} ${(m.tool_calls ?? [])
