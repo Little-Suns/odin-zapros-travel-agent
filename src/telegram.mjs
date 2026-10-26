@@ -6,6 +6,9 @@
 //   node --env-file=.env src/server.mjs      — сервер агента
 //   node --env-file=.env src/telegram.mjs    — бот; адрес сервера — AGENT_URL, по умолчанию http://localhost:3000
 import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const TG = "https://api.telegram.org/bot";
 const LIMIT = 4096; // предел длины сообщения Telegram
@@ -71,7 +74,9 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
     session(chatId, true);
     return send(chatId, "Начинаем новый разговор. Опишите поездку.", { reply_markup: { remove_keyboard: true } });
   }
-  const r = await post(session(chatId), text, msg.from?.id !== undefined ? userId(msg.from.id) : undefined);
+  // Память — только в личном чате: в группе разговор общий, и чужие прошлые условия увидели бы все (ревью 2026-10-26).
+  const personal = msg.chat.type === "private" && msg.from?.id !== undefined;
+  const r = await post(session(chatId), text, personal ? userId(msg.from.id) : undefined);
   if (r.status === 409) return send(chatId, "Ещё собираю ответ на прошлое сообщение — подождите немного.", {});
   if (!r.ok) return send(chatId, "Не получилось связаться с агентом. Попробуйте ещё раз чуть позже.", {});
   const { reply, question, package: pkg } = r.body;
@@ -131,12 +136,27 @@ async function main() {
       return { ok: false, status: 0, body: null };
     }
   };
-  // Разговор чата: после /new — новый sessionId. ponytail: в памяти процесса — после перезапуска бота чат вернётся
-  // к разговору по умолчанию, а сервер всё равно хранит историю сутки.
-  const sessions = new Map();
+  // Разговор чата: после /new — новый sessionId. Хранится в data/ — иначе после перезапуска бота «новый» разговор
+  // вернулся бы к старой истории, которую сервер держит сутки (ревью 2026-10-26).
+  const file = join(dirname(fileURLToPath(import.meta.url)), "..", "data", "telegram-sessions.json");
+  let saved = {};
+  try {
+    saved = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    // нет файла или битый — все чаты в разговоре по умолчанию
+  }
+  const sessions = new Map(Object.entries(saved));
   const session = (chatId, fresh = false) => {
-    if (fresh) sessions.set(chatId, `tg:${chatId}:${Date.now()}`);
-    return sessions.get(chatId) ?? `tg:${chatId}`;
+    if (fresh) {
+      sessions.set(String(chatId), `tg:${chatId}:${Date.now()}`);
+      try {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, JSON.stringify(Object.fromEntries(sessions)));
+      } catch (e) {
+        console.error(`разговоры чатов не сохранены: ${e.message}`);
+      }
+    }
+    return sessions.get(String(chatId)) ?? `tg:${chatId}`;
   };
   // Сообщения одного чата — по очереди (сервер всё равно не начнёт второй ход, пока идёт первый), разных чатов — параллельно.
   const queues = new Map();
