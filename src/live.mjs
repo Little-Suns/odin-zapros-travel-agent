@@ -318,15 +318,17 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   const tomorrow = new Date(Date.parse(today) + DAY_MS).toISOString().slice(0, 10);
   // Текущий месяц после 22-го: выборка пуста, но завтра ещё можно уехать (ревью 2026-10-26).
   // «Любые даты до 1 января» — выборка по всем месяцам от departure до departureUntil (Telegram 2026-10-26).
-  // ponytail: не больше 4 месяцев — 16 запросов кэша; шире — пусть сузят.
+  // Не больше 4 месяцев — 16 запросов кэша; шире — причина, а не молча обрезанный диапазон.
   const months = [departure.slice(0, 7)];
   if (isIsoDate(departureUntil ?? "")) {
-    while (months.length < 4 && months.at(-1) < departureUntil.slice(0, 7)) {
+    while (months.at(-1) < departureUntil.slice(0, 7)) {
       const [y, m] = months.at(-1).split("-").map(Number);
       months.push(m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`);
     }
+    if (months.length > 4) return { problem: "диапазон выезда больше 4 месяцев", say: "Это больше четырёх месяцев — назовите диапазон покороче, например «в ноябре–декабре»." };
   }
-  const sample = [...months.flatMap((mo) => MONTH_DEPARTURE_DAYS.map((d) => `${mo}-${d}`)), ...(tomorrow.startsWith(departure) ? [tomorrow] : [])];
+  // Названный день начала диапазона — тоже в выборке, а не только 1, 8, 15 и 22 (ревью 2026-10-26).
+  const sample = [...months.flatMap((mo) => MONTH_DEPARTURE_DAYS.map((d) => `${mo}-${d}`)), ...(departure.length === 10 ? [departure] : []), ...(tomorrow.startsWith(departure) ? [tomorrow] : [])];
   const fromDay = departure.length === 7 ? `${departure}-01` : departure;
   const days =
     departure.length === 10 && !departureUntil

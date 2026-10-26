@@ -549,12 +549,28 @@ export async function suggestDestinations(p = {}, deps = LIVE_SOURCES) {
 
   // Погода — на общее окно запроса: «в ноябре» — весь месяц, конкретный день — даты поездки; так она считается пачкой.
   // Тёплое море решает порядок, поэтому его проверяем у всех кандидатов, а воздух — только у показанных.
+  // Погода — на месяц самого варианта: при «любые до 1 января» декабрьский рейс не должен получить октябрьское море
+  // (ревью 2026-10-26). Без диапазона — одно окно на всех, как раньше.
   const window = windowOf(p.departure, p.stayNights);
+  const weatherFor = async (items, only) => {
+    if (!p.departureUntil) return weatherOf(deps, items, window, only);
+    const out = new Array(items.length);
+    const groups = new Map();
+    items.forEach((d, i) => {
+      const month = d.departAt?.slice(0, 7) ?? p.departure.slice(0, 7);
+      groups.set(month, [...(groups.get(month) ?? []), i]);
+    });
+    for (const [month, idx] of groups) {
+      const got = await weatherOf(deps, idx.map((i) => items[i]), windowOf(month, p.stayNights), only);
+      idx.forEach((i, k) => (out[i] = got[k]));
+    }
+    return out;
+  };
   const limit = p.limit ?? 5;
   const wantSea = p.warmSea === true;
   let list = pool.slice(0, wantSea ? SEA_CANDIDATES : limit).map((d) => ({ ...d, weather: {} }));
   if (wantSea) {
-    const sea = await weatherOf(deps, list, window, "sea");
+    const sea = await weatherFor(list, "sea");
     list.forEach((d, i) => (d.weather.sea = sea[i].sea));
     // c: null без problem — Marine ответил, что моря нет; сбой сервиса — не повод выбрасывать направление.
     list = drop(list, (d) => d.weather.sea.problem || d.weather.sea.c !== null, "моря нет");
@@ -562,7 +578,7 @@ export async function suggestDestinations(p = {}, deps = LIVE_SOURCES) {
     list.sort((a, b) => visaRank(a) - visaRank(b) || group(a) - group(b) || a.priceRub - b.priceRub);
     list = list.slice(0, limit);
   }
-  const air = await weatherOf(deps, list, window, "air");
+  const air = await weatherFor(list, "air");
   list.forEach((d, i) => (d.weather.air = air[i].air));
   const destinations = list.map((d) => ({ ...d, why: whyOf(d, { limitH, wantSea }), ...(wantSea ? { warmSea: d.weather.sea.c >= WARM_SEA_C } : {}) }));
   return { destinations, checked };
