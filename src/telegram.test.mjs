@@ -1,7 +1,7 @@
 // Самопроверка Telegram-адаптера без сети: сервер и Telegram подменены.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunks, handleMessage, packageText, START_TEXT } from "./telegram.mjs";
+import { chunks, handleMessage, packageText, stampText, START_TEXT } from "./telegram.mjs";
 
 const sent = () => {
   const log = [];
@@ -14,15 +14,16 @@ test("telegram: ответ сервера — текстом, пакет — о�
   const pkg = {
     totalRub: 17977,
     breakdown: [
-      { component: "transport_out", title: "рейс DP 6843", rub: 12796, checkedAt: "2026-10-25T10:00:00Z", sourceUrl: "https://aviasales.ru/x" },
+      { component: "transport_out", title: "рейс DP 6843", rub: 12796, checkedAt: "2026-10-25", sourceUrl: "https://aviasales.ru/x" },
       { component: "lodging", title: "Дюжина", rub: 4000, checkedAt: "2026-10-26T15:04:00Z", sourceUrl: "https://ostrovok.ru/h" },
     ],
+    reference: [{ component: "day_plan", title: "Кремль", sourceUrl: "https://osm.org/k" }],
   };
   await handleMessage({ chat: { id: 42 }, text: " В Казань " }, { post: async (...a) => (asked.push(a), { ok: true, status: 200, body: { reply: "Варианты", package: pkg } }), send });
   assert.deepEqual(asked, [["tg:42", "В Казань"]]);
   assert.equal(log[0].text, "Варианты");
   assert.equal(log[1].text, packageText(pkg));
-  assert.match(log[1].text, /^Пакет поездки\n\nДорога туда: рейс DP 6843 — 12\s796 ₽ \(проверено 25\.10\)\nПроверить сейчас: https:\/\/aviasales\.ru\/x\n\nЖильё: Дюжина — 4\s000 ₽ \(проверено 26\.10\)[\s\S]*Итого: 17\s977 ₽$/);
+  assert.match(log[1].text, /^Пакет поездки\n\nДорога туда: рейс DP 6843 — 12\s796 ₽ \(кэш обновлён 25\.10\)\nПроверить сейчас: https:\/\/aviasales\.ru\/x\n\nЖильё: Дюжина — 4\s000 ₽ \(проверено 26\.10, 18:04 МСК\)[\s\S]*\n\nИтого: 17\s977 ₽\n\nСправочно:\n\nПлан: Кремль — вне суммы\nПроверить сейчас: https:\/\/osm\.org\/k$/);
   assert.deepEqual(log[1].extra, { reply_markup: { remove_keyboard: true } }, "без вопроса прежние кнопки убираются");
 });
 
@@ -46,4 +47,10 @@ test("telegram: длинный ответ режется по абзацам в 
   assert.deepEqual(chunks("а\n\nб\n\nв", 4), ["а\n\nб", "в"]);
   assert.deepEqual(chunks("абвгде", 4), ["абвг", "де"], "абзац длиннее предела режется");
   assert.deepEqual(chunks(""), []);
+});
+
+test("telegram: метка свежести цены как в веб-карточке", () => {
+  assert.equal(stampText("2026-10-25"), "кэш обновлён 25.10");
+  assert.equal(stampText("2026-10-26T15:04:00Z"), "проверено 26.10, 18:04 МСК");
+  assert.equal(stampText(undefined), "");
 });
