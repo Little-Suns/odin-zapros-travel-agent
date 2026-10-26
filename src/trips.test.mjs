@@ -325,4 +325,8 @@ test("planTrip: прошедшая дата — подсказка про бли
   const r = await planTrip({ from: "Екатеринбург", to: "Казань", dateFrom: `${year - 1}-01-02`, stayNights: 5 }, { today: () => `${year}-10-26` });
   assert.match(r.problem, /уже прошла/);
   assert.match(r.say, new RegExp(`это ${year + 1}-01-02`));
+  const asked = [];
+  const deps = { today: () => `${year}-10-26`, liveSchedule: async (q) => (asked.push(q.date), { offers: [] }), liveFlights: async () => ({ offers: [] }) };
+  await planTrip({ from: "Москва", to: "Казань", dateFrom: `${year}-10-25`, dateTo: `${year}-10-27`, stayNights: 1 }, deps);
+  assert.deepEqual([...new Set(asked)], [`${year}-10-26`, `${year}-10-27`], "окно, начатое вчера, ищется с сегодняшнего дня");
 });

@@ -204,7 +204,8 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
 }
 
 export async function planTrip(p = {}, deps = LIVE_SOURCES) {
-  const bad = checkPlace(p, await deps.today?.());
+  const today = await deps.today?.();
+  const bad = checkPlace(p, today);
   if (bad) return bad;
   const { from, returnDate, stayNights, guests = 1, childrenAges = [], withPets = false, freeCancellation = false, breakfast = false } = p;
   // Решение автора 2026-10-26: «с ребёнком» — сначала возраст (от него билеты и место в номере), номер — только отдельный.
@@ -216,7 +217,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
   if (returnDate !== undefined ? !ISO_DAY.test(returnDate) || returnDate < p.dateFrom : !Number.isInteger(stayNights) || stayNights < 0 || stayNights > 14) {
     return { problem: "нужен stayNights (целое 0–14) или returnDate (YYYY-MM-DD, не раньше выезда)", say: "Не понял, на сколько поездка." };
   }
-  const days = windowDays(p);
+  const days = windowDays(p).filter((d) => !today || d >= today); // окно, начатое в прошлом, — с сегодняшнего дня
   const near = await destinations(p, deps);
   if (near.problem) return { problem: near.problem, say: near.say };
 
@@ -380,12 +381,13 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
  * Успех: { outs, backs, unpriced, checked, days }. Неудача: { problem, say }.
  */
 export async function findTickets(p = {}, deps = LIVE_SOURCES) {
-  const bad = checkPlace(p, await deps.today?.());
+  const today = await deps.today?.();
+  const bad = checkPlace(p, today);
   if (bad) return bad;
   if (p.returnDate !== undefined && (!ISO_DAY.test(p.returnDate) || p.returnDate < p.dateFrom)) {
     return { problem: "returnDate — дата YYYY-MM-DD, не раньше выезда", say: "Не понял дату возвращения." };
   }
-  const days = windowDays(p);
+  const days = windowDays(p).filter((d) => !today || d >= today); // окно, начатое в прошлом, — с сегодняшнего дня
   const near = await destinations(p, deps);
   if (near.problem) return { problem: near.problem, say: near.say };
   const legs = legFinder(deps);
