@@ -57,7 +57,10 @@ function legFinder(deps) {
           priced: [...(ground.offers ?? []), ...(air.offers ?? []), ...(china.offers ?? [])].filter((o) => rub(o) !== null).sort((a, b) => rub(a) - rub(b)),
           unpriced: (ground.offers ?? []).filter((o) => rub(o) === null),
           // Сбой источника — не «рейсов нет»: причина доходит до «Проверено и отсеяно» (ревью 2026-10-26).
-          failed: [ground, air, china].filter((r) => r?.problem).map((r) => r.say ?? r.problem),
+          // «Маршрута нет» (notFound) — не сбой; у каждого источника — свои виды транспорта (Расписания — все).
+          failed: [[ground, null], [air, ["plane"]], [china, ["train"]]]
+            .filter(([r]) => r?.problem && !r.notFound)
+            .map(([r, modes]) => ({ say: r.say ?? r.problem, modes })),
         })),
       );
     }
@@ -217,7 +220,7 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     const failed = new Set();
     for (const date of days) {
       const { priced, unpriced, failed: down } = await legs({ from, to: city.name, date, component: "transport_out" });
-      for (const say of down) failed.add(say);
+      for (const f of down) if (!f.modes || f.modes.some((m) => modeOk({ transport: m }, p.transport))) failed.add(f.say);
       noPrice.push(...unpriced.filter((o) => modeOk(o, p.transport) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter)));
       outs.push(
         ...priced
@@ -389,7 +392,7 @@ export async function findTickets(p = {}, deps = LIVE_SOURCES) {
       const ok = r.priced.filter((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter));
       outs.push(...ok);
       unpriced.push(...r.unpriced);
-      for (const say of r.failed) failed.add(say);
+      for (const f of r.failed) if (!f.modes || f.modes.some((m) => modeOk({ transport: m }, p.transport))) failed.add(f.say);
       found += ok.length;
     }
     if (found === 0) checked.push(`${city.name}: дороги туда с ценой на ${days.join(", ")} нет${failed.size > 0 ? `; не ответили источники: ${[...failed].join("; ")}` : ""}`);
