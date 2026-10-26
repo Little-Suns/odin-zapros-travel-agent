@@ -1096,6 +1096,8 @@ test("память между разговорами: условия — из п
   ];
   assert.deepEqual(rememberedFacts(history), { from: "Москва", guests: 2, withPets: true, childrenAges: [6] }, "пересборка без from не стирает условия");
   assert.equal(rememberedFacts([call("plan_trip", { from: "Казань" }), call("forget_me", {})]), null);
+  assert.deepEqual(rememberedFacts([call("plan_trip", { from: "Казань", guests: 1 })], { from: "Москва", guests: 2, withPets: true }), { from: "Казань", guests: 1 }, "новая поездка без собаки собаку не наследует");
+  assert.deepEqual(rememberedFacts([call("plan_trip", { rebuildOf: "ABCDEF-1", withPets: true })], { from: "Москва", guests: 2 }), { from: "Москва", guests: 2, withPets: true }, "пересборка дополняет профиль");
 
   let system = "";
   const r = await runTurn({
