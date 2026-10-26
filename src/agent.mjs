@@ -2325,7 +2325,8 @@ function saidTravelers(text) {
     // Двузначный год — ближайший прошедший: «90» — 1990, «05» — 2005; иначе «00» разрешил бы и 1900 (ревью Codex 2026-10-27).
     const year = y.length === 4 ? y : `${Number(y) <= new Date().getFullYear() % 100 ? 20 : 19}${y}`;
     people.push({ words: text.slice(from, m.index).match(/\p{L}+/gu) ?? [], day: Number(d), month: Number(mo), year });
-    from = m.index + m[0].length;
+    // Дата этого года и позже — скорее дата поездки: имя до неё остаётся при следующей дате (ревью Codex 2026-10-27).
+    if (Number(year) < new Date().getFullYear()) from = m.index + m[0].length;
   }
   return people;
 }

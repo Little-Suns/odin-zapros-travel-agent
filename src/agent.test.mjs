@@ -1280,6 +1280,9 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   calls = 0;
   const r14 = await runTurn({ userText: "Петров Иван, 12.03.1990", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Иван Петров", birthDate: "1990-03-12" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.doesNotMatch(r14.history.findLast((m) => m.role === "tool").content, /не называл/, "фамилия первой");
+  calls = 0;
+  const r15 = await runTurn({ userText: "Иван Петров поедет 07.11.2026, родился 1990-03-12", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Иван Петров", birthDate: "1990-03-12" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r15.history.findLast((m) => m.role === "tool").content, /не называл/, "дата поездки между именем и датой рождения, ISO");
 });
 
 test("book_trip: ссылка на поиск с составом — по датам рождения, возраст на день вылета (ревью 2026-10-26)", async () => {
