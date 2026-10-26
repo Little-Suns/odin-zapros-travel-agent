@@ -314,4 +314,8 @@ test("planTrip: сбой источника дороги — причиной в
   };
   const r = await planTrip({ from: "Шанхай", to: "Ханчжоу", dateFrom: "2026-11-05", stayNights: 2, transport: ["train"] }, deps);
   assert.match(r.checked[0], /дороги туда с ценой \(train\) на 2026-11-05 нет; не ответили источники: trip\.com сейчас не ответил\.$/);
+  const planes = await planTrip({ from: "Шанхай", to: "Ханчжоу", dateFrom: "2026-11-05", stayNights: 2, transport: ["plane"] }, deps);
+  assert.doesNotMatch(planes.checked[0], /trip\.com/, "сбой поиска поездов не касается «только самолётом»");
+  const missing = await planTrip({ from: "Шанхай", to: "Ханчжоу", dateFrom: "2026-11-05", stayNights: 2, transport: ["train"] }, { ...deps, liveChinaTrains: async () => ({ problem: "404", notFound: true, say: "У trip.com нет поездов на этом маршруте." }) });
+  assert.doesNotMatch(missing.checked[0], /не ответили/, "маршрута нет — не сбой");
 });

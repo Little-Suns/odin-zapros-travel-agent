@@ -936,7 +936,7 @@ export async function liveChinaTrains({ from, to, date, component = "transport_o
   if (!sa || !sb) return { problem: "нет английского названия города для адреса trip.com", say: "Поезда Китая сейчас не найти." };
   const url = `${TRIP_TRAINS}/${sa}-to-${sb}/`;
   const got = await page(url);
-  if (got.problem) return { problem: got.problem, say: got.notFound ? "У trip.com нет поездов на этом маршруте." : "trip.com сейчас не ответил." };
+  if (got.problem) return { problem: got.problem, notFound: got.notFound, say: got.notFound ? "У trip.com нет поездов на этом маршруте." : "trip.com сейчас не ответил." };
   let state;
   try {
     state = JSON.parse(got.html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)[1]).props.pageProps.initialState;
