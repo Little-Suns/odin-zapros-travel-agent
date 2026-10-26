@@ -1395,8 +1395,8 @@ test("«на выходные» без даты: plan_trip на другой д�
   const long = await runTurn({ userText: "Из Петербурга в Москву на выходные", snapshot: loadSnapshot(), chat: longChat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
   assert.match(long.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "окно выезда за выходными");
   calls = 0;
-  const party = await runTurn({ userText: "в Москву на выходные, 2 взрослых, бюджет 10.000 ₽", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
-  assert.match(party.history.find((m) => m.role === "tool").content, new RegExp(`dateFrom ${sat}`), "число людей и бюджет — не дата");
+  const party = await runTurn({ userText: "в Москву на выходные на одну ночь, 2 взрослых, бюджет 10.000 ₽", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
+  assert.match(party.history.find((m) => m.role === "tool").content, new RegExp(`dateFrom ${sat}`), "ночи, число людей и бюджет — не дата");
   calls = 0;
   const later = await runTurn({ userText: "лучше завтра", history: [{ role: "user", content: "в Москву на выходные" }, { role: "assistant", content: "Откуда?" }], snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
   assert.doesNotMatch(later.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "позже «завтра» отменяет «выходные»");
