@@ -2167,7 +2167,13 @@ function unrequested(name, userText, convo) {
     const last = convo.findLastIndex((m) => m.role === "user");
     const prev = convo.slice(0, last).findLastIndex((m) => m.role === "user");
     const before = convo.slice(prev + 1, last);
-    if (before.some((m) => rule.asked.test(`${typeof m.content === "string" ? m.content : ""} ${JSON.stringify(m.tool_calls ?? "")}`))) return undefined;
+    // Только то, что агент показал пользователю: его текст и вопрос ask_user. Результаты инструментов — данные источников,
+    // «Оформить сейчас» в названии отеля согласием не считается (ревью 2026-10-26).
+    const shown = (m) =>
+      m.role !== "assistant"
+        ? ""
+        : `${typeof m.content === "string" ? m.content : ""} ${(m.tool_calls ?? []).filter((c) => c.function?.name === "ask_user").map((c) => c.function.arguments).join(" ")}`;
+    if (before.some((m) => rule.asked.test(shown(m)))) return undefined;
   }
   return {
     status: "error",
