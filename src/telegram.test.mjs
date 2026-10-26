@@ -1,7 +1,7 @@
 // Самопроверка Telegram-адаптера без сети: сервер и Telegram подменены.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunks, handleMessage, packageText, stampText, START_TEXT, userIdOf } from "./telegram.mjs";
+import { chunks, handleCallback, handleMessage, MENU, packageText, stampText, START_TEXT, statusText, stepOf, userIdOf } from "./telegram.mjs";
 
 const sent = () => {
   const log = [];
@@ -74,4 +74,33 @@ test("telegram: /new начинает новый разговор; userId — х
   await handleMessage({ chat: { id: -5, type: "group" }, from: { id: 99 }, text: "в Сочи" }, { post, send, session: (id) => `tg:${id}`, userId });
   assert.equal(posts.length, 2, "в группе бот не ходит к агенту");
   assert.match(log.at(-1).text, /только в личных сообщениях/);
+});
+
+test("telegram: ход работы — шаги из событий, в конце раскрывающаяся цитата; меню кнопками (просьба автора 2026-10-26)", async () => {
+  assert.equal(stepOf({ type: "progress", message: "Ход 1: обращаюсь к модели" }), null, "служебные ходы не показываем");
+  assert.equal(stepOf({ type: "progress", message: "Собираю поездку" }), "… Собираю поездку");
+  assert.equal(stepOf({ type: "tool", name: "plan_trip", status: "ok" }), "✓ Сборка поездки");
+  assert.match(statusText(["✓ Сборка поездки"], false).text, /^⏳ Работаю над запросом…\n✓ Сборка поездки$/);
+  const done = statusText(["… Собираю поездку", "✓ Сборка поездки"], true);
+  assert.equal(done.text, "Ход работы — шагов: 2\n… Собираю поездку\n✓ Сборка поездки");
+  assert.deepEqual(done.entities, [{ type: "expandable_blockquote", offset: 22, length: 34 }]);
+  assert.equal(done.text.slice(22, 22 + 34), "… Собираю поездку\n✓ Сборка поездки", "смещения — в UTF-16, ровно по шагам");
+  assert.equal(statusText([], true), null);
+
+  const { log, send } = sent();
+  await handleMessage({ chat: { id: 3, type: "private" }, from: { id: 5 }, text: "/start" }, { post: async () => assert.fail(), send });
+  assert.deepEqual(log[0].extra.reply_markup, MENU);
+  const posts = [];
+  const order = [];
+  const deps = {
+    send,
+    answer: async (id) => order.push(`ответ ${id}`),
+    post: async (...a) => (posts.push(a), order.push("post"), { ok: true, status: 200, body: { reply: "ок" } }),
+    track: () => ({ connected: Promise.resolve(order.push("поток")), finish: async () => order.push("свернуть") }),
+  };
+  await handleCallback({ id: "c1", data: "ex:1", from: { id: 5 }, message: { chat: { id: 3, type: "private" } } }, deps);
+  assert.equal(posts[0][1], "Из Москвы в Казань на выходные вдвоём");
+  assert.deepEqual(order, ["ответ c1", "поток", "post", "свернуть"], "поток открыт до POST, свёрнут после");
+  await handleCallback({ id: "c2", data: "forget", from: { id: 5 }, message: { chat: { id: 3, type: "private" } } }, deps);
+  assert.equal(posts[1][1], "Забудь мои прошлые данные");
 });

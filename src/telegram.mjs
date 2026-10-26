@@ -16,9 +16,49 @@ const LIMIT = 4096; // предел длины сообщения Telegram
 const COMPONENTS = { transport_out: "Дорога туда", transport_back: "Дорога обратно", lodging: "Жильё", local_transport: "Местный транспорт", day_plan: "План" };
 const rub = (n) => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
 
+// Подписи шагов — как в ходе работы веб-чата.
+const TOOL_LABELS = {
+  plan_trip: "Сборка поездки", find_tickets: "Поиск дороги", find_lodging: "Поиск жилья", suggest_destinations: "Подбор направлений",
+  book_trip: "Оформление", manage_order: "Заказ", ask_user: "Уточняющий вопрос", forget_me: "Память",
+};
+const MARK = { ok: "✓", warning: "!", error: "✕" };
+/** Строка хода работы из события /stream; служебное «Ход N: обращаюсь к модели» не показываем. */
+export function stepOf(event) {
+  if (event?.type === "tool") return `${MARK[event.status] ?? "•"} ${TOOL_LABELS[event.name] ?? event.name}`;
+  if (event?.type === "progress" && typeof event.message === "string" && !/^Ход \d+/.test(event.message)) return `… ${event.message}`;
+  return null;
+}
+/**
+ * Сообщение о ходе работы (просьба автора 2026-10-26: в Telegram видно, что делает бот, а в конце ход сворачивается).
+ * Пока идёт — последние шаги; в конце — «Ход работы» и шаги в раскрывающейся цитате (expandable_blockquote, Bot API 7.4).
+ * Смещения сущностей — в UTF-16, как длина строки JS. Шагов нет — null: сообщение удаляется.
+ */
+export function statusText(steps, done) {
+  if (!done) return { text: ["⏳ Работаю над запросом…", ...steps.slice(-6)].join("\n") };
+  if (steps.length === 0) return null;
+  const head = `Ход работы — шагов: ${steps.length}`;
+  const body = steps.join("\n");
+  return { text: `${head}\n${body}`, entities: [{ type: "expandable_blockquote", offset: head.length + 1, length: body.length }] };
+}
+
+// Меню inline-кнопками вместо слэш-команд (просьба автора 2026-10-26); style — цвет кнопки, Bot API 9.4.
+const EXAMPLES = [
+  "Хочу к тёплому морю в декабре на неделю, вылет из Москвы",
+  "Из Москвы в Казань на выходные вдвоём",
+  "Командировка в Новосибирск на три ночи из Москвы, гостиница с завтраком",
+];
+export const MENU = {
+  inline_keyboard: [
+    [{ text: "🧳 Новая поездка", callback_data: "new", style: "primary" }],
+    [{ text: "🌴 К морю в декабре", callback_data: "ex:0" }, { text: "🏛 Выходные в Казани", callback_data: "ex:1" }],
+    [{ text: "💼 Командировка", callback_data: "ex:2" }],
+    [{ text: "🧹 Забыть мои данные", callback_data: "forget", style: "danger" }],
+  ],
+};
+
 export const START_TEXT =
   "Опишите поездку одним сообщением — откуда, куда или «к морю», когда, на сколько и кто едет. Соберу дорогу, жильё и доезд " +
-  "с ценами и ссылками на источники. Например: «Из Москвы в Казань 21 ноября на 2 ночи вдвоём». Новый разговор — /new.";
+  "с ценами и ссылками на источники. Например: «Из Москвы в Казань 21 ноября на 2 ночи вдвоём». Или выберите ниже.";
 
 /**
  * userId для памяти между разговорами — хэш от токена бота и id пользователя: входа нет, и голый id Telegram позволил бы
@@ -64,12 +104,12 @@ export function chunks(text, limit = LIMIT) {
  * session(chatId, fresh) — текущий разговор чата (fresh — начать новый), userId(telegramUserId) — ключ памяти.
  * Ошибки сервера — сетевой сбой, а не «про поездку» (контракт → «Что обязан знать канал»).
  */
-export async function handleMessage(msg, { post, send, session = (id) => `tg:${id}`, userId = () => undefined }) {
+export async function handleMessage(msg, { post, send, session = (id) => `tg:${id}`, userId = () => undefined, track }) {
   const chatId = msg?.chat?.id;
   const text = typeof msg?.text === "string" ? msg.text.trim() : "";
   if (!chatId) return;
   if (!text) return send(chatId, "Я понимаю только текст — опишите поездку словами.", {});
-  if (text === "/start" || text === "/help") return send(chatId, START_TEXT, {});
+  if (text === "/start" || text === "/help" || text === "/menu") return send(chatId, START_TEXT, { reply_markup: MENU });
   // Чат в Telegram один на всю жизнь — новый разговор (и предложение прошлых условий) начинается по /new.
   if (text === "/new") {
     session(chatId, true);
@@ -78,7 +118,13 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
   // Только личный чат: аккаунт — пользователь Telegram, а в группе разговор общий, и чужие условия и заказы увидели бы
   // все (ревью 2026-10-26).
   if (msg.chat.type !== "private" || msg.from?.id === undefined) return send(chatId, "Я работаю только в личных сообщениях — напишите мне напрямую.", {});
-  const r = await post(session(chatId), text, userId(msg.from.id));
+  const sid = session(chatId);
+  const uid = userId(msg.from.id);
+  // Ход работы — по /stream, открытому до POST: у потока нет буфера (контракт), иначе первые шаги потеряются.
+  const live = track?.(chatId, sid, uid);
+  await live?.connected;
+  const r = await post(sid, text, uid);
+  await live?.finish();
   if (r.status === 409) return send(chatId, "Ещё собираю ответ на прошлое сообщение — подождите немного.", {});
   if (!r.ok) return send(chatId, "Не получилось связаться с агентом. Попробуйте ещё раз чуть позже.", {});
   const { reply, question, package: pkg } = r.body;
@@ -89,6 +135,21 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
     ? { reply_markup: { keyboard: options.map((o) => [{ text: o }]), one_time_keyboard: true, resize_keyboard: true } }
     : { reply_markup: { remove_keyboard: true } };
   for (const [i, m] of messages.entries()) await send(chatId, m, i === messages.length - 1 ? keyboard : {});
+}
+
+/** Нажатие inline-кнопки меню — как сообщение пользователя: новый разговор, пример запроса или «забудь». */
+export async function handleCallback(cb, deps) {
+  await deps.answer?.(cb.id);
+  const chat = cb.message?.chat;
+  if (!chat) return;
+  const as = (text) => handleMessage({ chat, from: cb.from, text }, deps);
+  if (cb.data === "new") return as("/new");
+  if (cb.data === "forget") return as("Забудь мои прошлые данные");
+  const example = EXAMPLES[Number(cb.data?.match(/^ex:(\d)$/)?.[1])];
+  if (example) {
+    await deps.send(chat.id, `→ ${example}`, {});
+    return as(example);
+  }
 }
 
 async function telegram(token, method, body) {
@@ -165,16 +226,99 @@ async function main() {
     }
     return sessions.get(String(chatId)) ?? `tg:${chatId}`;
   };
+  // Ход работы в чате: сообщение-статус обновляется по событиям /stream (не чаще раза в 1,5 с — лимиты Telegram),
+  // текст ответа модели идёт черновиком sendMessageDraft (Bot API 9.3, всем ботам с 9.5), в конце статус сворачивается.
+  const track = (chatId, sid, uid) => {
+    const steps = [];
+    let msgId = null;
+    let lastEdit = 0;
+    let draft = "";
+    let lastDraft = 0;
+    const draftId = 1 + Math.floor(Math.random() * 2 ** 30);
+    const created = telegram(token, "sendMessage", { chat_id: chatId, text: statusText([], false).text }).then((r) => (msgId = r.result?.message_id ?? null));
+    const refresh = async () => {
+      if (Date.now() - lastEdit < 1_500) return;
+      lastEdit = Date.now();
+      await created;
+      if (msgId) await telegram(token, "editMessageText", { chat_id: chatId, message_id: msgId, text: statusText(steps, false).text });
+    };
+    const controller = new AbortController();
+    let connectedResolve;
+    const connected = new Promise((ok) => (connectedResolve = ok));
+    (async () => {
+      try {
+        const res = await fetch(`${agent}/stream?sessionId=${encodeURIComponent(sid)}&userId=${encodeURIComponent(uid)}`, {
+          headers: { "X-Bot-Key": botKey(token) },
+          signal: controller.signal,
+        });
+        connectedResolve();
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          buf += decoder.decode(value, { stream: true });
+          let cut;
+          while ((cut = buf.indexOf("\n\n")) >= 0) {
+            const line = buf.slice(0, cut).split("\n").find((l) => l.startsWith("data:"));
+            buf = buf.slice(cut + 2);
+            if (!line) continue;
+            let event;
+            try {
+              event = JSON.parse(line.slice(5));
+            } catch {
+              continue;
+            }
+            if (event.type === "delta" && typeof event.text === "string") {
+              draft += event.text;
+              if (Date.now() - lastDraft > 800 && draft.length <= 4096) {
+                lastDraft = Date.now();
+                telegram(token, "sendMessageDraft", { chat_id: chatId, draft_id: draftId, text: draft });
+              }
+              continue;
+            }
+            const step = stepOf(event);
+            if (step && steps.at(-1) !== step) {
+              steps.push(step);
+              refresh();
+            }
+          }
+        }
+      } catch {
+        connectedResolve(); // поток не открылся — ход идёт и без живого статуса
+      }
+    })();
+    return {
+      connected: Promise.race([connected, new Promise((ok) => setTimeout(ok, 3_000))]),
+      async finish() {
+        controller.abort();
+        await created;
+        if (!msgId) return;
+        const st = statusText(steps, true);
+        if (!st) await telegram(token, "deleteMessage", { chat_id: chatId, message_id: msgId });
+        else await telegram(token, "editMessageText", { chat_id: chatId, message_id: msgId, text: st.text, entities: st.entities });
+      },
+    };
+  };
+  const deps = { post, send, session, userId: (id) => userIdOf(token, id), track, answer: (id) => telegram(token, "answerCallbackQuery", { callback_query_id: id }) };
+  await telegram(token, "setMyCommands", {
+    commands: [
+      { command: "menu", description: "Меню: новая поездка, примеры, забыть данные" },
+      { command: "new", description: "Новая поездка" },
+    ],
+  });
   // Сообщения одного чата — по очереди (сервер всё равно не начнёт второй ход, пока идёт первый), разных чатов — параллельно.
   const queues = new Map();
-  const enqueue = (msg, done) => {
+  const enqueue = (msg, done, handle = () => handleMessage(msg, deps)) => {
     const id = msg.chat?.id;
     const typing = () => telegram(token, "sendChatAction", { chat_id: id, action: "typing" });
     const run = (queues.get(id) ?? Promise.resolve()).then(async () => {
       typing();
       const timer = setInterval(typing, 4_000); // «печатает…» гаснет через 5 с — обновляем, пока идёт ход
       try {
-        await handleMessage(msg, { post, send, session, userId: (id) => userIdOf(token, id) });
+        await handle();
       } catch (e) {
         console.error(`чат ${id}: ${e.message}`);
       } finally {
@@ -193,7 +337,7 @@ async function main() {
   let next = 0;
   const pending = new Set();
   for (;;) {
-    const r = await telegram(token, "getUpdates", { offset, timeout: 30, allowed_updates: ["message"] });
+    const r = await telegram(token, "getUpdates", { offset, timeout: 30, allowed_updates: ["message", "callback_query"] });
     if (!r.ok) {
       console.error(`getUpdates: ${r.description}`);
       await new Promise((ok) => setTimeout(ok, 3_000));
@@ -205,6 +349,7 @@ async function main() {
       pending.add(u.update_id);
       const done = () => pending.delete(u.update_id);
       if (u.message) enqueue(u.message, done);
+      else if (u.callback_query?.message) enqueue(u.callback_query.message, done, () => handleCallback(u.callback_query, deps));
       else done();
     }
     offset = pending.size > 0 ? Math.min(...pending) : next;
