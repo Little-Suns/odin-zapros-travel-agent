@@ -62,13 +62,15 @@ test("telegram: /new начинает новый разговор; userId — х
   const session = (id, fresh) => (fresh ? (current = `tg:${id}:новый`) : current);
   const post = async (...a) => (posts.push(a), { ok: true, status: 200, body: { reply: "ок" } });
   const userId = (id) => userIdOf("токен", id);
-  await handleMessage({ chat: { id: 7 }, from: { id: 99 }, text: "в Казань" }, { post, send, session, userId });
-  await handleMessage({ chat: { id: 7 }, from: { id: 99 }, text: "/new" }, { post, send, session, userId });
-  await handleMessage({ chat: { id: 7 }, from: { id: 99 }, text: "в Сочи" }, { post, send, session, userId });
+  await handleMessage({ chat: { id: 7, type: "private" }, from: { id: 99 }, text: "в Казань" }, { post, send, session, userId });
+  await handleMessage({ chat: { id: 7, type: "private" }, from: { id: 99 }, text: "/new" }, { post, send, session, userId });
+  await handleMessage({ chat: { id: 7, type: "private" }, from: { id: 99 }, text: "в Сочи" }, { post, send, session, userId });
   assert.deepEqual(posts.map((p) => p[0]), ["tg:7", "tg:7:новый"]);
   assert.match(log[1].text, /новый разговор/);
   assert.equal(posts[0][2], posts[1][2], "память одна на пользователя");
   assert.match(posts[0][2], /^tg-[0-9a-f]{32}$/);
   assert.doesNotMatch(posts[0][2], /99/);
   assert.notEqual(userIdOf("другой токен", 99), posts[0][2]);
+  await handleMessage({ chat: { id: -5, type: "group" }, from: { id: 99 }, text: "в Сочи" }, { post, send, session: (id) => `tg:${id}`, userId });
+  assert.equal(posts.at(-1)[2], undefined, "в группе памяти нет");
 });
