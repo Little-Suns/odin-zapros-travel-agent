@@ -4,17 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Агент путешествий</title>
+<title>О!дин запрос</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%231f5c86'/%3E%3Cpath d='M15 9l-4 2-2 4 4-2 2-4z' fill='%23fff'/%3E%3C/svg%3E">
 <style>
-  /* Токены темы: тёплая «бумага» + чернильный синий (действия/ссылки) + янтарь (только для
-     печати проверки цены — акцент не размывается на всё подряд). Тёмная тема — по системной
-     настройке, ручного переключателя не делаем: задача этого не требует. */
+  /* Токены темы — по главной Ostrovok (веха 16, задача автора 2026-10-26: страница выглядит как их UI, чтобы чат
+     легко встраивался): салатовая шапка #ACEF81, синий #0E41D2, текст #2D3137, приглушённый #868686, рамки #E5E5E5,
+     скругления 16 px, шрифт PT Root UI — значения сняты со страницы ostrovok.ru 2026-10-26. Янтарь — только печать
+     проверки цены. Тёмной темы у Ostrovok нет — у нас тоже: страница должна выглядеть как их. */
   :root{
-    --paper:#f6f2ea; --surface:#ffffff; --surface-2:#fbf7f0;
-    --ink:#211d17; --ink-dim:#726657;
-    --line:#ddd3bf; --line-strong:#c8bb9e;
-    --accent:#1f5c86; --accent-ink:#ffffff;
+    --hero:#acef81;
+    --paper:#ffffff; --surface:#ffffff; --surface-2:#f4f5f7;
+    --ink:#2d3137; --ink-dim:#6f6f6f;
+    --line:#e5e5e5; --line-strong:#d2d2d2;
+    --accent:#0e41d2; --accent-ink:#ffffff;
     /* #96591a на --stamp-bg давал 4.46:1 — чуть ниже порога 4.5:1 для обычного текста (12px);
        затемнил без смены оттенка, теперь 5.06:1. */
     --stamp:#8a5216; --stamp-bg:#f3e3cd;
@@ -24,21 +26,9 @@
        фиксированный порядок из проверенной палитры dataviz, не наши хексы: слот всегда
        значит одну и ту же категорию, чтобы цвет не пришлось перечитывать каждый раз. */
     --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100;
-    --radius:14px; --radius-sm:9px;
-    --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --radius:16px; --radius-sm:12px;
+    --font-ui:"PT Root UI Web","PT Root UI",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --font-mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
-  }
-  @media (prefers-color-scheme:dark){
-    :root{
-      --paper:#141210; --surface:#1c1914; --surface-2:#221e17;
-      --ink:#ece4d4; --ink-dim:#a89b84;
-      --line:#3a3327; --line-strong:#4c4331;
-      --accent:#7fb0d9; --accent-ink:#12212c;
-      --stamp:#e0a860; --stamp-bg:#33291a;
-      --ok:#5fbf87; --warn:#e0a860;
-      --danger:#e08a8a; --danger-bg:#3a2323;
-      --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500;
-    }
   }
   *{box-sizing:border-box;}
   html,body{height:100%;}
@@ -54,21 +44,30 @@
     outline:2px solid var(--accent); outline-offset:2px;
   }
   body{
-    margin:0; background:var(--paper); color:var(--ink);
-    font-family:var(--font-ui); font-size:15px; line-height:1.5;
+    margin:0; background:var(--hero); color:var(--ink);
+    font-family:var(--font-ui); font-size:16px; line-height:1.5;
     -webkit-text-size-adjust:100%;
   }
   .app{display:flex; flex-direction:column; height:100dvh; overflow:hidden;}
 
   /* Шапка: бренд + статус соединения. Статус — постоянно видимый индикатор, а не тост,
      потому что состояние связи важно знать в любой момент, а не только в момент обрыва. */
+  /* Шапка — салатовая, как у Ostrovok; знак — наш, «О!дин запрос» синим, логотип Ostrovok не берём (товарный знак). */
   .topbar{
     display:flex; align-items:center; justify-content:space-between; gap:12px;
-    padding:10px 16px; border-bottom:1px solid var(--line); flex:none;
+    padding:12px 16px; flex:none; background:var(--hero);
   }
-  .brand{display:flex; align-items:center; gap:8px; font-weight:600; min-width:0;}
-  .brand svg{flex:none; color:var(--accent);}
+  .brand{display:flex; align-items:center; gap:8px; min-width:0; color:var(--accent); font-size:24px; font-weight:700; letter-spacing:-.02em;}
   .brand span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .status{background:rgba(255,255,255,.5); border-radius:999px; padding:4px 10px; color:var(--ink) !important;}
+  /* Заставка пустого чата — как главный блок Ostrovok: крупный заголовок и примеры запросов вкладками. */
+  .hero{flex:none; background:var(--hero); padding:8px 16px 40px;}
+  .hero[hidden]{display:none;}
+  .hero-in{max-width:720px; margin:0 auto;}
+  .hero h1{margin:0 0 20px; font-size:clamp(32px, 7vw, 48px); line-height:1.08; font-weight:500; color:#000; letter-spacing:-.01em;}
+  .chips{display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; border-radius:var(--radius); background:rgba(255,255,255,.5);}
+  .chips button{border:none; background:none; color:var(--ink); font:inherit; font-size:15px; padding:10px 14px; border-radius:14px; cursor:pointer;}
+  .chips button:hover{background:#fff; color:var(--accent);}
   .status{display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--ink-dim); flex:none;}
   .status .dot{width:8px; height:8px; border-radius:50%; background:var(--ink-dim); flex:none;}
   .status[data-state="online"] .dot{background:var(--ok);}
@@ -100,7 +99,11 @@
     padding:6px 14px; font-size:12.5px; cursor:pointer; flex:none;
   }
 
-  .scroll{flex:1; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;}
+  /* Белая «простыня» поверх салатовой шапки, как у Ostrovok: скругление сверху и заход на шапку. */
+  .scroll{flex:1; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+    background:var(--paper); border-radius:24px 24px 0 0; position:relative;}
+  .hero:not([hidden]) + .scroll{margin-top:-24px;} /* заход на шапку — только под заставкой, иначе режет знак */
+
   .thread{
     max-width:720px; margin:0 auto; padding:16px; padding-bottom:28px;
     display:flex; flex-direction:column; gap:14px; min-height:100%;
@@ -263,30 +266,26 @@
   }
   .composer{max-width:720px; margin:0 auto; display:flex; gap:8px; align-items:flex-end;}
   #input{
-    flex:1; min-width:0; resize:none; max-height:140px; min-height:42px;
-    padding:11px 13px; border-radius:var(--radius-sm); border:1px solid var(--line-strong);
-    background:var(--surface); color:var(--ink); font:inherit; font-size:15px; line-height:1.4;
+    flex:1; min-width:0; resize:none; max-height:140px; min-height:56px;
+    padding:16px; border-radius:var(--radius); border:1px solid var(--line);
+    background:var(--surface); color:var(--ink); font:inherit; font-size:16px; line-height:1.4;
   }
   #input:focus{outline:2px solid var(--accent); outline-offset:1px;}
   #input:disabled{opacity:.6;}
+  /* Кнопка — как «Найти» у Ostrovok: синяя, 56 px, скругление 16. */
   #send{
-    flex:none; width:42px; height:42px; border-radius:50%; border:none;
-    background:var(--accent); color:var(--accent-ink); cursor:pointer;
-    display:flex; align-items:center; justify-content:center;
+    flex:none; height:56px; padding:0 24px; border-radius:var(--radius); border:none;
+    background:var(--accent); color:var(--accent-ink); cursor:pointer; font:inherit; font-weight:500;
+    display:flex; align-items:center; justify-content:center; gap:8px;
   }
+  @media (max-width:480px){ #send .send-text{display:none;} #send{padding:0 18px;} }
   #send:disabled{opacity:.4; cursor:default;}
 </style>
 </head>
 <body>
 <div class="app">
   <header class="topbar">
-    <div class="brand">
-      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6">
-        <circle cx="12" cy="12" r="9"/>
-        <path d="M15 9l-4 2-2 4 4-2 2-4z" fill="currentColor" stroke="none"/>
-      </svg>
-      <span>Агент путешествий</span>
-    </div>
+    <div class="brand"><span>О!дин запрос</span></div>
     <div class="status" id="status" data-state="connecting">
       <span class="dot"></span><span class="status-text">подключение…</span>
     </div>
@@ -296,6 +295,17 @@
     Демо-режим — <b>заранее записанный диалог</b>, сервер ещё не подключён. Реальный чат откроется по тому же адресу без <code>?demo=1</code>.
   </div>
   <div class="banner" id="banner" role="status" aria-live="polite" hidden></div>
+
+  <section class="hero" id="hero">
+    <div class="hero-in">
+      <h1>Одииин запрос — и&nbsp;поездка собрана!</h1>
+      <div class="chips" role="group" aria-label="Примеры запросов">
+        <button type="button" data-example="Хочу к тёплому морю в декабре на неделю, вылет из Москвы">К морю</button>
+        <button type="button" data-example="Из Москвы в Казань на выходные вдвоём, поездом">На выходные</button>
+        <button type="button" data-example="Командировка в Новосибирск на три ночи из Москвы, гостиница с завтраком">Командировка</button>
+      </div>
+    </div>
+  </section>
 
   <div class="scroll" id="scroll">
     <div class="thread" id="thread">
@@ -312,6 +322,7 @@
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M5 12h14M13 6l6 6-6 6"/>
         </svg>
+        <span class="send-text">Собрать</span>
       </button>
     </form>
   </div>
@@ -422,8 +433,10 @@ function isNearBottom(){
   return scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 120;
 }
 
+const heroEl = document.getElementById('hero');
 function appendToThread(node, forceScroll = false){
   if(emptyHintEl.isConnected) emptyHintEl.remove();
+  heroEl.hidden = true; // заставка — только для пустого чата, дальше место под диалог
   const wasNear = forceScroll || isNearBottom();
   threadEl.append(node);
   if(wasNear) requestAnimationFrame(() => { scrollEl.scrollTop = scrollEl.scrollHeight; });
@@ -976,6 +989,14 @@ inputEl.addEventListener('input', () => {
 });
 inputEl.addEventListener('keydown', (e) => {
   if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); composerEl.requestSubmit(); }
+});
+// Пример запроса подставляется в поле, а не отправляется сам: пользователь поправит даты под себя.
+heroEl.addEventListener('click', (e) => {
+  const example = e.target.closest('[data-example]')?.dataset.example;
+  if(!example) return;
+  inputEl.value = example;
+  inputEl.dispatchEvent(new Event('input'));
+  inputEl.focus();
 });
 
 const params = new URLSearchParams(location.search);
