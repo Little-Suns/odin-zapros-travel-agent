@@ -3,7 +3,7 @@
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
 import { DAY_MS, PLACE_GOALS, placesForGoal, weatherFor } from "./sources.mjs";
-import { airportCoordinates, cheapDestinations, findCity, liveFlights, liveLodging, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
+import { airportCoordinates, cheapDestinations, findCity, liveFlights, liveLodging, liveRoundTrips, liveSchedule, liveTaxi, nearestForeignCities } from "./live.mjs";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_WINDOW_DAYS = 4;
@@ -15,6 +15,7 @@ const inWindow = (iso, notBefore, notAfter) =>
 
 export const LIVE_SOURCES = {
   liveFlights, liveLodging, liveSchedule, nearestForeignCities, placesForGoal, findCity, liveTaxi, airportCoordinates, cheapDestinations, weatherFor,
+  liveRoundTrips,
 };
 
 // Откуда и куда едет такси: аэропорт — по коду из справочника; вокзал и автовокзал — центр города с пометкой,
@@ -247,6 +248,41 @@ export async function planTrip(p = {}, deps = LIVE_SOURCES) {
     }
   }
 
+  // Билеты туда-обратно одним заказом — наравне с парами из билетов в одну сторону: у части направлений обратного
+  // билета в одну сторону в кэше нет, а туда-обратно есть (Анталья, веб-чат 2026-10-26). Только для самолёта.
+  if (deps.liveRoundTrips && modeOk({ transport: "plane" }, p.transport)) {
+    for (const city of near.cities) {
+      let found = 0;
+      for (const date of days) {
+        // Ночи — от прибытия, как у билетов в одну сторону: ночной рейс прилетает назавтра, поэтому спрашиваем обе
+        // обратные даты и оставляем ту, что даёт ровно stayNights (ревью 2026-10-26).
+        const backDays = returnDate ? [returnDate] : [addDays(date, stayNights), addDays(date, stayNights + 1)];
+        const answers = await Promise.all(backDays.map((d) => deps.liveRoundTrips({ from, to: city.name, date, returnDate: d })));
+        const fit = answers.flatMap((a) => a.pairs ?? []).filter(
+          ({ out, back }) =>
+            out.arriveAt &&
+            back.departAt &&
+            back.arriveAt &&
+            (returnDate || back.departAt.slice(0, 10) === addDays(out.arriveAt.slice(0, 10), stayNights)) &&
+            Date.parse(back.departAt) > Date.parse(out.arriveAt) &&
+            baggageOk(out, p.baggage) &&
+            inWindow(out.arriveAt, p.arriveNotBefore, p.arriveNotAfter) &&
+            inWindow(back.departAt, p.returnDepartNotBefore, p.returnDepartNotAfter),
+        );
+        const fastestRt = [...fit].sort((a, b) => minutes(a.out) + minutes(a.back) - minutes(b.out) - minutes(b.back))[0];
+        for (const pair of new Set([...fit.slice(0, 2), fastestRt].filter(Boolean))) {
+          const out = forTravelers(pair.out, travelers, childrenAges.length);
+          const back = { ...forTravelers(pair.back, travelers, childrenAges.length), bundledWith: out.id };
+          if (p.maxTransportRub !== undefined && rub(out) > p.maxTransportRub) continue;
+          pairs.push({ city: city.name, out, back });
+          found += 1;
+        }
+      }
+      // Город спасла пара «туда-обратно» — «дороги туда нет» в отсеянном только запутает пользователя.
+      if (found > 0) for (let i = checked.length - 1; i >= 0; i -= 1) if (checked[i].startsWith(`${city.name}: дороги`) || checked[i].startsWith(`${city.name}: обратно`)) checked.splice(i, 1);
+    }
+  }
+
   // Жильё — только для кандидатов в «самый дешёвый» и «самый быстрый»: каждый поиск жилья — заход браузера.
   const cost = (c) => rub(c.out) + rub(c.back);
   const time = (c) => minutes(c.out) + minutes(c.back);
@@ -442,4 +478,30 @@ export async function suggestDestinations(p = {}, deps = LIVE_SOURCES) {
   list.forEach((d, i) => (d.weather.air = air[i].air));
   const destinations = list.map((d) => ({ ...d, why: whyOf(d, { limitH, wantSea }), ...(wantSea ? { warmSea: d.weather.sea.c >= WARM_SEA_C } : {}) }));
   return { destinations, checked };
+}
+
+// ---- Состыковки перед оформлением (ТЗ О5, метрика «ошибки в состыковках») ----
+// Код собирает пакет так, чтобы ошибок не было; проверка — страховка на стыке модулей, она же считает метрику.
+export function checkConnections(v) {
+  const errors = [];
+  const warnings = [];
+  const arriveDay = v.out?.arriveAt?.slice(0, 10);
+  const departDay = v.back?.departAt?.slice(0, 10);
+  if (!arriveDay || !departDay) return { errors: ["у дороги нет времени прибытия или отъезда — состыковки не проверить"], warnings };
+  if (Date.parse(v.back.departAt) <= Date.parse(v.out.arriveAt)) errors.push("обратный выезд не позже прибытия");
+  const l = v.lodging;
+  const checkIn = l?.priceCovers?.checkIn;
+  const checkOut = l?.priceCovers?.checkOut;
+  if (l && checkIn && checkOut) {
+    if (checkIn > arriveDay) errors.push(`заселение ${checkIn} позже прибытия ${arriveDay} — ночь без жилья`);
+    if (checkIn < addDays(arriveDay, -1)) errors.push(`заселение ${checkIn} раньше нужного — лишняя ночь до прибытия ${arriveDay}`);
+    if (checkOut > departDay) errors.push(`жильё до ${checkOut}, а отъезд ${departDay} — лишняя ночь`);
+    // Отъезд после полуночи при выезде из жилья накануне вечером — обычное дело, это не ошибка, а предупреждение.
+    if (checkOut < departDay) {
+      if (checkOut === addDays(departDay, -1) && Number(v.back.departAt.slice(11, 13)) < 6) warnings.push(`из жилья — ${checkOut}, отъезд ночью в ${v.back.departAt.slice(11, 16)}`);
+      else errors.push(`выезд из жилья ${checkOut} раньше отъезда ${departDay} — ночь без жилья`);
+    }
+  }
+  if (l && !v.localTransport) warnings.push("доезд до жилья не посчитан");
+  return { errors, warnings };
 }

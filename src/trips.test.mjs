@@ -1,7 +1,7 @@
 // Самопроверка сборки поездки на подменённых источниках — без сети и браузера.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { explainVariant, findTickets, planTrip, suggestDestinations } from "./trips.mjs";
+import { checkConnections, explainVariant, findTickets, planTrip, suggestDestinations } from "./trips.mjs";
 
 // Вид транспорта: у фейковых самолётов есть багаж в тарифе, у поездов — нет; этим и различаем.
 const leg = (id, component, from, to, departAt, arriveAt, amount, baggage) => ({
@@ -241,4 +241,53 @@ test("explainVariant: почему, чем пожертвовали и риск�
   const f = explainVariant(fast, cheap, { now });
   assert.deepEqual(f.sacrifices, ["дороже на 4500 ₽"]);
   assert.deepEqual(f.risks, [], "дневные рейсы, отмена есть, доезд посчитан — рисков нет");
+});
+
+test("checkConnections: прибытие, заселение, выезд и отъезд стыкуются; ночной отъезд — предупреждение, а не ошибка", () => {
+  const v = (arriveAt, departAt, checkIn, checkOut, taxi = true) => ({
+    out: { arriveAt }, back: { departAt }, lodging: { priceCovers: { checkIn, checkOut } }, localTransport: taxi ? {} : null,
+  });
+  assert.deepEqual(checkConnections(v("2026-11-22T13:00:00+03:00", "2026-11-29T15:00:00+03:00", "2026-11-22", "2026-11-29")), { errors: [], warnings: [] });
+  assert.deepEqual(checkConnections(v("2026-11-22T03:10:00+03:00", "2026-11-29T15:00:00+03:00", "2026-11-21", "2026-11-29")).errors, [], "ночь накануне при раннем прилёте — не лишняя");
+  assert.match(checkConnections(v("2026-11-22T13:00:00+03:00", "2026-11-29T15:00:00+03:00", "2026-11-23", "2026-11-29")).errors[0], /ночь без жилья/);
+  assert.match(checkConnections(v("2026-11-22T13:00:00+03:00", "2026-11-29T15:00:00+03:00", "2026-11-22", "2026-11-30")).errors[0], /лишняя ночь/);
+  const night = checkConnections(v("2026-11-22T13:00:00+03:00", "2026-11-30T00:40:00+03:00", "2026-11-22", "2026-11-29", false));
+  assert.deepEqual(night.errors, []);
+  assert.deepEqual(night.warnings, ["из жилья — 2026-11-29, отъезд ночью в 00:40", "доезд до жилья не посчитан"]);
+  assert.match(checkConnections(v("2026-11-22T13:00:00+03:00", "2026-11-22T10:00:00+03:00", "2026-11-22", "2026-11-22")).errors[0], /обратный выезд/);
+});
+
+test("planTrip: билет туда-обратно одним заказом собирается, когда обратного билета в одну сторону нет", async () => {
+  const { deps } = fakeSources();
+  deps.liveFlights = async () => ({ offers: [] });
+  deps.liveSchedule = async () => ({ offers: [] });
+  deps.liveRoundTrips = async (q) => {
+    const out = { id: "rt_out", component: "transport_out", title: "рейс туда", transport: "plane", departAt: `${q.date}T07:00:00+03:00`, arriveAt: `${q.date}T11:00:00+03:00`, price: { amount: 32218, currency: "RUB" }, priceCovers: { baggage: "только ручная кладь" }, live: true };
+    const back = { id: "rt_back", component: "transport_back", title: "рейс обратно", transport: "plane", departAt: `${q.returnDate}T12:00:00+03:00`, arriveAt: `${q.returnDate}T16:00:00+03:00`, price: { amount: 0, currency: "RUB" }, priceCovers: {}, bundledWith: "rt_out", live: true };
+    return { pairs: [{ out, back }] };
+  };
+  const r = await planTrip({ from: "Москва", to: "Анталья", dateFrom: "2026-11-01", stayNights: 7, guests: 2 }, deps);
+  const [v] = r.variants;
+  assert.ok(v, `пакет собран; отсеяно: ${r.checked?.join("; ")}`);
+  assert.equal(v.out.price.amount, 32218 * 2, "цена пары — за двоих");
+  assert.equal(v.back.price.amount, 0);
+  assert.equal(v.back.bundledWith, v.out.id, "после пересчёта на двоих пара по-прежнему ссылается на свой билет туда");
+  assert.equal(v.back.departAt.slice(0, 10), "2026-11-08");
+});
+
+test("planTrip: туда-обратно при ночном рейсе — ночи от прибытия; спасённый парой город не значится в отсеянном", async () => {
+  const { deps } = fakeSources();
+  deps.liveFlights = async () => ({ offers: [] });
+  deps.liveSchedule = async () => ({ offers: [] });
+  const asked = [];
+  deps.liveRoundTrips = async (q) => {
+    asked.push(q.returnDate);
+    const out = { id: `o_${q.returnDate}`, component: "transport_out", title: "рейс туда", transport: "plane", departAt: `${q.date}T23:30:00+03:00`, arriveAt: "2026-11-02T03:30:00+03:00", price: { amount: 30000, currency: "RUB" }, priceCovers: {}, live: true };
+    const back = { id: `b_${q.returnDate}`, component: "transport_back", title: "рейс обратно", transport: "plane", departAt: `${q.returnDate}T12:00:00+03:00`, arriveAt: `${q.returnDate}T16:00:00+03:00`, price: { amount: 0, currency: "RUB" }, priceCovers: {}, bundledWith: `o_${q.returnDate}`, live: true };
+    return { pairs: [{ out, back }] };
+  };
+  const r = await planTrip({ from: "Москва", to: "Анталья", dateFrom: "2026-11-01", stayNights: 7 }, deps);
+  assert.deepEqual(asked, ["2026-11-08", "2026-11-09"]);
+  assert.equal(r.variants[0].back.departAt.slice(0, 10), "2026-11-09", "прилёт 02.11 + 7 ночей = обратно 09.11, а не 08.11");
+  assert.ok(!r.checked.some((c) => c.startsWith("Анталья: дороги")), r.checked.join("; "));
 });

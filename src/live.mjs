@@ -200,6 +200,80 @@ export async function liveFlights({ from, to, date, dateTo, component = "transpo
   return { offers, origin, destination, days };
 }
 
+// ---- Билет туда-обратно одним заказом ----
+// Вдохновение берёт цену туда-обратно (one_way=false), а plan_trip искал только билеты в одну сторону — и Анталья из
+// вдохновения за 32 218 ₽ не собиралась: обратного билета в одну сторону на 08.11 в кэше нет (веб-чат 2026-10-26).
+// Пара — по правилу снимка: у обратного сегмента цена 0 и bundledWith на билет туда (pricing.mjs).
+
+/**
+ * from, to — города по-русски; date — вылет туда, returnDate — вылет обратно, YYYY-MM-DD.
+ * Успех: { pairs: [{ out, back }] } по возрастанию цены. Неудача: { problem, say }.
+ */
+export async function liveRoundTrips({ from, to, date, returnDate } = {}) {
+  const token = process.env.TRAVELPAYOUTS_TOKEN;
+  if (!token) return { problem: "нет TRAVELPAYOUTS_TOKEN в переменных окружения", say: "Живой поиск билетов сейчас недоступен." };
+  if (!ISO_DAY.test(date ?? "") || !ISO_DAY.test(returnDate ?? "") || returnDate < date) {
+    return { problem: "date/returnDate — даты YYYY-MM-DD, обратно не раньше", say: "Не понял даты поездки." };
+  }
+  const [origin, destination, cities] = await Promise.all([findCity(from), findCity(to), cityDirectory()]);
+  if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
+  if (destination.problem) return { problem: destination.problem, say: citySay(destination, to) };
+  const directory = cities.problem ? new Map() : cities;
+  const r = await getJson(
+    `${PRICES_URL}?origin=${origin.code}&destination=${destination.code}&departure_at=${date}&return_at=${returnDate}` +
+      `&one_way=false&sorting=price&limit=30&currency=rub&token=${token}`,
+  );
+  if (r.problem || r.json?.success !== true) return { problem: `билеты туда-обратно: ${r.problem ?? "источник ответил без success"}`, say: "Живой источник билетов не ответил." };
+  const pairs = [];
+  for (const f of r.json.data ?? []) {
+    if (typeof f?.return_at !== "string" || Date.parse(f.departure_at) <= Date.now()) continue;
+    const out = toOffer({ ...f, duration: f.duration_to }, "transport_out", origin, directory);
+    if (!out) continue;
+    out.id = `${out.id}_rt`;
+    out.title = `${out.title}; билет туда-обратно — цена за оба направления`;
+    out.note = `${out.note}. Цена — за билет туда и обратно одним заказом`;
+    // Прилёт обратно — в поясе дома на момент прилёта (переход на летнее время между вылетом туда и обратно меняет
+    // смещение — ревью 2026-10-26). Пояса в справочнике нет — смещение из вылета туда, оно тоже домашнее.
+    const minutes = Number(f.duration_back);
+    const arriveUtc = Date.parse(f.return_at) + minutes * 60_000;
+    const homeZone = directory.get(origin.code)?.timeZone;
+    const homeOffset = f.departure_at.match(/([+-]\d{2}):(\d{2})$/);
+    const offsetMin = homeOffset ? (homeOffset[1].startsWith("-") ? -1 : 1) * (Math.abs(Number(homeOffset[1])) * 60 + Number(homeOffset[2])) : null;
+    const arriveAt = !Number.isFinite(minutes)
+      ? null
+      : homeZone
+        ? localIso(arriveUtc, homeZone)
+        : offsetMin !== null
+          ? `${new Date(arriveUtc + offsetMin * 60_000).toISOString().slice(0, 16)}:00${offsetText(offsetMin)}`
+          : null;
+    const duration = Number.isFinite(minutes) ? `, ${Math.floor(minutes / 60)} ч${minutes % 60 ? ` ${minutes % 60} мин` : ""} в пути` : "";
+    const back = {
+      id: `${out.id}_back`,
+      component: "transport_back",
+      title:
+        `рейс обратно в том же билете, ${out.route.to} ${hm(f.return_at)} → ${origin.name}${arriveAt ? ` ${hm(arriveAt)}` : " — время прилёта не указано"}, ` +
+        `${f.return_transfers ? `пересадок: ${f.return_transfers}` : "прямой"}${duration}`,
+      route: { from: out.route.to, to: origin.name },
+      country: origin.countryCode ?? null,
+      transport: "plane",
+      arrivalAirport: f.origin_airport ?? null,
+      departureAirport: f.destination_airport ?? null,
+      departAt: f.return_at,
+      arriveAt,
+      price: { amount: 0, currency: "RUB" },
+      priceCovers: { ...out.priceCovers, date: f.return_at.slice(0, 10) },
+      bundledWith: out.id,
+      note: "Входит в билет туда-обратно — цена указана у билета туда",
+      sourceUrl: out.sourceUrl,
+      checkedAt: out.checkedAt,
+      foundVia: "aggregator",
+      live: true,
+    };
+    pairs.push({ out, back });
+  }
+  return { pairs };
+}
+
 // ---- Вдохновение: самые дешёвые направления туда и обратно, когда город назначения не назван ----
 // Решение автора 2026-10-26: кандидаты — из кэша билетов, не из головы модели. Запрос на весь месяц без обратной даты отдаёт
 // 900 самых дешёвых поездок любой длины — 38 городов дешевле 15 тыс. ₽, Анталья только поездками на 50 дней (проверено
