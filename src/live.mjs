@@ -1082,6 +1082,7 @@ export async function liveEuropeTrains({ from, to, date, component = "transport_
     });
   }
   // Без курса — причина, но только если не пересчиталось ничего: остальные поезда дня не теряем (ревью 2026-10-26).
-  if (offers.length === 0 && noRate) return { problem: `нет курса ${noRate}`, say: "Курс ЦБ сейчас недоступен — цены поездов Европы не пересчитать в рубли, повторите позже." };
-  return { offers: offers.filter((o) => Date.parse(o.departAt) > now), origin: a, destination: b };
+  const missing = noRate ? { problem: `нет курса ${noRate}`, say: "Курс ЦБ сейчас недоступен — часть цен поездов Европы не пересчитать в рубли, повторите позже." } : {};
+  // Причина — и при частичном успехе: такой ответ не кэшируется и повторится (ревью 2026-10-26).
+  return { offers: offers.filter((o) => Date.parse(o.departAt) > now), origin: a, destination: b, ...missing };
 }
