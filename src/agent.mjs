@@ -2313,7 +2313,7 @@ function unnamedCity(name, args, convo) {
 function offWeekend(name, args, convo, now = Date.now()) {
   if (name !== "plan_trip" || !args?.dateFrom || args.rebuildOf) return undefined;
   // Последнее сообщение пользователя про срок: позже «завтра» отменяет прежние «выходные» (ревью Codex 2026-10-27).
-  const when = /\d{1,2}[./-]\d{1,2}|\d{4}-\d{2}|\d{1,2}\s*(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)|январ|феврал|март|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр|\bма[йя]\b|завтра|сегодня|следующ|через/;
+  const when = /(?<!\d)\d{1,2}[./-]\d{1,2}(?!\d)|(?<!\d)\d{4}-\d{2}-\d{2}|\d{1,2}\s*(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)|январ|феврал|март|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр|\bма[йя]\b|завтра|сегодня|следующ|через/;
   const said = convo
     .filter((m) => m.role === "user")
     .map((m) => String(m.content ?? "").toLowerCase())
@@ -2321,14 +2321,13 @@ function offWeekend(name, args, convo, now = Date.now()) {
   if (!said || !/выходн/.test(said) || when.test(said)) return undefined;
   const [sat] = nearestWeekend(now).match(/\d{4}-\d{2}-\d{2}/g);
   const fri = new Date(Date.parse(sat) - 86400e3).toISOString().slice(0, 10);
-  const sun = new Date(Date.parse(sat) + 86400e3).toISOString().slice(0, 10);
-  // Вся поездка в выходных: окно выезда до субботы, обратно не позже воскресенья (ревью Codex 2026-10-27).
-  const back = args.returnDate ?? (Number.isInteger(args.stayNights) ? new Date(Date.parse(args.dateTo ?? args.dateFrom) + args.stayNights * 86400e3).toISOString().slice(0, 10) : null);
-  if ([fri, sat].includes(args.dateFrom) && (!args.dateTo || args.dateTo <= sat) && (!back || back <= sun)) return undefined;
+  // Окно выезда — тоже в выходных; число ночей не трогаем: «с пятницы по понедельник» — тоже выходные, а день
+  // возврата от прилёта считает plan_trip (ревью Codex 2026-10-27).
+  if ([fri, sat].includes(args.dateFrom) && (!args.dateTo || args.dateTo <= sat)) return undefined;
   return {
     status: "error",
-    summary: `«На выходные» — это ${nearestWeekend(now)}, а поездка ${args.dateFrom}${args.dateTo ? `–${args.dateTo}` : ""}${back ? `, обратно ${back}` : ""}`,
-    next: `Повтори plan_trip с dateFrom ${sat} (или ${fri}, если выезд вечером в пятницу), без dateTo, обратно не позже ${sun}: одна ночь, если пользователь не сказал иначе`,
+    summary: `«На выходные» — это ${nearestWeekend(now)}, а выезд ${args.dateFrom}${args.dateTo ? `–${args.dateTo}` : ""}`,
+    next: `Повтори plan_trip с dateFrom ${sat} (или ${fri}, если выезд вечером в пятницу), без dateTo; ночь одна, если пользователь не сказал иначе`,
   };
 }
 
