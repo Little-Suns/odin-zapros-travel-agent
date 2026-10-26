@@ -1004,6 +1004,7 @@ const minutesOk = (o) => Date.parse(o.arriveAt) > Date.parse(o.departAt);
 // Китая. Номер и время есть у Германии, Испании и Великобритании; у Франции и Италии — только цена, такие не берём: без
 // времени поезд не поставить в план. Австрии, Швейцарии, Нидерландов, Бельгии, Чехии, Польши у trip.com нет (404).
 const EUROPE = { DE: ["germany", "Europe/Berlin"], ES: ["spain", "Europe/Madrid"], GB: ["uk", "Europe/London"], FR: ["france", "Europe/Paris"], IT: ["italy", "Europe/Rome"] };
+const offsetMs = (off) => (off.startsWith("-") ? -1 : 1) * (Number(off.slice(1, 3)) * 60 + Number(off.slice(4, 6))) * 60_000;
 const zoneOffset = (zone, iso) => {
   const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(new Date(iso)).find((x) => x.type === "timeZoneName")?.value ?? "GMT";
   return name === "GMT" ? "+00:00" : name.slice(3);
@@ -1045,11 +1046,15 @@ export async function liveEuropeTrains({ from, to, date, component = "transport_
     if (seen.has(key)) continue;
     seen.add(key);
     const perUnit = await rate(d.amount.currency ?? "USD");
-    if (!perUnit) continue;
-    const off = zoneOffset(country[1], `${date}T12:00:00Z`);
-    const departAt = `${date}T${d.departureTime}:00${off}`;
-    // Местное время прибытия — местное отправление плюс длительность. ponytail: смену летнего времени в пути не учитываем.
-    const arriveAt = `${new Date(Date.parse(`${date}T${d.departureTime}:00Z`) + d.duration * 60_000).toISOString().slice(0, 19)}${off}`;
+    if (!perUnit) return { problem: `нет курса ${d.amount.currency ?? "USD"}`, say: "Курс ЦБ сейчас недоступен — цены поездов Европы не пересчитать в рубли, повторите позже." };
+    // Настоящие моменты, а не полуденный пояс: ночной поезд в ночь перевода часов иначе прибыл бы на час позже (ревью 2026-10-26).
+    const localMs = Date.parse(`${date}T${d.departureTime}:00Z`);
+    const departMs = localMs - offsetMs(zoneOffset(country[1], new Date(localMs - offsetMs(zoneOffset(country[1], new Date(localMs).toISOString()))).toISOString()));
+    const departOff = zoneOffset(country[1], new Date(departMs).toISOString());
+    const arriveMs = departMs + d.duration * 60_000;
+    const arriveOff = zoneOffset(country[1], new Date(arriveMs).toISOString());
+    const departAt = `${date}T${d.departureTime}:00${departOff}`;
+    const arriveAt = `${new Date(arriveMs + offsetMs(arriveOff)).toISOString().slice(0, 19)}${arriveOff}`;
     const shift = Math.round((Date.parse(arriveAt.slice(0, 10)) - Date.parse(date)) / DAY_MS);
     const h = Math.floor(d.duration / 60);
     offers.push({
