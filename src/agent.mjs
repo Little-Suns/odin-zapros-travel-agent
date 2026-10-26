@@ -959,9 +959,11 @@ export async function planTripTool(args, deps, sessionId = null) {
     // ponytail: условие можно поменять, но не снять — «без лимита» пока собирается заново без rebuildOf.
     p = { ...old.args, ...changes };
     // Взаимоисключающие условия: новое снимает прежнее, иначе planTrip взял бы старое (ревью 2026-10-26).
+    // abroadOnly: false ничего не заменяет — «задано» только не false.
+    const given = (k) => changes[k] !== undefined && changes[k] !== false;
     for (const [a, b] of [["stayNights", "returnDate"], ["to", "abroadOnly"]]) {
-      if (changes[a] !== undefined && changes[b] === undefined) delete p[b];
-      if (changes[b] !== undefined && changes[a] === undefined) delete p[a];
+      if (given(a) && !given(b)) delete p[b];
+      if (given(b) && !given(a)) delete p[a];
     }
     if (Number.isInteger(shiftDays) && shiftDays !== 0) {
       for (const k of DATE_FIELDS) if (typeof p[k] === "string" && (changes[k] === undefined || changes[k] === old.args[k])) p[k] = shiftIso(p[k], shiftDays);
