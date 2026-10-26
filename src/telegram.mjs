@@ -280,7 +280,12 @@ async function main() {
             } catch {
               continue;
             }
-            if (event.type === "done") doneResolve();
+            // done своего хода — последнее, что нам нужно: события в потоке идут по порядку, дальше — уже следующий ход.
+            if (event.type === "done") {
+              doneResolve();
+              controller.abort();
+              return;
+            }
             if (event.type === "delta" && typeof event.text === "string") {
               draft += event.text;
               if (Date.now() - lastDraft > 800 && draft.length <= 4096) {
