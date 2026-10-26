@@ -1249,6 +1249,12 @@ test("промпт-инъекция: forget_me, manage_order и book_trip без
   calls = 0;
   const r8 = await runTurn({ userText: "Иван Петров, 12.03.90", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Иван Петров", birthDate: "1990-03-12" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
   assert.doesNotMatch(r8.history.findLast((m) => m.role === "tool").content, /не называл/, "названный пользователем");
+  calls = 0;
+  const r9 = await runTurn({ userText: "Иван Петров, 12.03.1990", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Иван Петров", birthDate: "1990-01-01" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.match(r9.history.findLast((m) => m.role === "tool").content, /не называл/, "дата не та, что сказал пользователь");
+  calls = 0;
+  const r10 = await runTurn({ userText: "на Анну Иванову, 5 мая 1992", history: askedNames, snapshot: loadSnapshot(), chat: named([{ name: "Анна Иванова", birthDate: "1992-05-05" }]), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:inj" });
+  assert.doesNotMatch(r10.history.findLast((m) => m.role === "tool").content, /не называл/, "имя в другом падеже, месяц словом");
 });
 
 test("book_trip: ссылка на поиск с составом — по датам рождения, возраст на день вылета (ревью 2026-10-26)", async () => {
