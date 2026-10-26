@@ -927,6 +927,8 @@ const durationMin = (s) => (Number(s.match(/(\d+)h/)?.[1] ?? 0) * 60) + Number(s
 export async function liveChinaTrains({ from, to, date, component = "transport_out" } = {}, { page = tripComPage, rate = rubPerUnit, cities = cityDirectory, now = Date.now() } = {}) {
   if (!ISO_DAY.test(date ?? "")) return { problem: "date — нужна дата YYYY-MM-DD", say: "Не понял дату поездки." };
   const [a, b] = await Promise.all([findCity(from), findCity(to)]);
+  const failed = [a, b].find((c) => c.problem && !c.notFound);
+  if (failed) return { problem: failed.problem, say: "Справочник городов не ответил — поезда Китая не проверены." };
   if (a.problem || b.problem || a.countryCode !== "CN" || b.countryCode !== "CN") return { offers: [] }; // не Китай — не наш источник
   const dir = await cities();
   const slug = (c) => (dir.problem ? null : dir.get(c.code)?.nameEn?.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, ""));
@@ -951,14 +953,16 @@ export async function liveChinaTrains({ from, to, date, component = "transport_o
   const seen = new Set();
   const offers = list.todayRoutes
     .filter((t) => typeof t?.trainNumber === "string" && /^\d\d:\d\d$/.test(t.departTime ?? "") && typeof t.lowestPrice?.price === "number" && t.lowestPrice.currency === "USD")
-    .filter((t) => !seen.has(t.trainNumber) && seen.add(t.trainNumber))
+    // Один номер идёт до разных вокзалов города (Пекин → Гуанчжоу: D901 — North, главный, Xintang) — это разные варианты.
+    .filter((t) => !seen.has(`${t.trainNumber}|${t.departName}|${t.arrivalName}`) && seen.add(`${t.trainNumber}|${t.departName}|${t.arrivalName}`))
     .map((t) => {
       const departAt = `${date}T${t.departTime}:00+08:00`;
       const minutes = durationMin(t.interval ?? "");
       const arriveAt = new Date(Date.parse(departAt) + minutes * 60_000 + 8 * 3_600_000).toISOString().slice(0, 19) + "+08:00";
-      const days = arriveAt.slice(0, 10) > date ? " (+1)" : "";
+      const shift = Math.round((Date.parse(arriveAt.slice(0, 10)) - Date.parse(date)) / DAY_MS);
+      const days = shift > 0 ? ` (+${shift})` : "";
       return {
-        id: `live_tripcom_${component === "transport_back" ? "back" : "out"}_${t.trainNumber}_${date}`,
+        id: `live_tripcom_${component === "transport_back" ? "back" : "out"}_${t.trainNumber}_${date}_${`${t.departName}_${t.arrivalName}`.replace(/[^A-Za-z0-9]+/g, "")}`,
         component,
         title: `поезд ${t.trainNumber}, ${t.departName} ${t.departTime} → ${t.arrivalName} ${arriveAt.slice(11, 16)}${days}, ${minutes >= 60 ? `${Math.floor(minutes / 60)} ч ` : ""}${minutes % 60 ? `${minutes % 60} мин ` : ""}в пути`,
         route: { from: a.name, to: b.name },
