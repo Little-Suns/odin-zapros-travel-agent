@@ -298,10 +298,10 @@ const HUB_LIMIT = 6;
 const ARRIVAL_KM = 300;
 const ARRIVAL_LIMIT = 6;
 // Запас на пересадку — от доезда и паспортного контроля (решение автора 2026-10-27): после международного прилёта — час
-// на паспортный контроль, дальше — дорога от аэропорта до города по OSRM. До рейса — дорога до аэропорта и регистрация с
-// досмотром: 2 ч на внутренний, 3 ч на международный (умолчание по сторонним статьям — у перевозчиков не проверено;
-// спросить автора). После внутреннего прилёта — 30 мин на выход и багаж (умолчание). Ждать в узле — не дольше суток.
-const CHECK_IN_MIN = { domestic: 120, international: 180 };
+// на паспортный контроль, дальше — дорога от аэропорта до города по OSRM. До рейса — дорога до аэропорта и 3 ч на
+// регистрацию и досмотр на любой рейс (решение автора 2026-10-27). После внутреннего прилёта — 30 мин на выход и багаж
+// (умолчание). Ждать в узле — не дольше суток.
+const CHECK_IN_MIN = { domestic: 180, international: 180 };
 const AFTER_LANDING_MIN = { domestic: 30, international: 60 };
 const TRANSFER_FALLBACK_MIN = 60;
 const MAX_WAIT_MIN = 24 * 60;
@@ -444,7 +444,7 @@ async function viaHubs(p, deps, { legs, days, party, returnDate, stayNights, noN
     const via = [pre && a, post && b].filter(Boolean);
     const offer = chainOffer([pre, flight, post].filter(Boolean).map(party), component, via);
     const why = [
-      pre && `к рейсу заложено ${hoursOf(before)}: дорога до аэропорта и ${hoursOf(CHECK_IN_MIN[kind])} на ${kind === "international" ? "международный рейс" : "регистрацию и досмотр"}`,
+      pre && `к рейсу заложено ${hoursOf(before)}: дорога до аэропорта и ${hoursOf(CHECK_IN_MIN[kind])} на регистрацию и досмотр`,
       post && `после прилёта — ${hoursOf(after)}: ${kind === "international" ? "час на паспортный контроль" : `${hoursOf(AFTER_LANDING_MIN[kind])} на выход и багаж`} и дорога до вокзала`,
     ].filter(Boolean);
     return { offer: { ...offer, note: `${offer.note}; ${why.join("; ")}` } };
