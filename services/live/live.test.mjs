@@ -620,3 +620,22 @@ test("cheapDestinations: короткое окно выезда — каждый
   await cheapDestinations({ from: "Москва", departure: "2026-12-30", departureUntil: "2027-01-02", stayNights: 5 });
   assert.deepEqual([...asked].sort(), ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
 });
+
+test("partnerLinks: без номера проекта — как есть; с ним — пачками до 10, кэш, только успешные tp.media (2026-10-27)", async () => {
+  const { partnerLinks } = await import("./live.mjs");
+  const urls = Array.from({ length: 12 }, (_, i) => `https://ostrovok.ru/hotel/x${i}/`);
+  assert.deepEqual(await partnerLinks(urls, { env: { TRAVELPAYOUTS_TOKEN: "t", TRAVELPAYOUTS_MARKER: "1" } }), { links: {} });
+  const bodies = [];
+  const fetchImpl = async (_u, o) => {
+    const b = JSON.parse(o.body);
+    bodies.push(b);
+    return { json: async () => ({ result: { links: b.links.map((l, i) => (i === 0 && bodies.length === 1 ? { url: l.url, code: "error" } : { url: l.url, code: "success", partner_url: `https://tp.media/r?u=${encodeURIComponent(l.url)}` })) } }) };
+  };
+  const env = { TRAVELPAYOUTS_TOKEN: "t", TRAVELPAYOUTS_MARKER: "777", TRAVELPAYOUTS_TRS: "573504" };
+  const r = await partnerLinks(urls, { fetchImpl, env });
+  assert.deepEqual(bodies.map((b) => b.links.length), [10, 2]);
+  assert.equal(bodies[0].trs, 573504);
+  assert.equal(Object.keys(r.links).length, 11, "неудачная ссылка — без замены");
+  await partnerLinks(urls.slice(1), { fetchImpl, env });
+  assert.equal(bodies.length, 2, "повтор — из кэша");
+});

@@ -1284,3 +1284,31 @@ async function visaRaw(passport, country, date) {
   const days = Number.isFinite(row.days) ? row.days : null;
   return { status: row.status, days, rank: kind.rank, text: visaText(kind, days) };
 }
+
+// Партнёрские ссылки Travelpayouts (решение автора 2026-10-27): «проверить сейчас», «купить» и поиск аренды ведут на сайт
+// с маркером автора — покупка через агента приносит комиссию. API создания ссылок (POST /links/v1/create, проверено
+// 2026-10-27: Суточно.ру, Ostrovok, Авито — code success, ссылка tp.media с erid — маркировкой рекламы): до 10 адресов за
+// запрос, 100 запросов в минуту. Нет TRAVELPAYOUTS_TRS (номер проекта из кабинета) — ссылки как есть.
+const partnerCache = new Map();
+export async function partnerLinks(urls = [], { fetchImpl = fetch, env = process.env } = {}) {
+  const want = [...new Set((Array.isArray(urls) ? urls : []).filter((u) => typeof u === "string" && /^https:\/\//.test(u)))];
+  const trs = Number(env.TRAVELPAYOUTS_TRS);
+  const marker = Number(env.TRAVELPAYOUTS_MARKER);
+  if (!env.TRAVELPAYOUTS_TOKEN || !trs || !marker) return { links: {} };
+  const fresh = want.filter((u) => !partnerCache.has(u));
+  for (let i = 0; i < fresh.length; i += 10) {
+    try {
+      const r = await fetchImpl("https://api.travelpayouts.com/links/v1/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Access-Token": env.TRAVELPAYOUTS_TOKEN },
+        body: JSON.stringify({ trs, marker, shorten: false, links: fresh.slice(i, i + 10).map((url) => ({ url })) }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const j = await r.json();
+      for (const l of j?.result?.links ?? []) if (l.code === "success" && /^https:\/\/tp\.media\//.test(l.partner_url ?? "")) partnerCache.set(l.url, l.partner_url);
+    } catch {
+      // ссылки как есть: партнёрская ссылка — доход автора, а не условие работы агента
+    }
+  }
+  return { links: Object.fromEntries(want.filter((u) => partnerCache.has(u)).map((u) => [u, partnerCache.get(u)])) };
+}

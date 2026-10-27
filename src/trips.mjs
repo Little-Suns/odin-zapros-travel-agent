@@ -814,29 +814,30 @@ export async function planMove(p = {}, deps = SOURCES) {
 /**
  * Ссылки на поиск аренды вне Ostrovok — только с RENTALS=on (решение автора 2026-10-27: по умолчанию агент «для Островка»,
  * но квартиры для переезда нужны и там, где Ostrovok их не продаёт). Это поиск, а не предложение: цен агент не видел и
- * не называет. По России — Суточно.ру (у Белграда подменяет город на Москву — 2026-10-27), за границей — Booking с фильтром
- * «Апартаменты» (ht_id=201). Партнёрская ссылка Суточно.ру — из кабинета Travelpayouts в RENTALS_SUTOCHNO_LINK: код
- * подставляет поиск в её параметр u; нет u — обычная ссылка. Проверено в браузере 2026-10-27: обе открывают город и даты.
+ * не называет. По России — Суточно.ру (у Белграда подменяет город Москвой — 2026-10-27) и, на месяц и дольше, Авито
+ * «на длительный срок»; за границей — Booking с фильтром «Апартаменты» (ht_id=201). Партнёрскими ссылки делает
+ * partnered() в agent.mjs через API Travelpayouts. Адреса проверены в браузере 2026-10-27.
  */
+// Авито — город в адресе по его правилам; проверены в браузере 2026-10-27: Москва, Петербург, Екатеринбург, Нижний Новгород,
+// Ростов-на-Дону. ponytail: короткий список крупных городов, остальные — только Суточно.ру.
+const AVITO_CITY = {
+  москва: "moskva", "санкт-петербург": "sankt-peterburg", казань: "kazan", екатеринбург: "ekaterinburg", "нижний новгород": "nizhniy_novgorod",
+  новосибирск: "novosibirsk", краснодар: "krasnodar", сочи: "sochi", самара: "samara", уфа: "ufa", пермь: "perm", челябинск: "chelyabinsk",
+  "ростов-на-дону": "rostov-na-donu", воронеж: "voronezh", волгоград: "volgograd", красноярск: "krasnoyarsk", тюмень: "tyumen",
+  омск: "omsk", калининград: "kaliningrad", владивосток: "vladivostok", иркутск: "irkutsk",
+};
 export function rentalLinks({ city, countryCode, checkIn, nights, guests = 1 }, env = process.env) {
   if (env.RENTALS !== "on" || !city || !ISO_DAY.test(checkIn ?? "")) return [];
   const checkOut = new Date(Date.parse(checkIn) + nights * DAY_MS).toISOString().slice(0, 10);
-  // Страна неизвестна (жильё не загрузилось) — обе ссылки, а не угаданная (ревью Codex 2026-10-27).
-  if (countryCode === "RU" || !countryCode) {
-    const search = `https://sutochno.ru/front/searchapp/search?${new URLSearchParams({ term: city, occupied: `${checkIn};${checkOut}`, guests_adults: String(guests) })}`;
-    let url = search;
-    try {
-      const partner = new URL(env.RENTALS_SUTOCHNO_LINK ?? "");
-      if (partner.searchParams.has("u")) {
-        partner.searchParams.set("u", search);
-        url = partner.toString();
-      }
-    } catch {
-      // нет партнёрской ссылки — обычная
-    }
-    if (countryCode === "RU") return [{ name: "Суточно.ру", url }];
-    return [{ name: "Суточно.ру (по России)", url }, booking(city, checkIn, checkOut, guests)];
-  }
+  const russia = [{
+    name: countryCode === "RU" ? "Суточно.ру" : "Суточно.ру (по России)",
+    url: `https://sutochno.ru/front/searchapp/search?${new URLSearchParams({ term: city, occupied: `${checkIn};${checkOut}`, guests_adults: String(guests) })}`,
+  }];
+  const avito = AVITO_CITY[city.trim().toLowerCase().replace(/ё/g, "е")];
+  if (avito && nights >= 28) russia.push({ name: "Авито, на длительный срок", url: `https://www.avito.ru/${avito}/kvartiry/sdam/na_dlitelnyy_srok-ASgBAgICAkSSA8gQ8AeQUg` });
+  if (countryCode === "RU") return russia;
+  // Страна неизвестна (жильё не загрузилось) — и российские, и заграничная ссылка, а не угаданная (ревью Codex 2026-10-27).
+  if (!countryCode) return [...russia, booking(city, checkIn, checkOut, guests)];
   return [booking(city, checkIn, checkOut, guests)];
 }
 

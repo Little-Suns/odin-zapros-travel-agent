@@ -530,16 +530,15 @@ test("planMove: переезд — дорога только туда, жиль�
   assert.match(down.checked.join("; "), /жильё не загрузилось/);
 });
 
-test("rentalLinks: только с RENTALS=on; Россия — Суточно.ру с партнёрской ссылкой, заграница — Booking (решение автора 2026-10-27)", () => {
+test("rentalLinks: только с RENTALS=on; Россия — Суточно.ру и Авито на месяц, заграница — Booking (решение автора 2026-10-27)", () => {
   const q = { city: "Казань", countryCode: "RU", checkIn: "2026-11-10", nights: 30, guests: 1 };
   assert.deepEqual(rentalLinks(q, {}), [], "по умолчанию — только Ostrovok");
-  const [plain] = rentalLinks(q, { RENTALS: "on" });
-  assert.equal(plain.name, "Суточно.ру");
-  assert.match(plain.url, /^https:\/\/sutochno\.ru\/front\/searchapp\/search\?term=%D0%9A.*occupied=2026-11-10%3B2026-12-10&guests_adults=1$/);
-  const [partner] = rentalLinks(q, { RENTALS: "on", RENTALS_SUTOCHNO_LINK: "https://tp.media/r?marker=123&trs=9&p=1&u=https%3A%2F%2Fsutochno.ru" });
-  assert.equal(new URL(partner.url).searchParams.get("marker"), "123");
-  assert.equal(new URL(partner.url).searchParams.get("u"), plain.url, "в u — поиск с городом и датами");
-  assert.deepEqual(rentalLinks({ ...q, countryCode: undefined }, { RENTALS: "on" }).map((x) => x.name), ["Суточно.ру (по России)", "Booking"], "страна неизвестна — обе");
+  const [sut, avito] = rentalLinks(q, { RENTALS: "on" });
+  assert.equal(sut.name, "Суточно.ру");
+  assert.match(sut.url, /^https:\/\/sutochno\.ru\/front\/searchapp\/search\?term=%D0%9A.*occupied=2026-11-10%3B2026-12-10&guests_adults=1$/);
+  assert.equal(avito.url, "https://www.avito.ru/kazan/kvartiry/sdam/na_dlitelnyy_srok-ASgBAgICAkSSA8gQ8AeQUg");
+  assert.equal(rentalLinks({ ...q, nights: 7 }, { RENTALS: "on" }).length, 1, "на неделю Авито не нужен");
+  assert.deepEqual(rentalLinks({ ...q, countryCode: undefined }, { RENTALS: "on" }).map((x) => x.name), ["Суточно.ру (по России)", "Авито, на длительный срок", "Booking"], "страна неизвестна — все");
   const [abroad] = rentalLinks({ ...q, city: "Белград", countryCode: "RS" }, { RENTALS: "on" });
   assert.equal(abroad.name, "Booking");
   assert.match(abroad.url, /ss=%D0%91.*checkin=2026-11-10&checkout=2026-12-10&group_adults=1&no_rooms=1&nflt=ht_id%3D201$/);

@@ -1481,3 +1481,22 @@ test("билеты, потом «а отель?» — код просит plan_t
   assert.doesNotMatch(await ask("только отель, билеты уже есть"), /поездка целиком/);
   assert.doesNotMatch(await ask("а квартиру? я переезжаю, обратный билет не нужен"), /поездка целиком/, "переезд — plan_trip не годится");
 });
+
+test("partnered: ссылки брендов в ответе и карточке — партнёрские, остальные как есть; сбой API — как было (решение автора 2026-10-27)", async () => {
+  const { partnered } = await import("./agent.mjs");
+  const ost = "https://ostrovok.ru/hotel/russia/kazan/mid1/x/?dates=10.11.2026-12.11.2026";
+  const tutu = "https://www.tutu.ru/poezda/rasp_d.php?nnst1=2000003&nnst2=2060500";
+  const out = {
+    reply: `Жильё: [Отель](${ost}). Купить: ${tutu}. Карта: https://www.openstreetmap.org/x`,
+    package: { totalRub: 1, breakdown: [{ component: "lodging", sourceUrl: ost }, { component: "transport_out", sourceUrl: "https://example.com/a" }], reference: [] },
+  };
+  const asked = [];
+  const sources = { partnerLinks: async (urls) => (asked.push(urls), { links: Object.fromEntries(urls.map((u) => [u, `https://tp.media/r?u=${encodeURIComponent(u)}`])) }) };
+  const r = await partnered(out, sources);
+  assert.deepEqual(asked[0].sort(), [ost, tutu].sort());
+  assert.ok(r.reply.includes(`(https://tp.media/r?u=${encodeURIComponent(ost)})`) && r.reply.includes("https://www.openstreetmap.org/x"));
+  assert.match(r.package.breakdown[0].sourceUrl, /^https:\/\/tp\.media\//);
+  assert.equal(r.package.breakdown[1].sourceUrl, "https://example.com/a");
+  assert.deepEqual(await partnered(out, { partnerLinks: async () => { throw new Error("сеть"); } }), out);
+  assert.deepEqual(await partnered(out, {}), out, "демо — без партнёрских ссылок");
+});
