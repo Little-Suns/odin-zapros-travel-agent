@@ -242,7 +242,7 @@ export async function handleCallback(cb, deps) {
     // Подписка — на аккаунт пользователя Telegram, как память: в группе разговор общий (см. handleMessage).
     if (chat.type !== "private" || cb.from?.id === undefined || !deps.watch) return deps.send(chat.id, "Следить за ценой можно только в личных сообщениях.", {});
     const r = await deps.watch((deps.userId ?? (() => undefined))(cb.from.id), chat.id, shareId);
-    if (r?.ok) return deps.send(chat.id, `Слежу за ценой: раз в сутки проверю пакет и напишу, если он подешевеет.${typeof r.totalRub === "number" ? ` Сейчас — ${rub(r.totalRub)}.` : ""}`, {});
+    if (r?.ok) return deps.send(chat.id, `Слежу за ценой: раз в сутки проверю пакет и напишу, если он подешевеет.${typeof r.totalRub === "number" ? ` Сейчас — ${rub(r.totalRub)}.` : ""}${typeof r.note === "string" ? ` ${r.note.slice(0, 300)}` : ""}`, {});
     const reason = typeof r?.error?.message === "string" && r.error.message.trim() ? r.error.message.trim().slice(0, 500) : "Не получилось подписаться, попробуйте позже";
     return deps.send(chat.id, reason, {});
   }
@@ -488,7 +488,7 @@ async function main() {
         signal: AbortSignal.timeout(60_000),
       });
       const body = await res.json().catch(() => ({}));
-      if (res.ok && body.ok) return { ok: true, totalRub: body.totalRub };
+      if (res.ok && body.ok) return { ok: true, totalRub: body.totalRub, note: body.note };
       console.error(`чат ${chatId}: подписка на цену не оформлена — HTTP ${res.status} ${body.error?.code ?? ""}`);
       return { ok: false, error: body.error ?? {} };
     } catch (e) {

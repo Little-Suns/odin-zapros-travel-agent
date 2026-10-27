@@ -273,7 +273,7 @@ await test("пакет попутчикам, календарь, слежени�
     totalRub: 30000,
     breakdown: [
       { component: "transport_out", title: "<script>alert(1)</script> Поезд", rub: 9000, checkedAt: "2026-10-27T09:00:00Z", sourceUrl: "javascript:alert(1)" },
-      { component: "lodging", title: "Отель «Море»", rub: 21000, checkedAt: "2026-10-27T09:00:00Z", sourceUrl: "https://ostrovok.ru/hotel/1" },
+      { component: "lodging", title: "Отель «Море»", rub: 21000, checkedAt: "2026-10-26", sourceUrl: "https://ostrovok.ru/hotel/1" },
     ],
     calendar: [{ title: "Поезд", start: "2099-11-21T08:15:00+03:00", end: "2099-11-22T06:40:00+03:00" }],
   };
@@ -286,6 +286,7 @@ await test("пакет попутчикам, календарь, слежени�
   assert.ok(!html.includes("javascript:"), "ссылка не https — не показываем");
   assert.match(html, /href="https:\/\/ostrovok\.ru\/hotel\/1"/);
   assert.match(html, /30\s000 ₽/);
+  assert.match(html, /кэш обновлён 26\.10/, "дата без времени — без выдуманных часов");
   assert.equal((await fetch(`${base}/p/${"c".repeat(32)}`)).status, 404);
 
   const ics = await fetch(`${base}/p/${shareId}.ics`);
@@ -319,6 +320,16 @@ await test("пакет попутчикам, календарь, слежени�
   await checkWatches(deps(Date.now() + 76 * 3_600_000));
   assert.equal(sent.length, 1, "та же цена — повторно не пишем");
   assert.equal((await (await watch({ userId: tg, chatId: 7, shareId })).json()).totalRub, 28500, "повторная подписка не сбрасывает минимум");
+
+  // Шестая подписка вытесняет самую старую — отписки кнопкой нет.
+  let last;
+  for (let i = 0; i < 5; i += 1) {
+    const id = String(i).repeat(32);
+    tripStore.set(`share:${id}`, { package: pkg, sessionId: `${account}|разговор`, watch: { args: {}, label: "самый дешёвый", totalRub: 1, departAt: "2099-11-21T08:15:00+03:00" } });
+    last = await (await watch({ userId: tg, chatId: 7, shareId: id })).json();
+  }
+  assert.match(last.note ?? "", /самая старая подписка снята/);
+  assert.equal(tripStore.get(`watch:${shareId}|${account}`), undefined, "первая подписка вытеснена");
 
   const stats = await (await fetch(`${base}/stats`)).text();
   assert.match(stats, /Открыли ссылку на пакет<\/td><td>1</);

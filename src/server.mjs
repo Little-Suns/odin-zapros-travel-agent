@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 
 import { recheckPrice, rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS, useTripStore } from "./agent.mjs";
 import { icsText } from "./ics.mjs";
+// Подпись времени проверки — как в боте и веб-карточке: у кэша билетов только дата, часы не выдумываем.
+import { stampText } from "./telegram.mjs";
 import { botKey, makeAuth, validLogin } from "./auth.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -631,12 +633,6 @@ const SHARE_ID = /^[0-9a-f]{32}$/;
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const rubText = (n) => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
 const PART_LABELS = { transport_out: "Дорога туда", transport_back: "Дорога обратно", lodging: "Жильё", local_transport: "Местный транспорт", day_plan: "План" };
-const checkedText = (iso, demo) => {
-  const t = new Date(iso ?? "");
-  if (Number.isNaN(t.getTime())) return "";
-  const msk = t.toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-  return `${demo ? "демо, " : ""}проверено ${msk} МСК`;
-};
 const htmlPage = (title, body) => `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark"><title>${esc(title)}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%231f5c86'/%3E%3Cpath d='M15 9l-4 2-2 4 4-2 2-4z' fill='%23fff'/%3E%3C/svg%3E"><style>
 body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:640px;margin:0 auto;padding:16px;color:#2D3137;background:#fff}
@@ -658,7 +654,7 @@ function sharePage(share) {
   const row = (b, price) => {
     const link = /^https:\/\//.test(b.sourceUrl ?? "") ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener noreferrer">проверить сейчас ↗</a>` : "";
     return `<div class="row"><div class="r1"><div><div>${esc(b.title)}</div><div class="muted">${esc(PART_LABELS[b.component] ?? "")}</div></div><span class="price">${esc(price)}</span></div>` +
-      `<div class="muted">${esc(checkedText(b.checkedAt, b.demo))}${link}</div></div>`;
+      `<div class="muted">${esc(stampText(b.checkedAt, b.demo))}${link}</div></div>`;
   };
   const rows = [
     ...(pkg.breakdown ?? []).map((b) => row(b, rubText(b.rub))),
@@ -697,7 +693,7 @@ function handleShareRequest(res, id, ext) {
 // Подписка — только из Telegram (решение автора 2026-10-27): уведомление некуда слать, кроме чата. Следить можно за своим
 // пакетом plan_trip, пока поездка не началась; не больше WATCHES_PER_ACCOUNT подписок — каждая раз в сутки пересобирает поездку.
 const WATCHES_PER_ACCOUNT = 5;
-const countWatchesStmt = db.prepare("SELECT count(*) AS n FROM trip_store WHERE key LIKE 'watch:%' AND substr(key, -length(?) - 1) = '|' || ?");
+const accountWatchesStmt = db.prepare("SELECT key, value FROM trip_store WHERE key LIKE 'watch:%' AND substr(key, -length(?) - 1) = '|' || ?");
 async function handleWatchRequest(req, res) {
   const body = await readJson(req, res);
   if (!body) return;
@@ -712,12 +708,13 @@ async function handleWatchRequest(req, res) {
   // Повторное нажатие — та же подписка: минимум и время проверки не сбрасываем, иначе то же снижение пришло бы дважды.
   const existing = tripStore.get(key);
   if (existing) return sendJson(res, 200, { ok: true, totalRub: existing.lowRub });
-  if (countWatchesStmt.get(account.id, account.id).n >= WATCHES_PER_ACCOUNT) {
-    return sendJson(res, 429, { error: { code: "too_many_requests", message: `Слежу не больше чем за ${WATCHES_PER_ACCOUNT} поездками — отпишитесь от старой, начав новую.` } });
-  }
-  tripStore.set(key, { sessionId: share.sessionId, chatId: body.chatId, shareId: body.shareId, ...share.watch, lowRub: share.watch.totalRub, checkedAt: Date.now() });
+  // Подписок не больше WATCHES_PER_ACCOUNT: новая вытесняет самую старую — отписки отдельной кнопкой нет (ревью Codex).
+  const mine = accountWatchesStmt.all(account.id, account.id);
+  const dropped = mine.length >= WATCHES_PER_ACCOUNT ? mine.map((r) => ({ key: r.key, since: (() => { try { return JSON.parse(r.value).since ?? 0; } catch { return 0; } })() })).sort((a, b) => a.since - b.since)[0] : null;
+  if (dropped) deleteKeyStmt.run(dropped.key);
+  tripStore.set(key, { sessionId: share.sessionId, chatId: body.chatId, shareId: body.shareId, ...share.watch, lowRub: share.watch.totalRub, checkedAt: Date.now(), since: Date.now() });
   funnel(share.sessionId, "watch");
-  sendJson(res, 200, { ok: true, totalRub: share.watch.totalRub });
+  sendJson(res, 200, { ok: true, totalRub: share.watch.totalRub, ...(dropped ? { note: `Слежу не больше чем за ${WATCHES_PER_ACCOUNT} поездками — самая старая подписка снята.` } : {}) });
 }
 
 // Раз в час — подписки, не проверенные сутки, по одной: пересборка поездки тяжёлая (живой Chrome), ядро у прода одно.
@@ -746,7 +743,7 @@ export async function checkWatches({ recheck = recheckPrice, notify = telegramSe
       if (!tripStore.get(key)) continue; // пока пересобирали, подписку стёрли («забудь»)
       const lower = typeof r.totalRub === "number" && r.totalRub < w.lowRub;
       if (lower) {
-        const sent = await notify(w.chatId, `📉 Поездка подешевела: ${rubText(w.lowRub)} → ${rubText(r.totalRub)} (−${rubText(w.lowRub - r.totalRub)}), ${checkedText(new Date(now()).toISOString())}.\n` +
+        const sent = await notify(w.chatId, `📉 Поездка подешевела: ${rubText(w.lowRub)} → ${rubText(r.totalRub)} (−${rubText(w.lowRub - r.totalRub)}), ${stampText(new Date(now()).toISOString())}.\n` +
           `Это «${w.label}» на тех же условиях. Напишите «собери поездку заново» — покажу новый пакет со ссылками.`);
         if (!sent) continue; // Telegram не принял — ничего не записываем: через час проверим и напишем снова (ревью Codex)
       }
