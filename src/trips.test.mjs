@@ -517,6 +517,10 @@ test("planMove: переезд — дорога только туда, жиль�
   assert.equal(tight.lodging, null);
   assert.match(tight.checked.join("; "), /дороже бюджета 10000 ₽/);
   assert.match((await planMove({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", nights: 45 }, deps)).problem, /до 30|1 до 30/);
+  deps.liveLodging = async () => ({ problem: "живой сервис: таймаут", say: "Живой источник сбоит — повтори чуть позже." });
+  const down = await planMove({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15" }, deps);
+  assert.equal(down.lodgingFailed, true, "сбой источника — не «жилья нет»");
+  assert.match(down.checked.join("; "), /жильё не загрузилось/);
 });
 
 test("rentalLinks: только с RENTALS=on; Россия — Суточно.ру с партнёрской ссылкой, заграница — Booking (решение автора 2026-10-27)", () => {
