@@ -783,6 +783,8 @@ export async function planMove(p = {}, deps = SOURCES) {
   const rentals = rentalLinks({ city: p.to, countryCode: found.region?.countryCode, checkIn, nights, guests: p.guests ?? 1 });
   // Пустая выдача Ostrovok — не провал переезда: билет найден, жилья на Ostrovok нет — так и говорим, рядом ссылки на аренду.
   const priced = found.problem ? [] : (found.offers ?? []).filter((o) => rub(o) !== null);
+  // Сбой источника — не «жилья нет» (ревью Codex 2026-10-27); пустая выдача дважды — уже ответ Ostrovok.
+  const lodgingFailed = Boolean(found.problem) && !/пуста/.test(found.problem);
   const lodging = priced.find((o) => !budget || rub(o) <= budget.rub) ?? null;
   const notes = [];
   if (shifted) notes.push(`на ${dmy(p.dateFrom)} дороги с ценой нет — взят ближайший день, ${dmy(out.departAt.slice(0, 10))}`);
@@ -790,7 +792,9 @@ export async function planMove(p = {}, deps = SOURCES) {
   if (!lodging) {
     const cheapest = priced[0];
     checked.push(
-      found.problem
+      lodgingFailed
+        ? `${p.to}: жильё не загрузилось — ${found.say}`
+        : found.problem
         ? `${p.to}: на Ostrovok жилья на ${nights} ноч. с ${dmy(checkIn)} нет — ${found.say}`
         : cheapest
           ? `${p.to}: самое дешёвое жильё на ${nights} ноч. — ${Math.round(rub(cheapest))} ₽, дороже бюджета ${budget.rub} ₽`
@@ -798,7 +802,7 @@ export async function planMove(p = {}, deps = SOURCES) {
     );
   } else if (!lodging.privateRoom) notes.push("это кровать в общем номере");
   if (nights === 30) notes.push("жильё на 30 ночей — дольше выдача Ostrovok не ищет; дальше — продлевать на месте или искать аренду");
-  return { out, fastest, lodging, nights, travelers, checkIn, totalRub: rub(out) + (lodging ? rub(lodging) : 0), budget, notes, checked, rentals };
+  return { out, fastest, lodging, nights, travelers, checkIn, totalRub: rub(out) + (lodging ? rub(lodging) : 0), budget, notes, checked, rentals, lodgingFailed };
 }
 
 /**
