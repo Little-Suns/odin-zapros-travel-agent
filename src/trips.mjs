@@ -376,6 +376,8 @@ export async function planTrip(p = {}, deps = SOURCES) {
             inWindow(out.arriveAt, p.arriveNotBefore, p.arriveNotAfter) &&
             inWindow(back.departAt, p.returnDepartNotBefore, p.returnDepartNotAfter),
         );
+        const lateRt = answers.flatMap((a) => a.pairs ?? []).filter(({ out }) => noNights(out)).length;
+        if (lateRt) checked.push(`${city.name}: ${lateRt} билетов туда-обратно прилетают в день возвращения ${returnDate} — ночевать некогда`);
         const fastestRt = [...fit].sort((a, b) => minutes(a.out) + minutes(a.back) - minutes(b.out) - minutes(b.back))[0];
         for (const pair of new Set([...fit.slice(0, 2), fastestRt].filter(Boolean))) {
           const out = forTravelers(pair.out, travelers, childrenAges.length, childrenAges);
