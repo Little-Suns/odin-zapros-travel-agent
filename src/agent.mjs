@@ -2312,6 +2312,30 @@ async function bothubChat({ messages, tools, onDelta, model, idleMs = BOTHUB_IDL
 // Память между разговорами (веха 13, решение автора 2026-10-26): сколько едет и откуда — из последнего plan_trip
 // после последней просьбы забыть. Только условия, не даты и не города назначения — их каждый раз спрашивают заново.
 const MEMORY_KEYS = ["from", "guests", "childrenAges", "withPets", "passport"];
+// Адреса брендов, у которых есть партнёрская программа Travelpayouts автора: в ответе и карточке — партнёрские ссылки.
+const PARTNER_URL = /https:\/\/(?:www\.)?(?:ostrovok\.ru|tutu\.ru|aviasales\.ru|sutochno\.ru|avito\.ru|travel\.yandex\.ru)\/[^\s)\]>"'`]*/g;
+export async function partnered(out, sources = SOURCES) {
+  if (typeof sources.partnerLinks !== "function") return out;
+  const pkg = out.package;
+  const parts = [...(pkg?.breakdown ?? []), ...(pkg?.reference ?? [])];
+  const q = typeof out.question === "object" && out.question ? out.question.text : out.question;
+  const urls = new Set([...String(out.reply ?? "").matchAll(PARTNER_URL), ...String(q ?? "").matchAll(PARTNER_URL)].map((m) => m[0].replace(/[.,;:!?]+$/, ""))); // точка в конце предложения — не часть адреса
+  for (const b of parts) if (typeof b.sourceUrl === "string" && new RegExp(PARTNER_URL.source).test(b.sourceUrl)) urls.add(b.sourceUrl);
+  if (urls.size === 0) return out;
+  const { links = {} } = (await sources.partnerLinks([...urls]).catch(() => null)) ?? {};
+  if (Object.keys(links).length === 0) return out;
+  // Длинные адреса первыми: адрес может быть началом другого.
+  const order = Object.keys(links).sort((a, b) => b.length - a.length);
+  const swap = (t) => (typeof t === "string" ? order.reduce((acc, u) => acc.split(u).join(links[u]), t) : t);
+  const card = (b) => (links[b.sourceUrl] ? { ...b, sourceUrl: links[b.sourceUrl] } : b);
+  return {
+    ...out,
+    reply: swap(out.reply),
+    ...(out.question ? { question: typeof out.question === "object" ? { ...out.question, text: swap(out.question.text) } : swap(out.question) } : {}),
+    ...(pkg ? { package: { ...pkg, breakdown: (pkg.breakdown ?? []).map(card), reference: (pkg.reference ?? []).map(card) } } : {}),
+  };
+}
+
 export function rememberedFacts(history = [], previous = null) {
   let facts = previous;
   // Только удавшиеся поездки: неудачная попытка «из Казани» не должна стать «прошлыми условиями» (ревью 2026-10-26).
@@ -2605,6 +2629,12 @@ export async function runTurn({
   // forget_me в этом ходу — сервер сотрёт память пользователя.
   let forgotten = false;
   const remembered = (out) => (forgotten ? { ...out, forgotten: true } : out);
+  // Ссылки брендов в ответе и карточке — партнёрскими (решение автора 2026-10-27); внутри агента адреса остаются как есть.
+  const finish = async (out) => {
+    const shown = await partnered(out);
+    emit({ type: "done", reply: shown.reply, ...(shown.question ? { question: shown.question } : {}), ...(shown.package ? { package: shown.package } : {}) });
+    return remembered(shown);
+  };
   const memoryLine = memoryText(memory);
   let retriedEmpty = false;
   let retriedToolText = false;
@@ -2631,8 +2661,7 @@ export async function runTurn({
       const why = e.cause?.code ?? e.cause?.message;
       problems.push(`модель недоступна: ${e.message}${why ? ` (${why})` : ""}`);
       const reply = "Не получилось обратиться к модели. Попробуй повторить запрос чуть позже.";
-      emit({ type: "done", reply, ...(lastPackage ? { package: lastPackage } : {}) });
-      return remembered({ reply, history: convo, events, problems, cost, package: lastPackage });
+      return finish({ reply, history: convo, events, problems, cost, package: lastPackage });
     }
 
     addUsage(assistantMessage?.usage);
@@ -2670,8 +2699,7 @@ export async function runTurn({
       const reply = empty
         ? "Не получилось собрать ответ: модель ответила пустотой. Попробуй повторить запрос."
         : `${lead ? `${lead}\n\n` : ""}${withoutCodes(assistantMessage.content)}`;
-      emit({ type: "done", reply, ...(lastPackage ? { package: lastPackage } : {}) });
-      return remembered({ reply, history: convo, events, problems, cost, package: lastPackage });
+      return finish({ reply, history: convo, events, problems, cost, package: lastPackage });
     }
 
     let askedQuestion = null;
@@ -2752,8 +2780,7 @@ export async function runTurn({
     }
 
     if (finalReply) {
-      emit({ type: "done", reply: finalReply, ...(lastPackage ? { package: lastPackage } : {}) });
-      return remembered({ reply: finalReply, history: convo, events, problems, cost, package: lastPackage });
+      return finish({ reply: finalReply, history: convo, events, problems, cost, package: lastPackage });
     }
     if (askedQuestion) {
       // Вопрос после plan_trip («нужна ли ночь накануне?») — варианты над ним, иначе пользователь их не увидит.
@@ -2762,13 +2789,11 @@ export async function runTurn({
       // канал без них показывает reply, где те же варианты уже пронумерованы текстом.
       // Веб без пузыря ответа рисует только question.text — варианты должны быть и там (ревью 2026-10-26).
       const question = { text: `${lead ? `${lead}\n\n` : ""}${askedQuestion.question}`, options: askedQuestion.options };
-      emit({ type: "done", reply, question, ...(lastPackage ? { package: lastPackage } : {}) });
-      return remembered({ reply, history: convo, events, problems, cost, package: lastPackage, question });
+      return finish({ reply, history: convo, events, problems, cost, package: lastPackage, question });
     }
   }
 
   problems.push(`достигнут предел раундов агента (${maxRounds}) — модель не собрала финальный ответ`);
   const reply = "Не получилось собрать ответ за отведённое число шагов. Уточни запрос или попробуй ещё раз.";
-  emit({ type: "done", reply, ...(lastPackage ? { package: lastPackage } : {}) });
-  return remembered({ reply, history: convo, events, problems, cost, package: lastPackage });
+  return finish({ reply, history: convo, events, problems, cost, package: lastPackage });
 }
