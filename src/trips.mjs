@@ -806,8 +806,12 @@ export async function findTickets(p = {}, deps = SOURCES) {
 export const WARM_SEA_LABEL = "от 24 °C";
 const SHORT_TRAVEL_HOURS = 5; // решение автора 2026-10-26: «без долгих перелётов» без числа — до 5 ч в одну сторону
 const WARM_SEA_C = 24; // решение автора 2026-10-26: тёплое море — от 24 °C; ниже — вниз списка с пометкой, а не вон
-// Лимит Open-Meteo — 600 точек в минуту: 150 на море плюс 5 на воздух, с запасом на повтор.
-const SEA_CANDIDATES = 150;
+// Лимит Open-Meteo — 600 точек в минуту. С каждым днём выезда в месяце пул вырос вдвое, и в первые 150 по цене из Москвы
+// в декабре не попадали Гоа, Пхукет, Шри-Ланка, Мальдивы (живой кэш 2026-10-27) — берём 300, а города, где Marine ответил
+// «моря нет», запоминаем на процесс: берег не меняется, и следующий подбор спрашивает море только у новых городов.
+const SEA_CANDIDATES = 300;
+const INLAND = new Set();
+const inlandKey = (d) => d.code ?? `${d.coordinates?.lat},${d.coordinates?.lon}`;
 // Решение автора 2026-10-27: сияние — Мурманск, Кировск; Териберка — через Мурманск. Коды — Travelpayouts (проверено 27.10).
 // ponytail: два города — что одобрил автор; Архангельск, Салехард, Норильск в кэше есть, добавить по его решению.
 const AURORA = { MMK: "Мурманск", KVK: "Кировск (Апатиты)" };
@@ -843,14 +847,28 @@ function whyOf(d, { limitH, wantSea }) {
 }
 
 // Погода на общее окно запроса пачкой: у кого нет координат — с причиной, сбой всей пачки — у каждого.
+// Температура моря — по городу и окну дат на 6 часов: архив прошлых лет не меняется, прогноз за 6 ч — почти. Без этого второй
+// подбор моря в ту же минуту упирался в минутный лимит Open-Meteo (429) — 300 городов с архивом по месяцу (живьём 2026-10-27).
+const SEA_TTL_MS = 6 * 3_600_000;
+const seaMemo = new Map();
 async function weatherOf(deps, list, window, only) {
-  const located = list.filter((d) => typeof d.coordinates?.lat === "number");
+  const memoKey = (d) => `${d.code ?? `${d.coordinates?.lat},${d.coordinates?.lon}`}|${window[0]}|${window[1]}`;
+  const remembered = (d) => {
+    const m = only === "sea" ? seaMemo.get(memoKey(d)) : null;
+    return m && Date.now() - m.at < SEA_TTL_MS ? m.sea : null;
+  };
+  const located = list.filter((d) => typeof d.coordinates?.lat === "number" && !remembered(d));
   const r = located.length > 0 ? await deps.weatherFor({ points: located.map((d) => d.coordinates), dateFrom: window[0], dateTo: window[1], only }) : null;
   const fail = (say) => ({ ...(only !== "sea" ? { air: { problem: say, say } } : {}), ...(only !== "air" ? { sea: { problem: say } } : {}) });
   return list.map((d) => {
+    const known = remembered(d);
+    if (known) return { sea: known };
     const i = located.indexOf(d);
     if (i < 0) return fail("у города нет координат");
-    return r?.problem ? fail(r.say) : r.results[i];
+    if (r?.problem) return fail(r.say);
+    // Сбой по точке не запоминаем — в следующий раз спросим снова.
+    if (only === "sea" && r.results[i].sea && !r.results[i].sea.problem) seaMemo.set(memoKey(d), { sea: r.results[i].sea, at: Date.now() });
+    return r.results[i];
   });
 }
 
@@ -935,8 +953,13 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
   const wantSea = p.warmSea === true;
   let list = pool.slice(0, wantSea ? SEA_CANDIDATES : limit).map((d) => ({ ...d, weather: {} }));
   if (wantSea) {
-    const sea = await weatherFor(list, "sea");
-    list.forEach((d, i) => (d.weather.sea = sea[i].sea));
+    const unknown = list.filter((d) => !INLAND.has(inlandKey(d)));
+    const sea = await weatherFor(unknown, "sea");
+    unknown.forEach((d, i) => {
+      d.weather.sea = sea[i].sea;
+      if (!sea[i].sea?.problem && sea[i].sea?.c === null) INLAND.add(inlandKey(d));
+    });
+    list.forEach((d) => (d.weather.sea ??= { c: null, basis: "моря нет — проверено раньше" }));
     // c: null без problem — Marine ответил, что моря нет; сбой сервиса — не повод выбрасывать направление.
     list = drop(list, (d) => d.weather.sea.problem || d.weather.sea.c !== null, "моря нет");
     const group = (d) => (d.weather.sea.c >= WARM_SEA_C ? 0 : typeof d.weather.sea.c === "number" ? 1 : 2);

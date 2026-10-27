@@ -503,7 +503,16 @@ const mean = (xs) => (xs.length === 0 ? null : Math.round(xs.reduce((s, x) => s 
 
 // Много точек — один запрос: Open-Meteo принимает координаты через запятую и отвечает массивом (проверено 2026-10-26).
 // Запрос на каждую точку по отдельности 2026-10-26 давал отказы уже на десятке городов разом.
+// Больше 150 точек — пачками по 150: адрес запроса на 300 точек длиннее, чем принято отдавать серверу (2026-10-27).
+const METEO_POINTS_PER_REQUEST = 150;
 async function meteo(base, params, points) {
+  if (points.length > METEO_POINTS_PER_REQUEST) {
+    const parts = [];
+    for (let i = 0; i < points.length; i += METEO_POINTS_PER_REQUEST) parts.push(points.slice(i, i + METEO_POINTS_PER_REQUEST));
+    const got = await Promise.all(parts.map((part) => meteo(base, params, part)));
+    const failed = got.find((g) => g.problem);
+    return failed ?? { list: got.flatMap((g) => g.list) };
+  }
   const where = { latitude: points.map((p) => p.lat).join(","), longitude: points.map((p) => p.lon).join(",") };
   try {
     const res = await fetch(`${base}?${new URLSearchParams({ ...where, ...params })}`, { signal: AbortSignal.timeout(WEATHER_TIMEOUT_MS) });
