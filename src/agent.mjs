@@ -2340,6 +2340,7 @@ function offWeekend(name, args, convo, now = Date.now()) {
 
 // Билеты, потом «а отель?» — это поездка целиком, а не два отдельных ответа (прод 2026-10-27: после find_tickets модель
 // искала жильё отдельно, и билеты с отелем пришлось просить прямо). Сказал «только отель», «билеты уже есть» — не мешаем.
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 function halfTrip(name, args, convo) {
   const other = { find_lodging: "find_tickets", find_tickets: "find_lodging" }[name];
   if (!other) return undefined;
@@ -2356,7 +2357,9 @@ function halfTrip(name, args, convo) {
   const stay = (a) => (name === "find_lodging" ? args : a) ?? {};
   const sameDates = (a) => {
     const t = tickets(a), l = stay(a);
-    return !l.checkIn || !t.dateFrom || (l.checkIn >= t.dateFrom && l.checkIn <= (t.returnDate ?? t.dateTo ?? t.dateFrom));
+    // Ночной рейс прилетает назавтра — заезд на день позже последнего дня вылета та же поездка.
+    const until = t.returnDate ?? new Date(Date.parse(t.dateTo ?? t.dateFrom) + 86400e3).toISOString().slice(0, 10);
+    return !l.checkIn || !t.dateFrom || !ISO_DAY_RE.test(t.dateFrom) || (l.checkIn >= t.dateFrom && l.checkIn <= until);
   };
   const first = convo.findIndex((m) => done.includes(m.tool_call_id));
   const prev = before
