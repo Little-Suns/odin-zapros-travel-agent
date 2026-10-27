@@ -456,6 +456,17 @@ test("weatherWindows: прогноз — только если покрывае�
   assert.equal(weatherWindows({ dateFrom: "2026-11-01", dateTo: "2026-11-30" }, "2026-10-26").forecast, null, "весь ноябрь — не прогноз первых дней");
 });
 
+test("weatherFor: больше 150 точек — пачками по 150, ответы в исходном порядке (2026-10-27)", async () => {
+  const calls = stubFetch((url) => {
+    const lats = new URL(url).searchParams.get("latitude").split(",");
+    return okJson(200, lats.map((lat) => ({ daily: { time: ["2026-11-02"], sea_surface_temperature_max: [Number(lat)] } })));
+  });
+  const points = Array.from({ length: 320 }, (_, i) => ({ lat: i + 0.5, lon: 1 }));
+  const r = await weatherFor({ points, dateFrom: "2026-11-02", only: "sea" }, { today: "2026-10-26" });
+  assert.deepEqual(calls.map((c) => new URL(c.url).searchParams.get("latitude").split(",").length), [150, 150, 20]);
+  assert.deepEqual(r.results.map((x) => x.sea.c), points.map((pt) => Math.round(pt.lat)));
+});
+
 test("valuesInWindow: только дни поездки по месяцу-дню, null пропускается, окно через Новый год", () => {
   const daily = { time: ["2024-12-30", "2025-01-02", "2025-01-10", "2025-06-01"], t: [1, null, 3, 4] };
   assert.deepEqual(valuesInWindow(daily, "t", ["12-28", "01-04"]), [1]);

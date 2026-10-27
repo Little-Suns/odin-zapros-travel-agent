@@ -179,6 +179,24 @@ test("suggestDestinations: без моря — вон, прохладное — 
   assert.equal(anySea.destinations.length, 5);
 });
 
+test("suggestDestinations: море второй раз не спрашиваем — ни «моря нет», ни температуру; сбой — спрашиваем снова (2026-10-27)", async () => {
+  const d = (code, lat) => ({ code, city: code, countryCode: "XX", coordinates: { lat, lon: 1 }, priceRub: 10000 + lat, minutesTo: 120, minutesBack: 120, transfers: 0, transfersBack: 0, departAt: "2026-11-10T08:00:00+03:00", returnAt: "2026-11-17T20:00:00+03:00", nights: 7 });
+  const asked = [];
+  const deps = {
+    cheapDestinations: async () => ({ destinations: [d("ИНЛ", 61.1), d("МОР", 62.2), d("СБОЙ", 63.3)] }),
+    weatherFor: async ({ points, only }) => {
+      if (only === "sea") asked.push(points.map((pt) => pt.lat));
+      return { results: points.map(({ lat }) => (only === "sea" ? { sea: lat === 61.1 ? { c: null, basis: "прогноз" } : lat === 63.3 ? { problem: "таймаут" } : { c: 26, basis: "прогноз" } } : { air: { maxC: 25, rainyDays: 0, days: 8, basis: "прогноз" } })) };
+    },
+  };
+  const q = { from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true };
+  const first = await suggestDestinations(q, deps);
+  const second = await suggestDestinations(q, deps);
+  assert.deepEqual(asked, [[61.1, 62.2, 63.3], [63.3]]);
+  assert.deepEqual(second.destinations.map((x) => x.code), first.destinations.map((x) => x.code));
+  assert.match(second.checked.join("; "), /моря нет: ИНЛ/);
+});
+
 test("suggestDestinations: названа страна — только её города; нет таких — пометка, а не чужие (Telegram 2026-10-26, Казахстан)", async () => {
   const deps = fakeDestinations();
   const inner = deps.cheapDestinations;
