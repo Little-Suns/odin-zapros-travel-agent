@@ -1774,7 +1774,7 @@ async function runTool(name, args, snapshot, askUserCount, sources, sessionId) {
     case "ask_user":
       return askUserTool(args, askUserCount);
     case "forget_me":
-      return { status: "ok", summary: "Прошлые условия стёрты", next: "Скажи пользователю, что прошлые условия забыты и в следующий раз агент их не предложит", forget: true };
+      return { status: "ok", summary: "Прошлые условия и заказы стёрты", next: "Скажи пользователю, что прошлые условия забыты и в следующий раз агент их не предложит, а оформленные заказы с именами и датами рождения путешественников стёрты — номера заказов больше не откроются", forget: true };
     default:
       return {
         status: "error",
@@ -2119,7 +2119,7 @@ export const TASK_TOOLS = [
     type: "function",
     function: {
       name: "forget_me",
-      description: "Стирает прошлые условия пользователя (откуда едет, сколько человек), которые агент помнит между разговорами. Только по просьбе пользователя: «забудь», «удали мои данные»",
+      description: "Стирает прошлые условия пользователя (откуда едет, сколько человек), которые агент помнит между разговорами, и все его оформленные заказы с данными путешественников. Только по просьбе пользователя: «забудь», «удали мои данные»",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
   },
@@ -2143,7 +2143,7 @@ const TOOL_PROGRESS = {
   search_transport_live: "Смотрю поезда, автобусы и рейсы в расписании",
   search_lodging_live: "Ищу жильё",
   ask_user: "Формулирую уточняющий вопрос",
-  forget_me: "Стираю прошлые условия",
+  forget_me: "Стираю прошлые условия и заказы",
   manage_order: "Работаю с заказом",
 };
 
@@ -2682,7 +2682,7 @@ export async function runTurn({
   let finalReply = null;
   // Текст, который код ставит над ответом модели (блок «Было → стало» пересборки): пересказывая, модель его урезала.
   let lead = null;
-  // forget_me в этом ходу — сервер сотрёт память пользователя.
+  // forget_me в этом ходу — сервер сотрёт память и заказы пользователя.
   let forgotten = false;
   const remembered = (out) => (forgotten ? { ...out, forgotten: true } : out);
   // Ссылки брендов в ответе и карточке — партнёрскими (решение автора 2026-10-27); внутри агента адреса остаются как есть.

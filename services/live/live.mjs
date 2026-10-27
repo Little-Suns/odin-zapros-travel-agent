@@ -485,23 +485,63 @@ export function trainTariffsFrom(json, found = new Map()) {
   return found;
 }
 
+// Очередь браузеров: каждый Chrome — 150–300 МБ, а planTrip просит жильё по частям поездки параллельно, ходов агента —
+// до 6 разом; на VM 2 ГБ и в контейнере ~900 МБ без предела сервис убивает OOM. Слот освобождённый передаётся ждущему
+// напрямую. Ждём не дольше waitMs: вызов из src/remote.mjs обрывается через 150 с, и ожидание плюс заход должны в них уложиться.
+export function browserSlots(limit, waitMs) {
+  let busy = 0;
+  const waiting = [];
+  return async (fn) => {
+    if (busy < limit) busy += 1;
+    else {
+      const got = await new Promise((resolve) => {
+        const wake = () => (clearTimeout(timer), resolve(true));
+        const timer = setTimeout(() => (waiting.splice(waiting.indexOf(wake), 1), resolve(false)), waitMs);
+        waiting.push(wake);
+      });
+      if (!got) return { problem: `живой сервис занят: все браузеры (${limit}) в работе, очередь не сдвинулась за ${waitMs / 1000} с — повтори позже` };
+    }
+    try {
+      return await fn();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else busy -= 1;
+    }
+  };
+}
+const browserSlot = browserSlots(Math.max(1, Number(process.env.LIVE_BROWSERS) || 2), 60_000);
+
+// Все заходы браузером — только здесь: слот, запуск Chrome и закрытие в finally даже при сбое. Ошибка — данными с меткой.
+function withBrowser(label, fn) {
+  return browserSlot(async () => {
+    let chromium;
+    try {
+      ({ chromium } = await import("playwright-core"));
+    } catch {
+      return { problem: "нет playwright-core — выполни npm install" };
+    }
+    let browser;
+    try {
+      browser = await chromium.launch({ channel: "chrome", headless: true });
+      return await fn(browser);
+    } catch (e) {
+      return { problem: `${label}: ${String(e.message).split("\n")[0]}` };
+    } finally {
+      await browser?.close().catch(() => null);
+    }
+  });
+}
+
 // Капчу не обходим — называем причиной. Проверено 2026-10-26: Расписания показывают headless Chrome «Вы не робот»
 // на странице поиска поездов, и цены поездов пропадают целиком.
 const CAPTCHA = "Яндекс показал проверку «Вы не робот» — автоматически цену не снять";
 
 // Один заход браузера на направление и дату. Успех: { tariffs: Map «номер|отправление» → классы }. Неудача: { problem }.
 // ponytail: новый браузер на каждый вызов (~2 с); держать один открытым — если поездов в запросах станет много.
-export async function trainTariffsFromPage({ fromCode, toCode, date }) {
-  let chromium;
-  try {
-    ({ chromium } = await import("playwright-core"));
-  } catch {
-    return { problem: "нет playwright-core — выполни npm install" };
-  }
-  let browser;
-  const found = new Map();
-  try {
-    browser = await chromium.launch({ channel: "chrome", headless: true });
+export function trainTariffsFromPage({ fromCode, toCode, date }) {
+  return withBrowser("страница цен поездов", async (browser) => {
+    const found = new Map();
     const page = await browser.newPage({ locale: "ru-RU" });
     const bodies = [];
     page.on("response", (r) => {
@@ -519,11 +559,7 @@ export async function trainTariffsFromPage({ fromCode, toCode, date }) {
       .catch(() => null);
     await Promise.all(bodies);
     return { tariffs: found };
-  } catch (e) {
-    return { problem: `страница цен поездов: ${String(e.message).split("\n")[0]}` };
-  } finally {
-    await browser?.close();
-  }
+  });
 }
 
 // Ключи Расписаний — списком через запятую в YANDEX_RASP_API_KEY (решение автора 2026-10-27): лимит — 500 запросов в
@@ -848,16 +884,8 @@ export function lodgingOffersFrom(
 
 // Выдача города через Playwright: страница сама запрашивает serp — перехватываем ответ, вёрстку не разбираем.
 // ponytail: новый браузер на каждый вызов (~5–10 с); держать один открытым — если запросов жилья станет много.
-export async function serpFromPage(url) {
-  let chromium;
-  try {
-    ({ chromium } = await import("playwright-core"));
-  } catch {
-    return { problem: "нет playwright-core — выполни npm install" };
-  }
-  let browser;
-  try {
-    browser = await chromium.launch({ channel: "chrome", headless: true });
+export function serpFromPage(url) {
+  return withBrowser("страница выдачи Ostrovok", async (browser) => {
     const page = await browser.newPage({ locale: "ru-RU", viewport: { width: 1400, height: 1000 } });
     const answers = [];
     const isSerp = (r) => r.url().includes("/hotel/search/v2/site/serp");
@@ -876,11 +904,7 @@ export async function serpFromPage(url) {
     const got = (await Promise.all(answers)).filter(Boolean);
     const serp = got.findLast((j) => j.search_finished);
     return serp ? { serp } : { problem: got.length > 0 ? "выдача Ostrovok не досчиталась за 30 с" : "страница выдачи Ostrovok не прислала отели" };
-  } catch (e) {
-    return { problem: `страница выдачи Ostrovok: ${String(e.message).split("\n")[0]}` };
-  } finally {
-    await browser?.close();
-  }
+  });
 }
 
 /**
@@ -1038,26 +1062,14 @@ async function loadTaxiTariff(city) {
     slug = en.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
   }
   const url = `https://taxi.yandex.ru/${slug}/tariff/`;
-  let chromium;
-  try {
-    ({ chromium } = await import("playwright-core"));
-  } catch {
-    return { problem: "нет playwright-core — выполни npm install" };
-  }
-  let browser;
-  try {
-    browser = await chromium.launch({ channel: "chrome", headless: true });
+  return withBrowser("страница тарифа Яндекс Такси", async (browser) => {
     const page = await browser.newPage({ locale: "ru-RU" });
     const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
     if (resp?.status() === 404) return { problem: `страницы тарифа нет: ${url}`, notFound: true };
     if (/showcaptcha/.test(page.url())) return { problem: CAPTCHA };
     const tariff = parseTaxiTariff(await page.evaluate(() => document.body.innerText));
     return tariff ? { tariff, url } : { problem: `тариф на странице не распознан: ${url}` };
-  } catch (e) {
-    return { problem: `страница тарифа Яндекс Такси: ${String(e.message).split("\n")[0]}` };
-  } finally {
-    await browser?.close();
-  }
+  });
 }
 
 /**
