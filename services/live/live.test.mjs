@@ -2,6 +2,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
+  raspGet,
   findCity,
   liveFlights,
   liveLodging,
@@ -687,4 +688,23 @@ test("liveTaxi: у города нет своего тарифа — тариф 
   assert.match(r.offer.note, /по тарифу столицы \(Москва\)/);
   const abroad = await liveTaxi({ city: "Иу", arrival: point, departure: point, lodging: { id: "h", coordinates: [1, 1] } }, { ...deps, findCity: async () => ({ countryCode: "CN" }) });
   assert.match(abroad.say, /доезд не посчитать/, "столицы другой страны не знаем — честно не считаем");
+});
+
+test("raspGet: ключ на лимите (429) откладывается, запрос повторяется со следующим (решение автора 2026-10-27)", async () => {
+  process.env.YANDEX_RASP_API_KEY = "ключ-раз, ключ-два";
+  const used = [];
+  globalThis.fetch = async (url) => {
+    const key = new URL(String(url)).searchParams.get("apikey");
+    used.push(key);
+    return key === "ключ-раз" ? new Response("{}", { status: 429 }) : new Response(JSON.stringify({ code: "c213" }), { status: 200 });
+  };
+  assert.equal((await raspGet("/nearest_settlement/?lat=1&lng=2")).json.code, "c213");
+  assert.deepEqual(used, ["ключ-раз", "ключ-два"]);
+  await raspGet("/nearest_settlement/?lat=3&lng=4");
+  assert.deepEqual(used.slice(2), ["ключ-два"], "отложенный ключ не трогаем");
+  globalThis.fetch = async () => new Response("{}", { status: 429 });
+  assert.match((await raspGet("/search/?from=a&to=b")).problem, /429 — все ключи Расписаний на лимите \(2\)/);
+  process.env.YANDEX_RASP_API_KEY = "отозванный,рабочий";
+  globalThis.fetch = async (url) => (String(url).includes("apikey=%D0%BE") ? new Response("{}", { status: 403 }) : new Response(JSON.stringify({ code: "c2" }), { status: 200 }));
+  assert.equal((await raspGet("/nearest_settlement/?lat=5&lng=6")).json.code, "c2", "отозванный ключ (403) — следующий");
 });

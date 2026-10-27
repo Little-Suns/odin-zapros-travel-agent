@@ -144,7 +144,8 @@ export async function departureBoard({ iata, date } = {}) {
     };
   }
 
-  const apiKey = process.env.YANDEX_RASP_API_KEY;
+  // Ключей бывает несколько через запятую (ротация — в services/live); табло — только набор для метрик, берём первый.
+  const apiKey = String(process.env.YANDEX_RASP_API_KEY ?? "").split(",").map((k) => k.trim()).find(Boolean);
   if (!apiKey) {
     return {
       problem: "departure_board: нет YANDEX_RASP_API_KEY в переменных окружения",
