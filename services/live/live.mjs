@@ -349,9 +349,10 @@ export async function liveRoundTrips({ from, to, date, returnDate } = {}) {
 // Решение автора 2026-10-26: кандидаты — из кэша билетов, не из головы модели. Запрос на весь месяц без обратной даты отдаёт
 // 900 самых дешёвых поездок любой длины — 38 городов дешевле 15 тыс. ₽, Анталья только поездками на 50 дней (проверено
 // 2026-10-26). Поэтому спрашиваем точную поездку: выезд и обратно через stayNights, unique=true — по варианту на город
-// (~150 городов из Москвы). Месяц — четыре выезда: 1, 8, 15 и 22 числа.
-// ponytail: четыре выезда в месяц — выборка, а не каждый день; дешёвый вылет 3-го числа может не попасть.
-const MONTH_DEPARTURE_DAYS = ["01", "08", "15", "22"];
+// (~150 городов из Москвы). Месяц — каждый день выезда: выборка 1, 8, 15 и 22 теряла дешёвый вылет 3-го числа и города,
+// которые в кэше есть только на другие дни (решение 2026-10-27). Несколько месяцев — каждый N-й день (N — число месяцев),
+// чтобы запросов было не больше ~30 на подбор; запросы — пачками, а не все разом.
+const DAY_REQUESTS_AT_ONCE = 10;
 
 /**
  * from — город вылета по-русски; departure — день YYYY-MM-DD или месяц YYYY-MM; stayNights — ночей на месте.
@@ -381,31 +382,38 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
     }
     if (months.length > 4) return { problem: "диапазон выезда больше 4 месяцев", say: "Это больше четырёх месяцев — назовите диапазон покороче, например «в ноябре–декабре»." };
   }
-  // Названный день начала диапазона — тоже в выборке, а не только 1, 8, 15 и 22 (ревью 2026-10-26).
-  // Короткое окно («новогодние: выезд 30.12–02.01») — каждый день, а не выборка 1, 8, 15, 22 (ревью Codex 2026-10-27).
-  const span = departure.length === 10 && isIsoDate(departureUntil ?? "") ? (Date.parse(departureUntil) - Date.parse(departure)) / DAY_MS : Infinity;
-  const everyDay = span <= 7 ? Array.from({ length: span + 1 }, (_, i) => new Date(Date.parse(departure) + i * DAY_MS).toISOString().slice(0, 10)) : [];
-  const sample = [...months.flatMap((mo) => MONTH_DEPARTURE_DAYS.map((d) => `${mo}-${d}`)), ...everyDay, ...(departure.length === 10 ? [departure] : []), ...(tomorrow.startsWith(departure) ? [tomorrow] : [])];
+  // Окно выезда — от названного дня (или 1-го числа, но не раньше завтра) до departureUntil (или конца последнего месяца):
+  // каждый день, а при нескольких месяцах — каждый N-й, считая от начала окна; первый день окна в выборке всегда.
   const fromDay = departure.length === 7 ? `${departure}-01` : departure;
-  const days =
-    departure.length === 10 && !departureUntil
-      ? [departure]
-      : [...new Set(sample)].filter((d) => d > today && d >= fromDay && (!departureUntil || d <= departureUntil)).sort();
+  const start = fromDay > today ? fromDay : tomorrow;
+  const [ly, lm] = months.at(-1).split("-").map(Number);
+  const monthEnd = new Date(Date.UTC(ly, lm, 0)).toISOString().slice(0, 10);
+  const end = isIsoDate(departureUntil ?? "") ? departureUntil : monthEnd;
+  // Короткое окно («новогодние: выезд 30.12–02.01») — каждый день, сколько бы месяцев оно ни задело (ревью Codex 2026-10-27).
+  const step = (Date.parse(end) - Date.parse(start)) / DAY_MS <= 7 ? 1 : months.length;
+  const window = [];
+  for (let d = start; d <= end; d = new Date(Date.parse(d) + step * DAY_MS).toISOString().slice(0, 10)) window.push(d);
+  const days = departure.length === 10 && !departureUntil ? [departure] : window;
   if (days.length === 0) return { problem: `месяц ${departure} уже прошёл`, say: "Этот месяц уже почти прошёл — назови следующий." };
   const [origin, cities] = await Promise.all([findCity(from), cityDirectory()]);
   if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
   if (!origin.code) return { problem: `у «${origin.name}» нет аэропорта`, say: `У «${origin.name}» нет аэропорта — назови ближайший город с аэропортом.` };
   if (cities.problem) return { problem: cities.problem, say: "Справочник городов сейчас не ответил — повтори чуть позже." };
-  const answers = await Promise.all(
-    days.map((d) =>
-      getJson(
-        `${PRICES_URL}?origin=${origin.code}&departure_at=${d}&return_at=${new Date(Date.parse(d) + stayNights * DAY_MS).toISOString().slice(0, 10)}` +
-          // С пределом времени — все билеты, а не один самый дешёвый на направление: самый дешёвый в Шарм-эш-Шейх
-          // бывает с долгой пересадкой, а в пределе есть дороже (Telegram 2026-10-26: Египет «дольше 10 ч»).
-          `&one_way=false&unique=${maxMinutes ? "false" : "true"}&sorting=price&limit=1000&currency=rub&token=${token}`,
-      ),
-    ),
-  );
+  const answers = [];
+  for (let i = 0; i < days.length; i += DAY_REQUESTS_AT_ONCE) {
+    answers.push(
+      ...(await Promise.all(
+        days.slice(i, i + DAY_REQUESTS_AT_ONCE).map((d) =>
+          getJson(
+            `${PRICES_URL}?origin=${origin.code}&departure_at=${d}&return_at=${new Date(Date.parse(d) + stayNights * DAY_MS).toISOString().slice(0, 10)}` +
+              // С пределом времени — все билеты, а не один самый дешёвый на направление: самый дешёвый в Шарм-эш-Шейх
+              // бывает с долгой пересадкой, а в пределе есть дороже (Telegram 2026-10-26: Египет «дольше 10 ч»).
+              `&one_way=false&unique=${maxMinutes ? "false" : "true"}&sorting=price&limit=1000&currency=rub&token=${token}`,
+          ),
+        ),
+      )),
+    );
+  }
   const ok = answers.filter((a) => a.json?.success === true);
   if (ok.length === 0) return { problem: `направления: ${answers[0]?.problem ?? "источник ответил без success"}`, say: "Живой источник билетов не ответил." };
 

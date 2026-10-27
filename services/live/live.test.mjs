@@ -624,6 +624,42 @@ test("cheapDestinations: короткое окно выезда — каждый
   assert.deepEqual([...asked].sort(), ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
 });
 
+test("cheapDestinations: месяц — каждый день выезда, а не 1, 8, 15 и 22; несколько месяцев — каждый N-й (2026-10-27)", async () => {
+  process.env.TRAVELPAYOUTS_TOKEN = "токен";
+  Date.now = () => Date.parse("2026-10-27T12:00:00Z");
+  let asked = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("cities.json")) return json([{ code: "AYT", name: "Анталья", country_code: "TR", coordinates: { lon: 30.7, lat: 36.9 } }]);
+    if (u.startsWith("https://autocomplete.travelpayouts.com/")) return json([{ code: "MOW", name: "Москва", country_code: "RU", coordinates: { lon: 37.6, lat: 55.75 } }]);
+    const q = new URL(u).searchParams;
+    asked.push(q.get("departure_at"));
+    // Анталья в кэше только с выездом 3-го — выборка 1, 8, 15, 22 её теряла.
+    const data = q.get("departure_at") === "2026-11-03"
+      ? [{ origin: "MOW", destination: "AYT", price: 30000, departure_at: "2026-11-03T10:00:00+03:00", return_at: "2026-11-10T12:00:00+03:00", link: "/search/MOW0311AYT10111", duration_to: 270, duration_back: 280, transfers: 0, return_transfers: 0 }]
+      : [];
+    return json({ success: true, data });
+  };
+  const r = await cheapDestinations({ from: "Москва", departure: "2026-11", stayNights: 7 });
+  assert.equal(asked.length, 30);
+  assert.deepEqual([asked.sort()[0], asked.at(-1)], ["2026-11-01", "2026-11-30"]);
+  // Справочник городов кэшируется на процесс — сверяем по коду, а не по названию.
+  assert.deepEqual(r.destinations.map((d) => [d.code, d.departAt.slice(0, 10), d.nights]), [["AYT", "2026-11-03", 7]]);
+
+  // Текущий месяц — с завтрашнего дня, без прошедших.
+  asked = [];
+  await cheapDestinations({ from: "Москва", departure: "2026-10", stayNights: 3 });
+  assert.deepEqual(asked.sort(), ["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"]);
+
+  // «Любые даты до 1 января» — три месяца: каждый третий день от начала окна, первый день — в выборке.
+  asked = [];
+  await cheapDestinations({ from: "Москва", departure: "2026-11", departureUntil: "2027-01-01", stayNights: 7 });
+  asked.sort();
+  assert.equal(asked[0], "2026-11-01");
+  assert.ok(asked.length <= 31, `запросов ${asked.length}`);
+  assert.ok(asked.every((d) => d <= "2027-01-01"));
+});
+
 test("partnerLinks: без номера проекта — как есть; с ним — пачками до 10, кэш, только успешные tp.media (2026-10-27)", async () => {
   const { partnerLinks } = await import("./live.mjs");
   const urls = Array.from({ length: 12 }, (_, i) => `https://ostrovok.ru/hotel/x${i}/`);
