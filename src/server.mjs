@@ -742,9 +742,11 @@ export async function checkWatches({ recheck = recheckPrice, notify = telegramSe
       if (!tripStore.get(key)) continue; // пока пересобирали, подписку стёрли («забудь»)
       const lower = typeof r.totalRub === "number" && r.totalRub < w.lowRub;
       if (lower) {
-        await notify(w.chatId, `📉 Поездка подешевела: ${rubText(w.lowRub)} → ${rubText(r.totalRub)} (−${rubText(w.lowRub - r.totalRub)}), ${checkedText(new Date(now()).toISOString())}.\n` +
+        const sent = await notify(w.chatId, `📉 Поездка подешевела: ${rubText(w.lowRub)} → ${rubText(r.totalRub)} (−${rubText(w.lowRub - r.totalRub)}), ${checkedText(new Date(now()).toISOString())}.\n` +
           `Это «${w.label}» на тех же условиях. Напишите «собери поездку заново» — покажу новый пакет со ссылками.`);
+        if (!sent) continue; // Telegram не принял — ничего не записываем: через час проверим и напишем снова (ревью Codex)
       } else if (r.problem) console.error(`слежение ${key}: ${r.problem}`);
+      if (!tripStore.get(key)) continue; // пока ждали Telegram, подписку стёрли («забудь») — не воскрешаем
       tripStore.set(key, { ...w, lowRub: lower ? r.totalRub : w.lowRub, checkedAt: now() });
     }
   } catch (e) {
@@ -754,9 +756,10 @@ export async function checkWatches({ recheck = recheckPrice, notify = telegramSe
   }
 }
 
+/** true — Telegram принял сообщение. */
 async function telegramSend(chatId, text) {
   const token = process.env.TELEGRAM_API_KEY;
-  if (!token) return;
+  if (!token) return false;
   try {
     const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
@@ -765,8 +768,10 @@ async function telegramSend(chatId, text) {
       signal: AbortSignal.timeout(15_000),
     });
     if (!r.ok) console.error(`слежение: Telegram не принял сообщение в чат ${chatId}: HTTP ${r.status}`);
+    return r.ok;
   } catch (e) {
     console.error(`слежение: Telegram недоступен: ${e.message}`);
+    return false;
   }
 }
 

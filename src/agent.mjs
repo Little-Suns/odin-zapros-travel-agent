@@ -2815,8 +2815,10 @@ export async function runTurn({
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,
       // иначе пользователь увидит только текст ответа без проверяемого пакета.
       if (name === "price_package" && result.status !== "error") {
-        const built = buildPackage(withLiveOffers(snapshot), result);
-        if (built) [lastPackage, lastWatch] = [built, null];
+        const snap = withLiveOffers(snapshot);
+        const built = buildPackage(snap, result);
+        const offers = (built?.breakdown ?? []).map((b) => (snap?.offers ?? []).find((o) => o.id === b.offerId)).filter(Boolean);
+        if (built) [lastPackage, lastWatch] = [{ ...built, calendar: calendarOf(offers) }, null];
       }
 
       if (name === "ask_user" && result.status === "ok") {

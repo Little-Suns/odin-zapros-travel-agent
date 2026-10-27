@@ -301,16 +301,21 @@ await test("пакет попутчикам, календарь, слежени�
   // Проверка раз в сутки: сразу после подписки не пересобирает; через сутки — пишет только при снижении.
   const sent = [];
   let price = 31000;
-  const deps = (at) => ({ recheck: async () => ({ totalRub: price }), notify: async (chatId, text) => sent.push({ chatId, text }), now: () => at });
+  let delivered = true;
+  const deps = (at) => ({ recheck: async () => ({ totalRub: price }), notify: async (chatId, text) => delivered && sent.push({ chatId, text }), now: () => at });
   await checkWatches(deps(Date.now()));
   await checkWatches(deps(Date.now() + 25 * 3_600_000));
   assert.equal(sent.length, 0, "подорожание — молчим");
   price = 28500;
+  delivered = false;
   await checkWatches(deps(Date.now() + 50 * 3_600_000));
+  assert.equal(sent.length, 0, "Telegram не принял — снижение не запомнили");
+  delivered = true;
+  await checkWatches(deps(Date.now() + 51 * 3_600_000));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, 7);
   assert.match(sent[0].text, /30\s000 ₽ → 28\s500 ₽/);
-  await checkWatches(deps(Date.now() + 75 * 3_600_000));
+  await checkWatches(deps(Date.now() + 76 * 3_600_000));
   assert.equal(sent.length, 1, "та же цена — повторно не пишем");
 
   const stats = await (await fetch(`${base}/stats`)).text();
