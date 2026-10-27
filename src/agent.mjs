@@ -13,7 +13,10 @@
 import { searchOffers, priceRub } from "./snapshot.mjs";
 import { pricePackage, comparePackages } from "./pricing.mjs";
 import { DAY_MS, departureBoard, isIsoDate, nearbyDates, PLACE_GOALS, placesForGoal, routeCost } from "./sources.mjs";
-import { aviasalesForParty, checkConnections, findTickets, legsOf, viaText, SOURCES, planMove, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
+import { aviasalesForParty, checkConnections, findTickets, legsOf, viaText, SOURCES, planMove, planTrip, rentalLinks, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs"; // rentalLinks — для find_lodging
+
+// Ссылки на аренду (RENTALS=on) — поиск, а не предложение: цен там агент не видел.
+const rentalsText = (list) => (list?.length ? ` Аренда вне Ostrovok — поиск, цены там не проверены: ${list.map((x) => `[${x.name}](${x.url})`).join(", ")}.` : "");
 
 // Защита от зацикливания, а не норма. Цель PRD «полный пакет не больше чем за 3 уточнения» мерит прогон
 // (scenarios/eval.mjs). Жёсткий запрет на четвёртый вопрос заставлял агента угадывать там, где по правилам
@@ -1049,9 +1052,12 @@ export async function planTripTool(args, deps, sessionId = null) {
       ? "Это был поиск визарана — ближайших городов другой страны. Если человек хочет отдохнуть, а не просто выехать из страны, " +
         "вызови suggest_destinations (from, departure — месяц или день, stayNights, abroadOnly, warmSea, maxTravelHours) и не предлагай ослаблять условия. "
       : "";
+    // Не нашлось жилья — ссылки на аренду и в обычной поездке, как у переезда (решение автора 2026-10-27); город и даты —
+    // той части, где не нашлось, их считает planTrip.
+    const rentals = rentalsText(result.rentals);
     return {
       status: "warning",
-      summary: `Поездку с ценой на ${result.days.join(", ")} собрать не удалось.${checked}${kept}`,
+      summary: `Поездку с ценой на ${result.days.join(", ")} собрать не удалось.${checked}${kept}${rentals}`,
       next:
         visaRun +
         "Скажи пользователю, что проверено и почему не подошло, и предложи, какое условие ослабить (даты, срок, лимит); варианты не выдумывай. " +
@@ -1317,8 +1323,7 @@ export async function planMoveTool(args, deps) {
   const stay = r.lodging
     ? ` Жильё с ${ruDay(r.checkIn)} на ${r.nights} ноч.: ${line(r.lodging)}${r.lodging.privateRoom ? "" : ", кровать в общем номере"}.`
     : ` Жильё: ${r.checked.at(-1)}.`;
-  // Ссылки на аренду (RENTALS=on) — поиск, а не предложение: цен там агент не видел.
-  const rentals = r.rentals?.length ? ` Аренда вне Ostrovok — поиск, цены там не проверены: ${r.rentals.map((x) => `[${x.name}](${x.url})`).join(", ")}.` : "";
+  const rentals = rentalsText(r.rentals);
   return {
     status: r.lodging ? "ok" : "warning",
     summary:
@@ -1375,13 +1380,15 @@ export async function findTicketsTool(args, deps) {
 
 export async function findLodgingTool(args) {
   const result = await SOURCES.liveLodging(args ?? {});
+  // Ostrovok ничего не дал — ссылки на аренду, как у переезда (решение автора 2026-10-27); страну знает регион выдачи.
+  const rentals = () => rentalsText(rentalLinks({ city: args?.city, countryCode: result.region?.countryCode, checkIn: args?.checkIn, nights: args?.nights, guests: args?.guests ?? 1 }));
   if (result.problem) {
-    return { status: "error", summary: result.say, next: "Проверь город, дату заезда и число ночей и повтори один раз", problem: result.problem };
+    return { status: "error", summary: `${result.say}${result.region ? rentals() : ""}`, next: "Проверь город, дату заезда и число ночей и повтори один раз", problem: result.problem };
   }
   if (result.offers.length === 0) {
     return {
       status: "warning",
-      summary: `Жилья по условиям нет (${result.region.name}, ${args?.checkIn} — ${result.checkOut})${result.dropped?.length ? `; отсеяно ${result.dropped.join(", ")}` : ""}`,
+      summary: `Жилья по условиям нет (${result.region.name}, ${args?.checkIn} — ${result.checkOut})${result.dropped?.length ? `; отсеяно ${result.dropped.join(", ")}` : ""}.${rentals()}`,
       next: "Предложи пользователю ослабить одно условие; варианты не выдумывай",
     };
   }

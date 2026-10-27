@@ -672,3 +672,19 @@ test("findCity: подсказка Travelpayouts — только при сов�
   globalThis.fetch = down;
   assert.match((await findCity("Тверь")).problem, /поиск города/, "геокодер упал — не Тель-Авив, а сбой");
 });
+
+test("liveTaxi: у города нет своего тарифа — тариф столицы с пометкой (решение автора 2026-10-27)", async () => {
+  const moscow = { base: 99, includedKm: 0, includedMin: 0, perKm: 20, perMin: 10, currency: "RUB" };
+  const deps = {
+    tariff: async (city) => (city === "Москва" ? { tariff: moscow, url: "https://taxi.yandex.ru/moscow/tariff/" } : { problem: "страницы тарифа нет", notFound: true }),
+    route: async () => ({ km: 5, minutes: 10, rub: 300 }),
+    rate: async () => 1,
+    findCity: async () => ({ countryCode: "RU" }),
+  };
+  const point = { point: [60.8, 56.5], label: "вокзал", key: "center", approx: true };
+  const r = await liveTaxi({ city: "Сысерть", arrival: point, departure: point, lodging: { id: "h", coordinates: [60.81, 56.5] } }, deps);
+  assert.equal(r.offer.price.amount, 600);
+  assert.match(r.offer.note, /по тарифу столицы \(Москва\)/);
+  const abroad = await liveTaxi({ city: "Иу", arrival: point, departure: point, lodging: { id: "h", coordinates: [1, 1] } }, { ...deps, findCity: async () => ({ countryCode: "CN" }) });
+  assert.match(abroad.say, /доезд не посчитать/, "столицы другой страны не знаем — честно не считаем");
+});

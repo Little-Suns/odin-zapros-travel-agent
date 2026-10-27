@@ -1486,3 +1486,20 @@ test("partnered: ссылки брендов в ответе и карточке
   assert.deepEqual(await partnered(out, { partnerLinks: async () => { throw new Error("сеть"); } }), out);
   assert.deepEqual(await partnered(out, {}), out, "демо — без партнёрских ссылок");
 });
+
+test("find_lodging: Ostrovok пуст — ссылки на аренду при RENTALS=on (решение автора 2026-10-27)", async () => {
+  const { SOURCES } = await import("./trips.mjs");
+  const [real, env] = [SOURCES.liveLodging, process.env.RENTALS];
+  SOURCES.liveLodging = async () => ({ offers: [], region: { name: "Белград", countryCode: "RS" }, checkOut: "2026-11-12", dropped: [] });
+  try {
+    process.env.RENTALS = "on";
+    const r = await findLodgingTool({ city: "Белград", checkIn: "2026-11-10", nights: 2 });
+    assert.match(r.summary, /Аренда вне Ostrovok[\s\S]*\[Booking\]\(https:\/\/www\.booking\.com\//);
+    delete process.env.RENTALS;
+    assert.doesNotMatch((await findLodgingTool({ city: "Белград", checkIn: "2026-11-10", nights: 2 })).summary, /Аренда/, "по умолчанию — только Ostrovok");
+  } finally {
+    SOURCES.liveLodging = real;
+    if (env === undefined) delete process.env.RENTALS;
+    else process.env.RENTALS = env;
+  }
+});
