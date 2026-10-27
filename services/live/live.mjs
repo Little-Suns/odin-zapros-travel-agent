@@ -994,7 +994,8 @@ async function loadTaxiTariff(city) {
   if (!slug) {
     const [c, dir] = await Promise.all([findCity(city), cityDirectory()]);
     const en = !c.problem && !dir.problem ? dir.get(c.code)?.nameEn : null;
-    if (!en) return { problem: `нет английского названия города «${city}» для адреса страницы тарифа` };
+    // Нет названия для адреса — страницы тарифа у города нет: notFound, тогда liveTaxi возьмёт тариф столицы.
+    if (!en) return { problem: `нет английского названия города «${city}» для адреса страницы тарифа`, notFound: !c.problem && !dir.problem };
     slug = en.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
   }
   const url = `https://taxi.yandex.ru/${slug}/tariff/`;
@@ -1024,9 +1025,20 @@ async function loadTaxiTariff(city) {
  * Такси: от точки прибытия до жилья и от жилья до точки отъезда. Точки — { point: [долгота, широта], label, key, approx }.
  * Успех: { offer } — local_transport в рублях, привязан к жилью (forLodgingIds). Неудача: { problem, say }.
  */
+// Своей страницы тарифа нет (Сысерть, Тверь) — считаем по тарифу столицы страны (решение автора 2026-10-27: «чтобы точно
+// не продешевить»). ponytail: столицы других стран — по мере надобности.
+const TAXI_CAPITALS = { RU: "Москва" };
 export async function liveTaxi({ city, arrival, departure, lodging }, deps = { tariff: taxiTariffFromPage, route: routeCost, rate: rubPerUnit }) {
   if (!Array.isArray(lodging?.coordinates)) return { problem: "у жилья нет координат", say: "доезд не посчитать: у жилья нет координат" };
-  const t = await deps.tariff(city);
+  let t = await deps.tariff(city);
+  let capital = null;
+  // Только «страницы нет»: при сбое или капче московская цена подменила бы настоящий тариф города (ревью Codex 2026-10-27).
+  if (t.problem && t.notFound) {
+    const c = await (deps.findCity ?? findCity)(city);
+    const name = TAXI_CAPITALS[c?.countryCode];
+    const ct = name && !sameName(name, city) ? await deps.tariff(name) : null;
+    if (ct && !ct.problem) [t, capital] = [ct, name];
+  }
   if (t.problem) {
     return { problem: t.problem, say: t.notFound ? `доезд не посчитать: страницы тарифа Яндекс Такси для города ${city} не нашлось` : `доезд не посчитать: тариф Яндекс Такси не загрузился (${t.problem})` };
   }
@@ -1049,7 +1061,8 @@ export async function liveTaxi({ city, arrival, departure, lodging }, deps = { t
       note:
         `Ориентировочно (С5): тариф Яндекс Такси — посадка или минимум ${t.tariff.base}, далее ${t.tariff.perKm} за км и ${t.tariff.perMin} за мин ` +
         `(${t.tariff.currency}), маршрут OSRM${local}` +
-        (arrival.approx || departure.approx ? "; вокзал взят как центр города — координат станции у источника нет" : ""),
+        (arrival.approx || departure.approx ? "; вокзал взят как центр города — координат станции у источника нет" : "") +
+        (capital ? `; своего тарифа у города ${city} нет — по тарифу столицы (${capital}), чтобы не занизить` : ""),
       sourceUrl: t.url,
       checkedAt: `${new Date().toISOString().slice(0, 19)}Z`,
       foundVia: "other",

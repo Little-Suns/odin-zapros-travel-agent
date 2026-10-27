@@ -604,3 +604,19 @@ test("planTrip: стыковка через узлы (П1) — поезд до �
   const plain = await planTrip({ from: "Екатеринбург", to: "Ханчжоу", dateFrom: "2026-12-01", stayNights: 6 }, deps);
   assert.ok(plain.variants.every((v) => !v.out.legs && !v.back.legs));
 });
+
+test("planTrip: жильё не нашлось ни у одного варианта — ссылки на аренду с датами той части (решение автора 2026-10-27)", async () => {
+  const { deps } = fakeSources();
+  const env = process.env.RENTALS;
+  process.env.RENTALS = "on";
+  try {
+    const r = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2 }, { ...deps, liveLodging: async () => ({ offers: [], region: { countryCode: "KZ" } }) });
+    assert.equal(r.variants.length, 0);
+    assert.match(r.rentals[0].url, /checkin=2026-09-15&checkout=2026-09-17/, "даты — фактического заезда, а не окна выезда");
+    const found = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2, maxTotalRub: 1 }, deps);
+    assert.deepEqual(found.rentals, [], "жильё есть, не прошёл бюджет — аренду не предлагаем");
+  } finally {
+    if (env === undefined) delete process.env.RENTALS;
+    else process.env.RENTALS = env;
+  }
+});
