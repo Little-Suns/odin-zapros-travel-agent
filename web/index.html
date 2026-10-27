@@ -629,9 +629,10 @@ function renderLedger(pkg){
 
   const budgetChart = renderBudgetChart(pkg);
   const children = [head, budgetChart, ...rows, total];
-  if(pkg.sources?.length){
+  const sources = (pkg.sources ?? []).filter(s => /^https:\/\//.test(s.url ?? '')); // только https — как у «проверить сейчас»
+  if(sources.length){
     const src = el('div', { class:'ledger-source' }, document.createTextNode('Данные: '));
-    pkg.sources.forEach((s, i) => {
+    sources.forEach((s, i) => {
       if(i > 0) src.append(document.createTextNode(' · '));
       src.append(el('a', { href:s.url, target:'_blank', rel:'noopener noreferrer', text:s.label }));
     });

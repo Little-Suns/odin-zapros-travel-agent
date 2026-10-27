@@ -11,7 +11,7 @@ import { extname, join, normalize, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS, useTripStore } from "./agent.mjs";
-import { botKey, makeAuth } from "./auth.mjs";
+import { botKey, makeAuth, validLogin } from "./auth.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_ROOT = join(ROOT, "web");
@@ -76,7 +76,8 @@ const upsertProfileStmt = db.prepare(`
 `);
 const deleteProfileStmt = db.prepare("DELETE FROM profiles WHERE id = ?");
 // Варианты и заказы (веха 14): в SQLite, а не в памяти процесса — заказ переживает перезапуск, и «после покупки»
-// работает и завтра. Варианты живут как сессии, заказы — пока их не сотрёт сам файл базы.
+// работает и завтра. Варианты живут как сессии, заказы — до «забудь»: срока хранения нет (решение автора 2026-10-26),
+// но в заказе имена и даты рождения путешественников, и по просьбе пользователя они стираются (152-ФЗ, ревью 2026-10-27).
 db.exec(`
   CREATE TABLE IF NOT EXISTS trip_store (
     key TEXT PRIMARY KEY,
@@ -95,7 +96,35 @@ const deleteStaleVariantsStmt = db.prepare(`
     AND CASE WHEN json_valid(value) THEN json_extract(value, '$.sessionId') NOT IN (SELECT id FROM sessions) ELSE 1 END -- битая строка — мусор, не повод не стартовать
     AND substr(key, 9) NOT IN (SELECT substr(key, 7) FROM trip_store WHERE key LIKE 'order:%')
 `);
-useTripStore({
+// «Забудь»: варианты и заказы всех разговоров аккаунта — sessionId в них вида «<аккаунт>|<разговор>».
+const deleteAccountTripsStmt = db.prepare(`
+  DELETE FROM trip_store WHERE (key LIKE 'variant:%' OR key LIKE 'order:%')
+    AND CASE WHEN json_valid(value) THEN substr(json_extract(value, '$.sessionId'), 1, length(?) + 1) = ? || '|' ELSE 0 END
+`);
+// Номер заказа без самого заказа — мусор: после стирания он только подсказал бы, что заказ был.
+const deleteOrphanOrderNumsStmt = db.prepare(`
+  DELETE FROM trip_store WHERE key LIKE 'ordernum:%'
+    AND CASE WHEN json_valid(value) THEN 'order:' || json_extract(value, '$') NOT IN (SELECT key FROM trip_store WHERE key LIKE 'order:%') ELSE 1 END
+`);
+// История разговоров тоже: в ней сообщение оформления с именами и датами рождения, и она снова уходит модели (ревью Codex 2026-10-27).
+const deleteSessionTripsStmt = db.prepare(`
+  DELETE FROM trip_store WHERE (key LIKE 'variant:%' OR key LIKE 'order:%')
+    AND CASE WHEN json_valid(value) THEN json_extract(value, '$.sessionId') = ? ELSE 0 END
+`);
+const deleteAccountSessionsStmt = db.prepare("DELETE FROM sessions WHERE substr(id, 1, length(?) + 1) = ? || '|'");
+// ponytail: в памяти процесса, как и лимиты; при нескольких процессах — колонка в SQLite.
+// Порядок — счётчиком, а не часами: ход и «забудь» в одну миллисекунду иначе не различить.
+let tick = 0;
+const forgottenAt = new Map(); // аккаунт → номер «забудь» в общем порядке с началами ходов
+function forgetAccountTrips(accountId) {
+  forgottenAt.set(accountId, ++tick);
+  const { changes } = deleteAccountTripsStmt.run(accountId, accountId);
+  deleteOrphanOrderNumsStmt.run();
+  deleteAccountSessionsStmt.run(accountId, accountId); // и текущий разговор: «забудь» начинает его с чистого листа
+  return changes;
+}
+// Для самопроверки: тест кладёт заказы в то же хранилище, что и агент.
+export const tripStore = {
   get(key) {
     try {
       const row = selectTripStmt.get(key);
@@ -105,7 +134,8 @@ useTripStore({
     }
   },
   set: (key, value) => upsertTripStmt.run(key, JSON.stringify(value), Date.now()),
-});
+};
+useTripStore(tripStore);
 
 function loadProfile(userId) {
   try {
@@ -139,7 +169,7 @@ const BOT_KEY = botKey(process.env.TELEGRAM_API_KEY);
 
 function cleanupStaleSessions() {
   auth.cleanup();
-  for (const [k, list] of recent) if (list.every((t) => Date.now() - t > HOUR_MS)) recent.delete(k);
+  for (const [k, list] of recent) if (list.every((t) => Date.now() - t > DAY_MS)) recent.delete(k); // самое длинное окно — сутки
   const cutoff = Date.now() - SESSION_TTL_MS;
   const { changes } = deleteStaleStmt.run(cutoff);
   deleteStaleVariantsStmt.run(); // после сессий: варианты стёртых сессий, кроме оформленных — по ним меняют даты
@@ -192,6 +222,7 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     };
   }
   busySessions.add(sessionId);
+  const startedAt = ++tick;
   let result;
   let history = [];
   try {
@@ -217,13 +248,31 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     return { error: { code: "internal_error", message: "внутренняя ошибка сервера" } }; // подробности — в журнал, не клиенту
   } finally {
     busySessions.delete(sessionId);
+    // Ход шёл, пока в другом разговоре аккаунта сказали «забудь»: записанный им заказ стираем — и при сбое хода тоже,
+    // иначе забытое вернётся (ревью Codex 2026-10-27). Только своего разговора: второй ход в нём идти не может
+    // (busySessions), а заказы других разговоров после «забудь» — уже новые.
+    if (userId && (forgottenAt.get(userId) ?? 0) > startedAt) {
+      try {
+        deleteSessionTripsStmt.run(sessionId);
+        deleteOrphanOrderNumsStmt.run();
+      } catch (e) {
+        console.error(`сессия ${sessionId}: заказ после «забудь» не стёрт: ${e.message}`);
+      }
+    }
   }
   // Отдельно от хода: runTurn уже отдал done подписчикам, ответ модели оплачен и настоящий.
   // Сбой записи (база занята, диск полон) теряет только историю этого хода — не ответ.
   try {
-    saveSession(sessionId, result.history, result.problems);
-    if (userId && result.forgotten) deleteProfileStmt.run(userId);
-    else if (userId) {
+    // Ход, начатый до «забудь» в другом разговоре, несёт старую историю — не сохраняем (его заказ стёрт выше, в finally).
+    const stale = userId && (forgottenAt.get(userId) ?? 0) > startedAt;
+    if (userId && result.forgotten) {
+      // Вместе с профилем — заказы, варианты и история всех разговоров аккаунта: в них имена и даты рождения.
+      deleteProfileStmt.run(userId);
+      forgetAccountTrips(userId);
+    } else if (!stale) {
+      saveSession(sessionId, result.history, result.problems);
+    }
+    if (userId && !result.forgotten && !stale) {
       // Только то, что пользователь сказал в этом ходе: старая вкладка не должна вернуть забытое из своей истории.
       // Пересборка дополняет профиль; её прежние условия — из профиля, а не из истории (ревью 2026-10-26).
       // Ход — всё после последнего сообщения пользователя: длинную историю runTurn ужимает, индекс до хода не годится.
@@ -285,16 +334,30 @@ const ERROR_STATUS = { turn_in_progress: 409, internal_error: 500 };
 // Без лимитов любой, кто достучался до сервера, разными sessionId запускает сколько угодно ходов модели и браузеров.
 // ponytail: счётчики в памяти процесса — для одного сервера хватает; несколько процессов — общий счётчик в SQLite.
 const HOUR_MS = 3_600_000;
-const LIMITS = { turns: 6, messages: 30, messagesWindowMs: 10 * 60_000, streams: 5, loginFails: 10, registrations: 5, textChars: 4000, sessionChars: 200 };
+const DAY_MS = 24 * HOUR_MS;
+// messagesPerDay и serverMessagesPerDay — потолок расходов на модель: регистрация открыта, без него баланс шлюза
+// можно выесть до сдачи (ревью 2026-10-27). ipLoginFails — перебор разных логинов с одного адреса.
+const LIMITS = {
+  turns: 6, messages: 30, messagesWindowMs: 10 * 60_000, messagesPerDay: 150, serverMessagesPerDay: 3000,
+  streams: 5, loginFails: 10, ipLoginFails: 30, registrations: 5, textChars: 4000, sessionChars: 200,
+};
 let activeTurns = 0;
 const recent = new Map(); // ключ → метки времени последних событий
 const streamCount = new Map(); // аккаунт → открытых /stream
 const hits = (key, windowMs) => (recent.get(key) ?? []).filter((t) => Date.now() - t < windowMs);
 const hit = (key, windowMs) => recent.set(key, [...hits(key, windowMs), Date.now()]);
+// За nginx адрес сокета у всех один — лимиты по адресу стали бы общими на всех. TRUST_PROXY=1 только там, где
+// перед сервером прокси, который сам ставит X-Real-IP (на проде nginx: proxy_set_header X-Real-IP $remote_addr), а порт
+// сервера наружу не открыт — иначе заголовок подделает кто угодно.
+const TRUST_PROXY = process.env.TRUST_PROXY === "1";
+const clientIp = (req) => (TRUST_PROXY && req.headers["x-real-ip"]) || req.socket.remoteAddress;
 const COOKIE = "oz_session";
 const cookieOf = (req) => (req.headers.cookie ?? "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === COOKIE)?.[1];
-const setCookie = (res, token, maxAge) =>
-  res.setHeader("Set-Cookie", `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}`);
+// Secure — только когда прокси говорит, что снаружи HTTPS: на http://localhost (docker compose у жюри) Safari такую куку не примет.
+const setCookie = (req, res, token, maxAge) => {
+  const secure = TRUST_PROXY && req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure}`);
+};
 
 /** Чей запрос: веб — по куке входа; бот — по ключу от токена Telegram и хэшу пользователя Telegram. */
 function accountOf(req, userIdFromBot) {
@@ -348,27 +411,42 @@ async function handleAuthRequest(req, res, action) {
   }
   if (action === "logout") {
     auth.logout(cookieOf(req));
-    setCookie(res, "", 0);
+    setCookie(req, res, "", 0);
     return sendJson(res, 200, { ok: true });
   }
   const body = await readJson(req, res);
   if (!body) return;
+  const ip = clientIp(req);
   if (action === "register") {
-    const ip = `reg:${req.socket.remoteAddress}`;
-    if (hits(ip, HOUR_MS).length >= LIMITS.registrations) return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много регистраций — попробуйте через час" } });
-    hit(ip, HOUR_MS);
+    const regKey = `reg:${ip}`;
+    if (hits(regKey, HOUR_MS).length >= LIMITS.registrations) return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много регистраций — попробуйте через час" } });
+    hit(regKey, HOUR_MS);
   }
-  const failsKey = `fail:${String(body.login ?? "").toLowerCase()}`;
-  if (action === "login" && hits(failsKey, 15 * 60_000).length >= LIMITS.loginFails) {
-    return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много неудачных попыток — подождите 15 минут" } });
+  if (action === "login") {
+    // Логин не того вида не может существовать — отказ до счётчиков: иначе длинные строки копились бы в памяти ключами.
+    if (!validLogin(body.login)) return sendJson(res, 401, { error: { code: "bad_credentials", message: "неверный логин или пароль" } });
+    // Неудачи считаются на пару «адрес + логин» и на адрес: чужой не запрёт вход в ваш аккаунт, перебор логинов упрётся в адрес.
+    const failKeys = [`fail:${ip}|${body.login.toLowerCase()}`, `failip:${ip}`];
+    if (hits(failKeys[0], 15 * 60_000).length >= LIMITS.loginFails || hits(failKeys[1], 15 * 60_000).length >= LIMITS.ipLoginFails) {
+      return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много неудачных попыток — подождите 15 минут" } });
+    }
+    // Попытка считается до scrypt, иначе пачка одновременных запросов проходит проверку раньше первого ответа (ревью Codex).
+    const at = Date.now();
+    for (const k of failKeys) recent.set(k, [...hits(k, 15 * 60_000), at]);
+    const r = await auth.login(body.login, body.password);
+    if (r.error) return sendJson(res, 401, r);
+    // Удачный вход неудачей не считается — снимаем свою метку, а не последнюю: за время scrypt могли прийти другие.
+    for (const k of failKeys) {
+      const list = recent.get(k) ?? [];
+      if (list.includes(at)) list.splice(list.indexOf(at), 1);
+    }
+    setCookie(req, res, r.token, 30 * 24 * 3600);
+    return sendJson(res, 200, { login: r.user.login });
   }
-  const r = action === "register" ? auth.register(body.login, body.password) : auth.login(body.login, body.password);
-  if (r.error) {
-    if (action === "login") hit(failsKey, 15 * 60_000);
-    return sendJson(res, { login_taken: 409, bad_credentials: 401 }[r.error.code] ?? 400, r);
-  }
-  setCookie(res, r.token, 30 * 24 * 3600);
-  sendJson(res, action === "register" ? 201 : 200, { login: r.user.login });
+  const r = await auth.register(body.login, body.password);
+  if (r.error) return sendJson(res, { login_taken: 409 }[r.error.code] ?? 400, r);
+  setCookie(req, res, r.token, 30 * 24 * 3600);
+  sendJson(res, 201, { login: r.user.login });
 }
 
 async function handleMessageRequest(req, res, runTurnImpl) {
@@ -386,11 +464,21 @@ async function handleMessageRequest(req, res, runTurnImpl) {
   const account = accountOf(req, body.userId);
   if (!account) return sendJson(res, 401, { error: { code: "unauthorized", message: "нужно войти" } });
   const quota = `msg:${account.id}`;
+  const daily = `day:${account.id}`;
   if (hits(quota, LIMITS.messagesWindowMs).length >= LIMITS.messages) {
     return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много сообщений подряд — подождите несколько минут" } });
   }
+  if (hits(daily, DAY_MS).length >= LIMITS.messagesPerDay) {
+    return sendJson(res, 429, { error: { code: "too_many_requests", message: "дневной лимит сообщений исчерпан — продолжим завтра" } });
+  }
+  // ponytail: общий счётчик — массив меток до 3000 штук, фильтруется на каждое сообщение; хватает при таком потоке.
+  if (hits("day:server", DAY_MS).length >= LIMITS.serverMessagesPerDay) {
+    return sendJson(res, 503, { error: { code: "busy", message: "агент на сегодня исчерпал бюджет запросов — попробуйте завтра" } });
+  }
   if (activeTurns >= LIMITS.turns) return sendJson(res, 503, { error: { code: "busy", message: "агент сейчас занят другими запросами — повторите через минуту" } });
   hit(quota, LIMITS.messagesWindowMs);
+  hit(daily, DAY_MS);
+  hit("day:server", DAY_MS);
   activeTurns += 1;
   try {
     // Разговор — внутри аккаунта: чужой sessionId, даже угаданный, ведёт в свой, пустой разговор (ревью Codex 2026-10-26).
@@ -508,6 +596,8 @@ export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
     const url = new URL(req.url, "http://localhost");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
+    // Против кликджекинга — страницу не встроить во фрейм; скрипты и стили встроены в index.html, внешних нет.
+    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     const fail = (e) => {
       // Последняя сеть: сюда дойти не должны (все внутренние сбои — данные); подробности — в журнал, не клиенту.
       console.error(`${req.method} ${url.pathname}: ${e.stack ?? e.message}`);

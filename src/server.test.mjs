@@ -38,7 +38,7 @@ const SERVER_PATH = join(here, "server.mjs");
 // src/contract.test.mjs, чтобы самопроверка не писала в настоящий data/sessions.db приложения.
 process.env.SESSIONS_DB_FILE = ":memory:";
 process.env.TELEGRAM_API_KEY = "токен-бота-для-теста"; // ключ бота сервер считает при импорте
-const { createApp, processMessage } = await import("./server.mjs");
+const { createApp, processMessage, tripStore } = await import("./server.mjs");
 const { botKey } = await import("./auth.mjs");
 
 
@@ -442,4 +442,44 @@ test("память между разговорами: условия из plan_t
   await processMessage(old, "а что с погодой?", fake(), other);
   await processMessage(`n-${randomUUID()}`, "привет", fake(), other);
   assert.equal(seen.at(-1), null, "история старой вкладки не восстанавливает профиль");
+});
+
+test("«забудь» стирает заказы и варианты всех разговоров аккаунта, чужие остаются (152-ФЗ, ревью 2026-10-27)", async () => {
+  const me = `u:${randomUUID()}`;
+  const other = `u:${randomUUID()}`;
+  const put = (code, num, sessionId) => {
+    tripStore.set(`variant:${code}`, { code, sessionId });
+    tripStore.set(`order:${code}`, { number: num, code, sessionId, travelers: [{ name: "Иван Петров", birthDate: "1990-01-01" }] });
+    tripStore.set(`ordernum:${num}`, code);
+  };
+  put("MEAAAA-1", "OZ-MEAAAA", `${me}|старый-разговор`);
+  put("MEBBBB-1", "OZ-MEBBBB", `${me}|текущий`);
+  put("OTHERR-1", "OZ-OTHERR", `${other}|разговор`);
+  // Аккаунт с тем же началом id — не наш: граница по «|».
+  put("PREFIX-1", "OZ-PREFIX", `${me}x|разговор`);
+  await processMessage(`${me}|текущий`, "забудь", async ({ history, userText }) => ({ reply: "ок", history: [...history, { role: "user", content: userText }], problems: [], forgotten: true }), me);
+  for (const k of ["variant:MEAAAA-1", "order:MEAAAA-1", "ordernum:OZ-MEAAAA", "variant:MEBBBB-1", "order:MEBBBB-1", "ordernum:OZ-MEBBBB"]) {
+    assert.equal(tripStore.get(k), undefined, `${k} должен быть стёрт`);
+  }
+  for (const k of ["order:OTHERR-1", "ordernum:OZ-OTHERR", "order:PREFIX-1", "variant:PREFIX-1"]) assert.ok(tripStore.get(k), `${k} чужой — остаётся`);
+  let seen;
+  await processMessage(`${me}|текущий`, "привет", async ({ history, userText }) => ((seen = history), { reply: "ок", history: [...history, { role: "user", content: userText }], problems: [] }), me);
+  assert.deepEqual(seen, [], "история разговора стёрта вместе с заказами — имена не вернутся модели");
+
+  // Ход другого разговора, начатый до «забудь», после него не возвращает ни заказ, ни историю.
+  let release;
+  const slow = processMessage(`${me}|другой`, "оформи", async ({ history, userText }) => {
+    await new Promise((r) => (release = r));
+    tripStore.set("order:LATEEE-1", { code: "LATEEE-1", sessionId: `${me}|другой`, travelers: [{ name: "Иван Петров" }] });
+    return { reply: "оформлено", history: [...history, { role: "user", content: userText }], problems: [] };
+  }, me);
+  await new Promise((r) => setTimeout(r, 5));
+  await processMessage(`${me}|текущий`, "забудь", async ({ history, userText }) => ({ reply: "ок", history: [...history, { role: "user", content: userText }], problems: [], forgotten: true }), me);
+  tripStore.set("order:NEWWWW-1", { code: "NEWWWW-1", sessionId: `${me}|новый`, travelers: [] }); // оформлен уже после «забудь»
+  release();
+  await slow;
+  assert.equal(tripStore.get("order:LATEEE-1"), undefined, "заказ хода, начатого до «забудь», стёрт");
+  assert.ok(tripStore.get("order:NEWWWW-1"), "заказ, оформленный после «забудь», остаётся");
+  await processMessage(`${me}|другой`, "привет", async ({ history, userText }) => ((seen = history), { reply: "ок", history: [...history, { role: "user", content: userText }], problems: [] }), me);
+  assert.deepEqual(seen, [], "история хода, начатого до «забудь», не сохранилась");
 });

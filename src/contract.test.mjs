@@ -259,6 +259,16 @@ if (!existsSync(serverPath)) {
       const okBody = await okRes.json();
       assert.ok(Object.keys(okBody).every((k) => ["reply", "package", "question"].includes(k)), `успешный ответ несёт только reply/package/question — канал не должен видеть problems/history, получено: ${Object.keys(okBody)}`);
       assert.equal(okBody.reply, "фейковый ответ");
+      assert.match(okRes.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/, "страницу нельзя встроить во фрейм");
+
+      // ---- вход: логин не того вида — 401 сразу; неверный пароль — 401; верный — кука ----
+      const login = (l, p) => fetch(`${base}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login: l, password: p }) });
+      assert.equal((await login("x".repeat(100_000), "пароль-для-теста")).status, 401, "длинный логин отвергается до счётчика");
+      const regLogin = (await (await fetch(`${base}/auth/me`, { headers: { Cookie } })).json()).login;
+      assert.equal((await login(regLogin, "не-тот-пароль")).status, 401);
+      const good = await login(regLogin, "пароль-для-теста");
+      assert.equal(good.status, 200);
+      assert.match(good.headers.get("set-cookie") ?? "", /^oz_session=[0-9a-f]{64};/);
 
       // ---- POST /message: невалидный запрос ----
       const badRes = await fetch(`${base}/message`, {

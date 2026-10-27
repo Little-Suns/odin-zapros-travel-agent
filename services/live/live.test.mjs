@@ -18,6 +18,7 @@ import {
   liveEuropeTrains,
   visasFromWiki,
   visaFor,
+  browserSlots,
 } from "./live.mjs";
 
 const originalFetch = globalThis.fetch;
@@ -713,4 +714,27 @@ test("raspGet: ключ на лимите (429) откладывается, за
   const again = await raspGet("/nearest_settlement/?lat=5&lng=6");
   assert.deepEqual([again.json.code, calls], ["c2", 0]);
   assert.match(again.fetchedAt, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test("browserSlots: не больше N браузеров разом, слот освобождается после ошибки, ожидание — с пределом и данными", async () => {
+  const slot = browserSlots(2, 50);
+  let now = 0;
+  let peak = 0;
+  const work = (ms, fail = false) =>
+    slot(async () => {
+      peak = Math.max(peak, (now += 1));
+      await new Promise((r) => setTimeout(r, ms));
+      now -= 1;
+      if (fail) throw new Error("упал");
+      return { ok: true };
+    });
+  const runs = [work(10, true), work(10), work(10), work(10)].map((p) => p.catch((e) => e.message));
+  assert.deepEqual(await Promise.all(runs), ["упал", { ok: true }, { ok: true }, { ok: true }]);
+  assert.equal(peak, 2);
+  // Оба слота заняты дольше предела ожидания — третий получает причину данными, а не вечное ожидание.
+  const long = [work(120), work(120)];
+  const late = await work(1);
+  assert.match(late.problem, /занят/);
+  await Promise.all(long);
+  assert.deepEqual(await work(1), { ok: true });
 });
