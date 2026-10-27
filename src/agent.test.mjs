@@ -1442,4 +1442,5 @@ test("«отель» в запросе — только отдельный но�
   assert.equal((await run("отель в Сочи на 14 ноября, 2 ночи", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
   assert.equal((await run("отель в Сочи, койка подойдёт", { city: "Сочи", checkIn: "2026-11-14", nights: 2, privateRoomOnly: false }))?.privateRoomOnly, false);
   assert.notEqual((await run("жильё в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
+  assert.notEqual((await run("хотел бы недорого в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true, "«хотел» — не «отель»");
 });
