@@ -106,9 +106,12 @@ const deleteOrphanOrderNumsStmt = db.prepare(`
   DELETE FROM trip_store WHERE key LIKE 'ordernum:%'
     AND CASE WHEN json_valid(value) THEN 'order:' || json_extract(value, '$') NOT IN (SELECT key FROM trip_store WHERE key LIKE 'order:%') ELSE 1 END
 `);
+// История разговоров тоже: в ней сообщение оформления с именами и датами рождения, и она снова уходит модели (ревью Codex 2026-10-27).
+const deleteAccountSessionsStmt = db.prepare("DELETE FROM sessions WHERE substr(id, 1, length(?) + 1) = ? || '|'");
 function forgetAccountTrips(accountId) {
   const { changes } = deleteAccountTripsStmt.run(accountId, accountId);
   deleteOrphanOrderNumsStmt.run();
+  deleteAccountSessionsStmt.run(accountId, accountId); // и текущий разговор: «забудь» начинает его с чистого листа
   return changes;
 }
 // Для самопроверки: тест кладёт заказы в то же хранилище, что и агент.
@@ -241,7 +244,7 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
   try {
     saveSession(sessionId, result.history, result.problems);
     if (userId && result.forgotten) {
-      // Вместе с профилем — заказы и варианты всех разговоров аккаунта: в заказах имена и даты рождения.
+      // Вместе с профилем — заказы, варианты и история всех разговоров аккаунта: в них имена и даты рождения.
       deleteProfileStmt.run(userId);
       forgetAccountTrips(userId);
     } else if (userId) {

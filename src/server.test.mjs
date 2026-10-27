@@ -462,4 +462,7 @@ test("«забудь» стирает заказы и варианты всех 
     assert.equal(tripStore.get(k), undefined, `${k} должен быть стёрт`);
   }
   for (const k of ["order:OTHERR-1", "ordernum:OZ-OTHERR", "order:PREFIX-1", "variant:PREFIX-1"]) assert.ok(tripStore.get(k), `${k} чужой — остаётся`);
+  let seen;
+  await processMessage(`${me}|текущий`, "привет", async ({ history, userText }) => ((seen = history), { reply: "ок", history: [...history, { role: "user", content: userText }], problems: [] }), me);
+  assert.deepEqual(seen, [], "история разговора стёрта вместе с заказами — имена не вернутся модели");
 });
