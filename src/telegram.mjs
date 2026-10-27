@@ -152,7 +152,8 @@ export function chunks(text, limit = LIMIT) {
  * session(chatId, fresh) — текущий разговор чата (fresh — начать новый), userId(telegramUserId) — ключ памяти.
  * Ошибки сервера — сетевой сбой, а не «про поездку» (контракт → «Что обязан знать канал»).
  */
-export async function handleMessage(msg, { post, send, session = (id) => `tg:${id}`, userId = () => undefined, track, transcribe }) {
+export async function handleMessage(msg, deps) {
+  const { post, send, session = (id) => `tg:${id}`, userId = () => undefined, track, transcribe } = deps;
   const chatId = msg?.chat?.id;
   let text = typeof msg?.text === "string" ? msg.text.trim() : "";
   if (!chatId) return;
@@ -194,12 +195,41 @@ export async function handleMessage(msg, { post, send, session = (id) => `tg:${i
   const keyboard = options
     ? { reply_markup: { keyboard: options.map((o) => [{ text: o }]), one_time_keyboard: true, resize_keyboard: true } }
     : { reply_markup: { remove_keyboard: true } };
+  // Reply-клавиатура — на последнем сообщении текста: у сообщения один reply_markup, и inline-кнопки ниже её не заменят —
+  // reply-клавиатура живёт до следующей remove_keyboard, а не до следующего сообщения.
   for (const [i, m] of messages.entries()) {
     await send(chatId, m.text, { ...(m.entities.length ? { entities: m.entities } : {}), ...(i === messages.length - 1 ? keyboard : {}) });
   }
+  await packageExtras(chatId, pkg, deps);
 }
 
-/** Нажатие inline-кнопки меню — как сообщение пользователя: новый разговор, пример запроса или «забудь». */
+const SHARE_ID = /^[0-9a-f]{32}$/;
+
+/**
+ * После пакета (решение автора 2026-10-27): кнопки «следить за ценой» и «поделиться» и файл календаря.
+ * Сбой файла — в журнал: ответ пользователь уже получил, и календарь его не ломает.
+ */
+async function packageExtras(chatId, pkg, { send, publicUrl, ics, sendDocument, log = console.error }) {
+  const shareId = pkg?.shareId;
+  if (typeof shareId !== "string" || !SHARE_ID.test(shareId)) return;
+  const base = typeof publicUrl === "string" && publicUrl.startsWith("https://") ? publicUrl.replace(/\/+$/, "") : null;
+  const buttons = [
+    ...(pkg.watchable === true ? [{ text: "🔔 Следить за ценой", callback_data: `watch:${shareId}` }] : []),
+    ...(base ? [{ text: "🔗 Поделиться", url: `${base}/p/${shareId}` }] : []),
+  ];
+  if (buttons.length) await send(chatId, "Что дальше с этим пакетом?", { reply_markup: { inline_keyboard: [buttons] } });
+  if (!Array.isArray(pkg.calendar) || pkg.calendar.length === 0 || !ics || !sendDocument) return;
+  try {
+    const file = await ics(shareId);
+    if (!file.bytes) return log(`чат ${chatId}: календарь не скачан — ${file.problem}`);
+    const r = await sendDocument(chatId, file.bytes, "poezdka.ics", "В календарь: дорога и заселение");
+    if (!r?.ok) log(`чат ${chatId}: календарь не отправлен — ${r?.description}`);
+  } catch (e) {
+    log(`чат ${chatId}: календарь не отправлен — ${e.message}`);
+  }
+}
+
+/** Нажатие inline-кнопки — как сообщение пользователя: новый разговор, пример запроса, «забудь» или слежение за ценой пакета. */
 export async function handleCallback(cb, deps) {
   await deps.answer?.(cb.id);
   const chat = cb.message?.chat;
@@ -207,6 +237,15 @@ export async function handleCallback(cb, deps) {
   const as = (text) => handleMessage({ chat, from: cb.from, text }, deps);
   if (cb.data === "new") return as("/new");
   if (cb.data === "forget") return as("Забудь мои прошлые данные");
+  const shareId = cb.data?.match(/^watch:([0-9a-f]{32})$/)?.[1];
+  if (shareId) {
+    // Подписка — на аккаунт пользователя Telegram, как память: в группе разговор общий (см. handleMessage).
+    if (chat.type !== "private" || cb.from?.id === undefined || !deps.watch) return deps.send(chat.id, "Следить за ценой можно только в личных сообщениях.", {});
+    const r = await deps.watch((deps.userId ?? (() => undefined))(cb.from.id), chat.id, shareId);
+    if (r?.ok) return deps.send(chat.id, `Слежу за ценой: раз в сутки проверю пакет и напишу, если он подешевеет.${typeof r.totalRub === "number" ? ` Сейчас — ${rub(r.totalRub)}.` : ""}`, {});
+    const reason = typeof r?.error?.message === "string" && r.error.message.trim() ? r.error.message.trim().slice(0, 500) : "Не получилось подписаться, попробуйте позже";
+    return deps.send(chat.id, reason, {});
+  }
   const example = EXAMPLES[Number(cb.data?.match(/^ex:(\d)$/)?.[1])];
   if (example) {
     await deps.send(chat.id, `→ ${example}`, {});
@@ -417,7 +456,52 @@ async function main() {
       },
     };
   };
-  const deps = { post, send, session, userId: (id) => userIdOf(token, id), track, transcribe: (fileId) => transcribe(token, fileId), answer: (id) => telegram(token, "answerCallbackQuery", { callback_query_id: id }) };
+  // Файл календаря пакета — с сервера без входа; сбой — причиной, а не исключением.
+  const ics = async (shareId) => {
+    try {
+      const res = await fetch(`${agent}/p/${shareId}.ics`, { signal: AbortSignal.timeout(30_000) });
+      return res.ok ? { bytes: await res.arrayBuffer() } : { problem: `сервер ответил HTTP ${res.status}` };
+    } catch (e) {
+      return { problem: `сбой сети (${e.message})` };
+    }
+  };
+  // Документ — multipart, как аудио в transcribe(): JSON-телом файл не передать.
+  const sendDocument = async (chatId, bytes, name, caption) => {
+    try {
+      const form = new FormData();
+      form.append("chat_id", String(chatId));
+      form.append("caption", caption);
+      form.append("document", new Blob([bytes], { type: "text/calendar" }), name);
+      const res = await fetch(`${TG}${token}/sendDocument`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
+      return await res.json();
+    } catch (e) {
+      return { ok: false, description: e.message };
+    }
+  };
+  // Подписка на цену пакета: тот же ключ бота, что у /message; ошибка сервера — его error, сеть — общей причиной.
+  const watch = async (userId, chatId, shareId) => {
+    try {
+      const res = await fetch(`${agent}/watch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Bot-Key": botKey(token) },
+        body: JSON.stringify({ userId, chatId, shareId }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.ok) return { ok: true, totalRub: body.totalRub };
+      console.error(`чат ${chatId}: подписка на цену не оформлена — HTTP ${res.status} ${body.error?.code ?? ""}`);
+      return { ok: false, error: body.error ?? {} };
+    } catch (e) {
+      console.error(`чат ${chatId}: подписка на цену не оформлена — ${e.message}`);
+      return { ok: false, error: {} };
+    }
+  };
+  // Публичный адрес сайта для «Поделиться»; без него (или не https) кнопки нет — Telegram не примет ссылку на localhost.
+  const publicUrl = process.env.PUBLIC_URL;
+  const deps = {
+    post, send, session, userId: (id) => userIdOf(token, id), track, transcribe: (fileId) => transcribe(token, fileId),
+    answer: (id) => telegram(token, "answerCallbackQuery", { callback_query_id: id }), ics, sendDocument, watch, publicUrl,
+  };
   await telegram(token, "setMyCommands", {
     commands: [
       { command: "menu", description: "Меню: новая поездка, примеры, забыть данные" },

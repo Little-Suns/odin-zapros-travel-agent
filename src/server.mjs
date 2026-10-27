@@ -3,14 +3,15 @@
 // возвращаются как данные; здесь это же правило распространено на весь HTTP-слой —
 // один упавший запрос не должен положить сервер для остальных сессий.
 import { createServer } from "node:http";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { mkdir } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { extname, join, normalize, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS, useTripStore } from "./agent.mjs";
+import { recheckPrice, rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS, useTripStore } from "./agent.mjs";
+import { icsText } from "./ics.mjs";
 import { botKey, makeAuth, validLogin } from "./auth.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -96,9 +97,11 @@ const deleteStaleVariantsStmt = db.prepare(`
     AND CASE WHEN json_valid(value) THEN json_extract(value, '$.sessionId') NOT IN (SELECT id FROM sessions) ELSE 1 END -- битая строка — мусор, не повод не стартовать
     AND substr(key, 9) NOT IN (SELECT substr(key, 7) FROM trip_store WHERE key LIKE 'order:%')
 `);
-// «Забудь»: варианты и заказы всех разговоров аккаунта — sessionId в них вида «<аккаунт>|<разговор>».
+// «Забудь»: варианты, заказы, снимки пакетов и подписки на цену всех разговоров аккаунта — sessionId в них вида
+// «<аккаунт>|<разговор>».
+const ACCOUNT_KEYS = "(key LIKE 'variant:%' OR key LIKE 'order:%' OR key LIKE 'share:%' OR key LIKE 'watch:%')";
 const deleteAccountTripsStmt = db.prepare(`
-  DELETE FROM trip_store WHERE (key LIKE 'variant:%' OR key LIKE 'order:%')
+  DELETE FROM trip_store WHERE ${ACCOUNT_KEYS}
     AND CASE WHEN json_valid(value) THEN substr(json_extract(value, '$.sessionId'), 1, length(?) + 1) = ? || '|' ELSE 0 END
 `);
 // Номер заказа без самого заказа — мусор: после стирания он только подсказал бы, что заказ был.
@@ -108,9 +111,14 @@ const deleteOrphanOrderNumsStmt = db.prepare(`
 `);
 // История разговоров тоже: в ней сообщение оформления с именами и датами рождения, и она снова уходит модели (ревью Codex 2026-10-27).
 const deleteSessionTripsStmt = db.prepare(`
-  DELETE FROM trip_store WHERE (key LIKE 'variant:%' OR key LIKE 'order:%')
+  DELETE FROM trip_store WHERE ${ACCOUNT_KEYS}
     AND CASE WHEN json_valid(value) THEN json_extract(value, '$.sessionId') = ? ELSE 0 END
 `);
+// Ссылка «поделиться» и слежение за ценой живут 30 дней (решение автора 2026-10-27).
+const SHARE_TTL_MS = 30 * 24 * 3_600_000;
+const deleteOldSharesStmt = db.prepare("DELETE FROM trip_store WHERE (key LIKE 'share:%' OR key LIKE 'watch:%') AND updated_at < ?");
+const watchesStmt = db.prepare("SELECT key, value FROM trip_store WHERE key LIKE 'watch:%'");
+const deleteKeyStmt = db.prepare("DELETE FROM trip_store WHERE key = ?");
 const deleteAccountSessionsStmt = db.prepare("DELETE FROM sessions WHERE substr(id, 1, length(?) + 1) = ? || '|'");
 // ponytail: в памяти процесса, как и лимиты; при нескольких процессах — колонка в SQLite.
 // Порядок — счётчиком, а не часами: ход и «забудь» в одну миллисекунду иначе не различить.
@@ -163,6 +171,28 @@ function saveSession(sessionId, history, problems) {
   upsertSessionStmt.run(sessionId, JSON.stringify(history), JSON.stringify(problems ?? []), Date.now());
 }
 
+// Воронка диалога (решение автора 2026-10-27: открытая страница /stats): разговор → уточнение → пакет → оформление,
+// и что делали с пакетом. Разговор — обрезанный sha256 ключа: ни логинов, ни текстов в таблице нет, только этапы.
+db.exec("CREATE TABLE IF NOT EXISTS funnel (conv TEXT NOT NULL, stage TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (conv, stage))");
+const funnelStmt = db.prepare("INSERT OR IGNORE INTO funnel (conv, stage, at) VALUES (?, ?, ?)");
+const funnelCountsStmt = db.prepare("SELECT stage, count(*) AS total, sum(at >= ?) AS day FROM funnel GROUP BY stage");
+const FUNNEL = [
+  ["start", "Начали разговор"],
+  ["question", "Агент уточнял условия"],
+  ["package", "Получили пакет с ценой"],
+  ["order", "Оформили заказ"],
+  ["share", "Открыли ссылку на пакет"],
+  ["ics", "Скачали календарь"],
+  ["watch", "Следят за ценой"],
+];
+function funnel(sessionKey, stage) {
+  try {
+    funnelStmt.run(createHash("sha256").update(sessionKey).digest("hex").slice(0, 16), stage, Date.now());
+  } catch (e) {
+    console.error(`воронка: ${e.message}`); // метрика — не повод ломать ответ
+  }
+}
+
 // Вход (решение автора 2026-10-26): чат только после входа, разговоры, память и заказы — на аккаунт.
 const auth = makeAuth(db);
 const BOT_KEY = botKey(process.env.TELEGRAM_API_KEY);
@@ -173,6 +203,8 @@ function cleanupStaleSessions() {
   const cutoff = Date.now() - SESSION_TTL_MS;
   const { changes } = deleteStaleStmt.run(cutoff);
   deleteStaleVariantsStmt.run(); // после сессий: варианты стёртых сессий, кроме оформленных — по ним меняют даты
+  // ponytail: срок — от последней записи; подписку проверка цены переписывает, но она всё равно умрёт вместе со снимком.
+  deleteOldSharesStmt.run(Date.now() - SHARE_TTL_MS);
   if (changes > 0) console.log(`подчищено неактивных сессий: ${changes}`);
 }
 
@@ -265,6 +297,12 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
   try {
     // Ход, начатый до «забудь» в другом разговоре, несёт старую историю — не сохраняем (его заказ стёрт выше, в finally).
     const stale = userId && (forgottenAt.get(userId) ?? 0) > startedAt;
+    if (!result.forgotten) {
+      funnel(sessionId, "start");
+      if (result.question || result.events?.some((e) => e.type === "tool" && e.name === "ask_user" && e.status === "ok")) funnel(sessionId, "question");
+      if (result.package) funnel(sessionId, "package");
+      if (result.events?.some((e) => e.type === "tool" && e.name === "book_trip" && e.status === "ok" && /^Заказ /.test(e.summary ?? ""))) funnel(sessionId, "order");
+    }
     if (userId && result.forgotten) {
       // Вместе с профилем — заказы, варианты и история всех разговоров аккаунта: в них имена и даты рождения.
       deleteProfileStmt.run(userId);
@@ -588,6 +626,150 @@ function serveStatic(res, pathname) {
   stream.pipe(res);
 }
 
+// --- Пакет для попутчиков, календарь, слежение за ценой, воронка (решения автора 2026-10-27) ----------------------
+const SHARE_ID = /^[0-9a-f]{32}$/;
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const rubText = (n) => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
+const PART_LABELS = { transport_out: "Дорога туда", transport_back: "Дорога обратно", lodging: "Жильё", local_transport: "Местный транспорт", day_plan: "План" };
+const checkedText = (iso, demo) => {
+  const t = new Date(iso ?? "");
+  if (Number.isNaN(t.getTime())) return "";
+  const msk = t.toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return `${demo ? "демо, " : ""}проверено ${msk} МСК`;
+};
+const htmlPage = (title, body) => `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>${esc(title)}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%231f5c86'/%3E%3Cpath d='M15 9l-4 2-2 4 4-2 2-4z' fill='%23fff'/%3E%3C/svg%3E"><style>
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:640px;margin:0 auto;padding:16px;color:#2D3137;background:#fff}
+@media (prefers-color-scheme:dark){body{color:#e8e8e8;background:#16181b}.row,.total,table{border-color:#3a3d42!important}.muted{color:#9a9a9a!important}}
+h1{font-size:22px;margin:8px 0 16px}.row{border:1px solid #E5E5E5;border-radius:16px;padding:12px 16px;margin:8px 0}
+.r1{display:flex;justify-content:space-between;gap:12px}.price{font-weight:600;white-space:nowrap}.muted{color:#868686;font-size:14px}
+.total{display:flex;justify-content:space-between;font-weight:700;border-top:2px solid #E5E5E5;padding:12px 4px;margin-top:8px}
+a{color:#0E41D2}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #E5E5E5}
+</style></head><body>${body}</body></html>`;
+
+function sendHtml(res, status, html) {
+  res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(html);
+}
+
+/** Пакет только для чтения: части, цены, время проверки, ссылки — без имён и дат рождения (их в снимке и нет). */
+function sharePage(share) {
+  const pkg = share.package;
+  const row = (b, price) => {
+    const link = /^https:\/\//.test(b.sourceUrl ?? "") ? ` · <a href="${esc(b.sourceUrl)}" target="_blank" rel="noopener noreferrer">проверить сейчас ↗</a>` : "";
+    return `<div class="row"><div class="r1"><div><div>${esc(b.title)}</div><div class="muted">${esc(PART_LABELS[b.component] ?? "")}</div></div><span class="price">${esc(price)}</span></div>` +
+      `<div class="muted">${esc(checkedText(b.checkedAt, b.demo))}${link}</div></div>`;
+  };
+  const rows = [
+    ...(pkg.breakdown ?? []).map((b) => row(b, rubText(b.rub))),
+    ...(pkg.reference ?? []).map((b) => row(b, typeof b.rub === "number" ? `${rubText(b.rub)} · вне суммы` : "вне суммы")),
+  ];
+  const ics = pkg.calendar?.length ? ` · <a href="./${share.id}.ics" download>в календарь</a>` : "";
+  return htmlPage("Пакет поездки — О!дин запрос", `<h1>Пакет поездки</h1>${rows.join("")}
+<div class="total"><span>Итого</span><span>${esc(rubText(pkg.totalRub))}</span></div>
+<p class="muted">Цены — на момент проверки, у каждой части своё время; актуальные — по ссылкам «проверить сейчас»${ics}.</p>
+<p><a href="/">Собрать свою поездку</a></p>`);
+}
+
+function statsPage() {
+  const rows = funnelCountsStmt.all(Date.now() - 24 * 3_600_000);
+  const by = Object.fromEntries(rows.map((r) => [r.stage, r]));
+  const base = by.start?.total ?? 0;
+  const pct = (n) => (base > 0 ? `${Math.round((100 * n) / base)}%` : "—");
+  const body = FUNNEL.map(([stage, label]) => {
+    const r = by[stage] ?? { total: 0, day: 0 };
+    return `<tr><td>${esc(label)}</td><td>${r.total}</td><td>${pct(r.total)}</td><td>${r.day ?? 0}</td></tr>`;
+  }).join("");
+  return htmlPage("Воронка — О!дин запрос", `<h1>Воронка диалога</h1>
+<table><tr><th>Этап</th><th>Разговоров</th><th>От начавших</th><th>За сутки</th></tr>${body}</table>
+<p class="muted">Считаются разговоры на сайте и в Telegram, дошедшие до этапа хотя бы раз. Без логинов и текстов — только этапы.</p>`);
+}
+
+function handleShareRequest(res, id, ext) {
+  const share = tripStore.get(`share:${id}`);
+  if (!share?.package) return sendHtml(res, 404, htmlPage("Пакет не найден", "<h1>Пакет не найден</h1><p>Ссылка живёт 30 дней — эта устарела или пакет стёрт по просьбе владельца.</p><p><a href=\"/\">Собрать свою поездку</a></p>"));
+  funnel(share.sessionId ?? id, ext ? "ics" : "share");
+  if (!ext) return sendHtml(res, 200, sharePage({ ...share, id }));
+  res.writeHead(200, { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'attachment; filename="poezdka.ics"' });
+  res.end(icsText(share.package.calendar ?? [], id));
+}
+
+// Подписка — только из Telegram (решение автора 2026-10-27): уведомление некуда слать, кроме чата. Следить можно за своим
+// пакетом plan_trip, пока поездка не началась; не больше WATCHES_PER_ACCOUNT подписок — каждая раз в сутки пересобирает поездку.
+const WATCHES_PER_ACCOUNT = 5;
+const countWatchesStmt = db.prepare("SELECT count(*) AS n FROM trip_store WHERE key LIKE 'watch:%' AND substr(key, -length(?) - 1) = '|' || ?");
+async function handleWatchRequest(req, res) {
+  const body = await readJson(req, res);
+  if (!body) return;
+  const account = accountOf(req, body.userId);
+  if (!account?.id.startsWith("tg:")) return sendJson(res, 401, { error: { code: "unauthorized", message: "следить за ценой можно из Telegram-бота" } });
+  const share = SHARE_ID.test(body.shareId ?? "") ? tripStore.get(`share:${body.shareId}`) : null;
+  if (!Number.isSafeInteger(body.chatId)) return sendJson(res, 400, { error: { code: "invalid_request", message: "нужен chatId числом" } });
+  if (!share || !share.sessionId?.startsWith(`${account.id}|`)) return sendJson(res, 404, { error: { code: "not_found", message: "Пакет не найден — соберите поездку заново." } });
+  if (!share.watch) return sendJson(res, 400, { error: { code: "invalid_request", message: "За этим пакетом следить нельзя — только за поездкой под ключ." } });
+  if (Date.parse(share.watch.departAt) < Date.now()) return sendJson(res, 400, { error: { code: "invalid_request", message: "Поездка уже началась — следить не за чем." } });
+  const key = `watch:${body.shareId}|${account.id}`;
+  if (!tripStore.get(key) && countWatchesStmt.get(account.id, account.id).n >= WATCHES_PER_ACCOUNT) {
+    return sendJson(res, 429, { error: { code: "too_many_requests", message: `Слежу не больше чем за ${WATCHES_PER_ACCOUNT} поездками — отпишитесь от старой, начав новую.` } });
+  }
+  tripStore.set(key, { sessionId: share.sessionId, chatId: body.chatId, shareId: body.shareId, ...share.watch, lowRub: share.watch.totalRub, checkedAt: Date.now() });
+  funnel(share.sessionId, "watch");
+  sendJson(res, 200, { ok: true, totalRub: share.watch.totalRub });
+}
+
+// Раз в час — подписки, не проверенные сутки, по одной: пересборка поездки тяжёлая (живой Chrome), ядро у прода одно.
+// Пишем только при снижении итога ниже прежнего минимума (решение автора 2026-10-27: любое снижение, раз в сутки).
+const WATCH_EVERY_MS = 24 * 3_600_000;
+let watching = false;
+export async function checkWatches({ recheck = recheckPrice, notify = telegramSend, now = Date.now } = {}) {
+  if (watching) return;
+  watching = true;
+  try {
+    for (const { key, value } of watchesStmt.all()) {
+      let w;
+      try {
+        w = JSON.parse(value);
+      } catch {
+        deleteKeyStmt.run(key);
+        continue;
+      }
+      if (!tripStore.get(`share:${w.shareId}`) || Date.parse(w.departAt) < now()) {
+        deleteKeyStmt.run(key); // снимок стёрт или поездка началась — следить не за чем
+        continue;
+      }
+      if (now() - w.checkedAt < WATCH_EVERY_MS) continue;
+      const r = await recheck(w.args, w.label);
+      if (!tripStore.get(key)) continue; // пока пересобирали, подписку стёрли («забудь»)
+      const lower = typeof r.totalRub === "number" && r.totalRub < w.lowRub;
+      if (lower) {
+        await notify(w.chatId, `📉 Поездка подешевела: ${rubText(w.lowRub)} → ${rubText(r.totalRub)} (−${rubText(w.lowRub - r.totalRub)}), ${checkedText(new Date(now()).toISOString())}.\n` +
+          `Это «${w.label}» на тех же условиях. Напишите «собери поездку заново» — покажу новый пакет со ссылками.`);
+      } else if (r.problem) console.error(`слежение ${key}: ${r.problem}`);
+      tripStore.set(key, { ...w, lowRub: lower ? r.totalRub : w.lowRub, checkedAt: now() });
+    }
+  } catch (e) {
+    console.error(`слежение за ценой: ${e.message}`);
+  } finally {
+    watching = false;
+  }
+}
+
+async function telegramSend(chatId, text) {
+  const token = process.env.TELEGRAM_API_KEY;
+  if (!token) return;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!r.ok) console.error(`слежение: Telegram не принял сообщение в чат ${chatId}: HTTP ${r.status}`);
+  } catch (e) {
+    console.error(`слежение: Telegram недоступен: ${e.message}`);
+  }
+}
+
 // Фабрика, а не единственный синглтон-сервер — нужна ради src/contract.test.mjs: тест подменяет
 // runTurn (см. processMessage) заглушкой без сети и ключа модели, точно так же как agent.test.mjs
 // подменяет chat. Название createApp, а не createServer — второе уже занято импортом node:http.
@@ -626,6 +808,22 @@ export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
       return;
     }
 
+    if (req.method === "POST" && url.pathname === "/watch") {
+      handleWatchRequest(req, res).catch(fail);
+      return;
+    }
+
+    const share = url.pathname.match(/^\/p\/([0-9a-f]{32})(\.ics)?$/);
+    if (req.method === "GET" && share) {
+      handleShareRequest(res, share[1], Boolean(share[2]));
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/stats") {
+      sendHtml(res, 200, statsPage());
+      return;
+    }
+
     if (req.method === "GET" && url.pathname === "/stream") {
       handleStreamRequest(req, res, url);
       return;
@@ -653,6 +851,7 @@ if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   cleanupStaleSessions();
   const cleanupTimer = setInterval(cleanupStaleSessions, CLEANUP_INTERVAL_MS);
   cleanupTimer.unref(); // сам по себе процесс не держит
+  setInterval(checkWatches, CLEANUP_INTERVAL_MS).unref();
 
   server.listen(PORT, () => {
     console.log(`сервер слушает на http://localhost:${PORT}`);
