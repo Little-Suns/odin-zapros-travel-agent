@@ -631,6 +631,9 @@ export async function liveScheduleAbroad({ from, date, component = "transport_ou
 const OSTROVOK = "https://ostrovok.ru";
 // «Bed in Dorm» пришёл в веб-чате 2026-10-25 первым вариантом «только отдельный номер» — английские названия тоже ловим.
 const SHARED_BED = /кровать в общем|место в общем|койко|капсул|\bdorm|shared room/i;
+// Женский или мужской общий номер: пола пользователя агент не знает (прод 2026-10-27: мужчине — «Кровать в общем номере
+// (женский номер)»). Такие тарифы не предлагаем, смешанные общие номера остаются.
+const ONE_GENDER = /женск|мужск|\bfemale\b|\bmale\b|for (women|men)\b/i;
 const MEALS = { nomeal: "без питания", breakfast: "завтрак", halfboard: "полупансион", fullboard: "полный пансион", allinclusive: "всё включено", ultraallinclusive: "ультра всё включено" };
 // «Всё включено» — по коду питания тарифа: адресом выдачи Ostrovok его не задать (проверено 2026-10-26: meal_types и meals
 // с all_inclusive / all-inclusive не применяются, а stars, beach_distance и amenities=has_pool — применяются).
@@ -679,6 +682,7 @@ export function lodgingOffersFrom(
         ({ rate, pay }) =>
           Number.isFinite(Number(pay?.show_amount)) &&
           (!privateRoomOnly || !SHARED_BED.test(rate.room_name ?? "")) &&
+          !ONE_GENDER.test(rate.room_name ?? "") &&
           (!breakfast || (rate.meal ?? []).some((m) => WITH_BREAKFAST.has(m)) || ALL_INCLUSIVE(rate)) &&
           (!freeCancellation || Boolean(rate.cancellation_info?.free_cancellation_before)) &&
           (!allInclusive || ALL_INCLUSIVE(rate)) &&

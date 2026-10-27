@@ -1449,7 +1449,29 @@ test("«отель» в запросе — только отдельный но�
   assert.notEqual((await run("ладно, хостел подойдёт", q, hotel))?.privateRoomOnly, true, "согласие на хостел — запрет не ставим");
   assert.notEqual((await run("а хостел далеко от центра?", q, hotel))?.privateRoomOnly, false, "вопрос про хостел — не согласие");
   assert.notEqual((await run("отель или хостел, койка подойдёт", q))?.privateRoomOnly, true, "согласие рядом с отелем");
+  assert.notEqual((await run("не нужен отель, хочу хостел", q))?.privateRoomOnly, true, "отказ от отеля");
   assert.equal((await run("хостел не подходит, нужен отель", q))?.privateRoomOnly, true, "отказ от хостела — отель");
   assert.equal((await run("хостел не подходит", q, hotel))?.privateRoomOnly, true, "отказ от хостела запрет не снимает");
   assert.notEqual((await run("в Сочи, номер моего рейса SU 1234", q))?.privateRoomOnly, true, "«номер рейса» — не про жильё");
+});
+
+test("билеты, потом «а отель?» — код просит plan_trip, а не отдельный поиск жилья (прод 2026-10-27)", async () => {
+  const tickets = [
+    { role: "user", content: "из Казани в Ташкент самые дешёвые билеты на неделю в конце декабря" },
+    { role: "assistant", content: null, tool_calls: [{ id: "t", type: "function", function: { name: "find_tickets", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "t", name: "find_tickets", content: JSON.stringify({ status: "ok", summary: "Туда: рейс N4 1515" }) },
+    { role: "assistant", content: "Самый дешёвый вариант…" },
+  ];
+  const ask = async (userText) => {
+    let calls = 0;
+    const chat = async () =>
+      (calls += 1) === 1
+        ? { role: "assistant", content: null, tool_calls: [{ id: "l", type: "function", function: { name: "find_lodging", arguments: JSON.stringify({ city: "Ташкент", checkIn: "2026-12-25", nights: 7 }) } }] }
+        : { role: "assistant", content: "…" };
+    const r = await runTurn({ userText, history: tickets, snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:half" });
+    return r.history.findLast((m) => m.role === "tool").content;
+  };
+  assert.match(await ask("а отель?"), /поездка целиком/);
+  assert.doesNotMatch(await ask("только отель, билеты уже есть"), /поездка целиком/);
+  assert.doesNotMatch(await ask("а квартиру? я переезжаю, обратный билет не нужен"), /поездка целиком/, "переезд — plan_trip не годится");
 });

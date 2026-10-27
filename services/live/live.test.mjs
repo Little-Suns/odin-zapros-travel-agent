@@ -290,6 +290,22 @@ test("lodgingOffersFrom: «Bed in Dorm» — тоже кровать в обще
   assert.equal(lodgingOffersFrom(serp, { ...q, privateRoomOnly: true }).length, 0);
 });
 
+test("lodgingOffersFrom: женский и мужской общий номер не предлагаем — пола пользователя не знаем (прод 2026-10-27)", () => {
+  const rate = (room_name, show_amount) => ({ room_name, payment_options: { payment_types: [{ show_amount, show_currency_code: "RUB" }] } });
+  const serp = {
+    hotels: [
+      {
+        static_vm: { master_id: 8, otahotel_id: "h8", name: "Хостел Topchan", search_region_center_distance: 1.2 },
+        rates: [rate("Кровать в общем номере (женский номер) (общая ванная комната)", "400"), rate("Кровать в общем номере (общая ванная комната)", "500")],
+      },
+    ],
+  };
+  const q = { region: { name: "Ташкент", slug: "uzbekistan/tashkent", countryCode: "UZ" }, checkIn: "2026-12-25", checkOut: "2027-01-01", nights: 7 };
+  const [o] = lodgingOffersFrom(serp, q);
+  assert.doesNotMatch(o.title, /женск/);
+  assert.equal(o.price.amount, 500);
+});
+
 test("liveLodging: город через подсказку Ostrovok, выдача подменена — браузер в тесте не запускается", async () => {
   globalThis.fetch = async (url) => {
     assert.match(String(url), /multicomplete\.json\?query=/);

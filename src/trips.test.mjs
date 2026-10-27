@@ -484,3 +484,12 @@ test("planTrip: с датой возвращения позже выезда в�
   assert.ok(r.variants.every((v) => v.out.id !== "slow_out" && v.nights > 0), "дешёвый поезд без ночи отброшен");
   assert.match(r.checked.join("; "), /приезжают в день возвращения 2026-09-17 — ночевать некогда/);
 });
+
+test("planTrip: «не дальше N км» доходит до поиска жилья (прод 2026-10-27: «в центре» терялось)", async () => {
+  const { deps } = fakeSources();
+  const asked = [];
+  const lodging = deps.liveLodging;
+  deps.liveLodging = async (q) => (asked.push(q), lodging(q));
+  await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2, maxDistanceKm: 3 }, deps);
+  assert.ok(asked.length > 0 && asked.every((q) => q.maxDistanceKm === 3), JSON.stringify(asked));
+});
