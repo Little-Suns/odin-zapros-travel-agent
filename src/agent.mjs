@@ -2695,6 +2695,7 @@ export async function runTurn({
       }
       // null от модели — «не задано»: иначе фильтр «билеты дороже null ₽» отсеял все направления (Telegram 2026-10-26).
       if (args && typeof args === "object") args = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null));
+      const asked = args;
       // «Отель у моря» — не койка в хостеле (решение автора 2026-10-27); подсказки в промпте модель не слушала. Код только
       // ставит запрет и сам его не снимает: «койка подойдёт» — явное privateRoomOnly: false от модели (так в промпте).
       // По последнему сообщению пользователя о жилье: «отель», «гостиница» (слово целиком: «хотел бы» — не «отель») или отказ
@@ -2717,6 +2718,10 @@ export async function runTurn({
       }
       if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo) ?? halfTrip(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
+      // Что код добавил к аргументам модели («отель» → отдельный номер, «в центре» → 3 км) — в результат: модель и
+      // проверки видят, с какими условиями шёл поиск на самом деле.
+      const applied = args && asked ? Object.fromEntries(Object.entries(args).filter(([k, v]) => asked[k] !== v)) : {};
+      if (Object.keys(applied).length > 0 && result && typeof result === "object") result = { ...result, applied };
 
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,
       // иначе пользователь увидит только текст ответа без проверяемого пакета.
