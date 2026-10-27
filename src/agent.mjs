@@ -13,7 +13,7 @@
 import { searchOffers, priceRub } from "./snapshot.mjs";
 import { pricePackage, comparePackages } from "./pricing.mjs";
 import { DAY_MS, departureBoard, isIsoDate, nearbyDates, PLACE_GOALS, placesForGoal, routeCost } from "./sources.mjs";
-import { aviasalesForParty, checkConnections, findTickets, SOURCES, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
+import { aviasalesForParty, checkConnections, findTickets, SOURCES, planMove, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
 
 // Защита от зацикливания, а не норма. Цель PRD «полный пакет не больше чем за 3 уточнения» мерит прогон
 // (scenarios/eval.mjs). Жёсткий запрет на четвёртый вопрос заставлял агента угадывать там, где по правилам
@@ -948,14 +948,18 @@ function variantsText(variants, diff) {
     const [head, ...room] = l.title.split(" — ");
     return lodgingText(l, [head.split(", ")[0], ...room].join(" — "));
   };
+  // Заголовок жирным, части поездки списком, объяснение — отдельными строками (отзыв автора 2026-10-27: в Telegram первый
+  // ответ — полотно текста). **жирный** и «- » понимают и веб-чат, и бот.
   const one = (v) =>
     [
-      `${v.label[0].toUpperCase()}${v.label.slice(1)}: ${rubText(v.totalRub)}${v.travelers > 1 ? ` на ${v.travelers} чел.` : ""}, ${v.city}, в дороге туда и обратно ${hoursText(v.travelMinutes)}, ночей ${v.nights}.`,
-      `Туда: ${leg(v.out)}. Обратно: ${leg(v.back)}.`,
+      `**${v.label[0].toUpperCase()}${v.label.slice(1)} — ${rubText(v.totalRub)}${v.travelers > 1 ? ` на ${v.travelers} чел.` : ""}**`,
+      `${v.city} · ночей ${v.nights} · в дороге туда и обратно ${hoursText(v.travelMinutes)}`,
+      `- Туда: ${leg(v.out)}`,
+      `- Обратно: ${leg(v.back)}`,
       // Несколько отелей — каждый с датами заезда (просьба автора 2026-10-26: разное жильё под части поездки).
-      v.lodging && (v.moreStays?.length ? `Жильё:\n${[v.lodging, ...v.moreStays].map((l) => `— с ${ruDay(l.priceCovers.checkIn)}, ночей ${l.priceCovers.nights}: ${stay(l)}`).join("\n")}` : `Жильё: ${stay(v.lodging)}.`),
-      v.localTransport && `Такси: ${rubText(v.localTransport.price.amount)}, ориентировочно.`,
-      v.dayPlan && `${v.dayPlan.title}.`,
+      ...(v.lodging ? (v.moreStays?.length ? [v.lodging, ...v.moreStays].map((l) => `- Жильё с ${ruDay(l.priceCovers.checkIn)}, ночей ${l.priceCovers.nights}: ${stay(l)}`) : [`- Жильё: ${stay(v.lodging)}`]) : []),
+      v.localTransport && `- Такси: ${rubText(v.localTransport.price.amount)}, ориентировочно`,
+      v.dayPlan && `- ${v.dayPlan.title}`,
       v.notes.length > 0 && `Важно: ${v.notes.join("; ")}.`,
       v.why?.length && `Почему: ${v.why.join("; ")}.`,
       v.sacrifices?.length && `Чем пожертвовали: ${v.sacrifices.join("; ")}.`,
@@ -1294,6 +1298,36 @@ export async function manageOrderTool(args, deps, sessionId = null) {
       return { ...r, next: `${r.next}. Пользователь решит взять новые даты — book_trip с новым кодом: заказ ${o.number} будет заменён` };
     }
   }
+}
+
+// Переезд: дорога только туда и жильё на срок (Telegram 2026-10-27, Белград). Суммы и курс — из кода.
+export async function planMoveTool(args, deps) {
+  const r = await planMove(args ?? {}, deps);
+  if (r.ask) return { status: "warning", summary: r.ask, next: "Задай этот вопрос через ask_user с allowFreeText: true и повтори plan_move", problem: r.problem };
+  if (r.problem) return { status: "error", summary: r.say, next: "Скажи пользователю причину; варианты не выдумывай", problem: r.problem, ...(r.checked?.length ? { checked: r.checked } : {}) };
+  const line = (o) => `${o.title} — ${rubText(o.price.amount)}`;
+  const budget = r.budget
+    ? ` Бюджет на жильё ${r.budget.amount} ${r.budget.currency} = ${rubText(r.budget.rub)}` +
+      (r.budget.currency !== "RUB" ? ` по курсу ЦБ на ${r.budget.fx.date} плюс 3% за конвертацию (${r.budget.fx.rate.toFixed(2).replace(".", ",")} ₽).` : ".")
+    : "";
+  const stay = r.lodging
+    ? ` Жильё с ${ruDay(r.checkIn)} на ${r.nights} ноч.: ${line(r.lodging)}${r.lodging.privateRoom ? "" : ", кровать в общем номере"}.`
+    : ` Жильё: ${r.checked.at(-1)}.`;
+  // Ссылки на аренду (RENTALS=on) — поиск, а не предложение: цен там агент не видел.
+  const rentals = r.rentals?.length ? ` Аренда вне Ostrovok — поиск, цены там не проверены: ${r.rentals.map((x) => `[${x.name}](${x.url})`).join(", ")}.` : "";
+  return {
+    status: r.lodging ? "ok" : "warning",
+    summary:
+      `Переезд в одну сторону, обратного билета нет. Туда: ${line(r.out)}` +
+      (r.fastest && r.fastest.id !== r.out.id ? `; быстрее — ${line(r.fastest)}` : "") +
+      `.${stay}${budget} Итого ${r.lodging ? "дорога туда и жильё" : "дорога туда"}: ${rubText(r.totalRub)}.` +
+      (r.notes.length ? ` Важно: ${r.notes.join("; ")}.` : "") +
+      rentals,
+    next: r.lodging
+      ? "Покажи пользователю эти числа как есть: обратного билета нет, сумму не пересчитывай. Цены примерные — проверить по ссылкам. Оформления у переезда нет — покупать по ссылкам"
+      : `Скажи, почему жилья нет (из сводки), и назови самую дешёвую цену, если она есть; предложи поднять бюджет, сократить срок или убрать условие${rentals ? "; дай ссылки на аренду из сводки как есть — без цен" : ""}`,
+    package: packageOf([r.out, r.lodging]),
+  };
 }
 
 export async function findTicketsTool(args, deps) {
@@ -1700,6 +1734,8 @@ async function dispatchTool(name, args, snapshot, askUserCount, tools = TOOLS, s
       return searchTransportLiveTool(args);
     case "search_lodging_live":
       return searchLodgingLiveTool(args);
+    case "plan_move":
+      return planMoveTool(args, sources);
     case "plan_trip":
       return planTripTool(args, sources, sessionId);
     case "find_tickets":
@@ -1751,6 +1787,9 @@ suggest_destinations: departure — 30.12, departureUntil — 02.01). «В но�
 3. Поездка туда и обратно — plan_trip: жильё есть только в нём. «Билеты и отель», «на выходные», «на 10 дней» — это plan_trip,
 а не find_tickets. find_tickets — только когда просят одни билеты; find_lodging — одно жильё или жильё к уже найденным
 билетам. Спросили «а отель?» после списка направлений, не выбрав город, — спроси город через ask_user и собери plan_trip.
+Переезд или в одну сторону с жильём на срок («переезжаю», «обратный не нужен», «квартира на месяц») — plan_move, а не
+plan_trip: у plan_trip всегда обратная дорога и не больше 14 ночей. Бюджет на жильё в валюте («до 500 долларов») передай
+maxLodgingTotal с суммой и кодом валюты как есть — в рубли переводит код.
 «На выходные» — ближайшие суббота и воскресенье: их даты даны ниже; ночь одна, с субботы на воскресенье, если не сказано иначе. Визаран — выезд в другую
 страну и обратно: plan_trip с abroadOnly и без to. «Выехать до 17-го» — окно выезда с ближайшего дня по 16-е.
 Не знает, куда ехать («к тёплому морю», «в тёплое место», «куда-нибудь за границу») — suggest_destinations с abroadOnly, warmSea
@@ -1857,6 +1896,43 @@ export const TASK_TOOLS = [
         },
         // from и dateFrom обязательны, кроме пересборки — их проверяет planTrip (checkPlace) и отвечает ошибкой-данными.
         required: [],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "plan_move",
+      description:
+        "Переезд или поездка в одну сторону с жильём на срок: дорога только туда и жильё с дня прибытия до 30 ночей. " +
+        "Обратного пути нет и в сумме нет.",
+      parameters: {
+        type: "object",
+        properties: {
+          from: { type: "string", description: "Откуда, город по-русски" },
+          to: { type: "string", description: "Куда, город по-русски" },
+          dateFrom: { type: "string", description: "Самый ранний день выезда, YYYY-MM-DD" },
+          dateTo: { type: "string", description: "Самый поздний день выезда, YYYY-MM-DD, не дальше трёх дней от dateFrom" },
+          nights: { type: "integer", minimum: 1, maximum: 30, description: "Сколько ночей жилья с дня прибытия; «на месяц» — 30" },
+          guests: { type: "integer", minimum: 1, maximum: 6, description: "Взрослых" },
+          childrenAges: { type: "array", items: { type: "integer", minimum: 0, maximum: 17 }, description: "Возраст каждого ребёнка" },
+          transport: { type: "array", items: { type: "string", enum: ["plane", "train", "bus"] }, description: "Чем можно ехать" },
+          baggage: { type: "string", enum: ["hand", "checked"], description: "hand — хватит ручной клади, checked — нужен багаж" },
+          apartments: { type: "boolean", description: "Квартиры и апартаменты (по умолчанию); false — только если просят отель" },
+          privateRoomOnly: { type: "boolean", description: "Только отдельный номер или квартира, без кроватей в общем номере" },
+          maxDistanceKm: { type: "number", minimum: 0, description: "Жильё не дальше этого от центра, км («в центре» — 3)" },
+          withPets: { type: "boolean", description: "С животными" },
+          breakfast: { type: "boolean", description: "Нужен завтрак" },
+          maxLodgingTotal: {
+            type: "object",
+            properties: { amount: { type: "number", minimum: 0 }, currency: { type: "string", description: "Код валюты: RUB, USD, EUR…" } },
+            required: ["amount", "currency"],
+            additionalProperties: false,
+            description: "Бюджет на всё жильё за срок — как назвал пользователь, в его валюте",
+          },
+        },
+        required: ["from", "to", "dateFrom"],
         additionalProperties: false,
       },
     },
@@ -1995,6 +2071,7 @@ export const TASK_TOOLS = [
 
 const TOOL_PROGRESS = {
   plan_trip: "Собираю поездку: дорога, жильё, варианты",
+  plan_move: "Собираю переезд: дорога туда и жильё на срок",
   find_tickets: "Ищу поезда, автобусы и билеты",
   find_lodging: "Ищу жильё",
   suggest_destinations: "Подбираю направления: цены, дорога, погода",
@@ -2620,6 +2697,11 @@ export async function runTurn({
       // ставит запрет и сам его не снимает: «койка подойдёт» — явное privateRoomOnly: false от модели (так в промпте).
       // По последнему сообщению пользователя о жилье: «отель», «гостиница» (слово целиком: «хотел бы» — не «отель») или отказ
       // от хостела — отдельный номер, если рядом нет согласия на хостел или койку (ревью Codex 2026-10-27).
+      // «В центре» — 3 км, если модель не передала предел (usecases 2026-10-27: Ташкент одним сообщением — без maxDistanceKm).
+      if (["plan_trip", "find_lodging", "plan_move"].includes(name) && args && args.maxDistanceKm === undefined) {
+        const last = convo.filter((m) => m.role === "user").map((m) => String(m.content ?? "").toLowerCase()).findLast((t) => /(^|[^а-яё])(в центре|центр[ауе]?\b|недалеко от центра|близко к центру)/.test(t) || /(^|[^а-яё])(отел|жиль|квартир|гостиниц|хостел)/.test(t));
+        if (last && /(^|[^а-яё])(в центре|недалеко от центра|близко к центру)/.test(last) && !/не (обязательно|важно)[^.!?]{0,15}центр|центр[^.!?]{0,15}не (важ|нуж|обязат)/.test(last)) args = { ...args, maxDistanceKm: 3 };
+      }
       if (["plan_trip", "find_lodging"].includes(name) && args && args.privateRoomOnly === undefined) {
         const room = /(^|[^а-яё])(отел|гостиниц)/;
         const bed = /(^|[^а-яё])(хостел|койк)/;

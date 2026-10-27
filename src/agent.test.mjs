@@ -713,7 +713,7 @@ test("runTurn: служебная разметка gpt-oss в имени инс�
 });
 
 test("TASK_TOOLS: у модели только инструменты задач и уточнение", () => {
-  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "book_trip", "find_lodging", "find_tickets", "forget_me", "manage_order", "plan_trip", "suggest_destinations"]);
+  assert.deepEqual(TASK_TOOLS.map((t) => t.function.name).sort(), ["ask_user", "book_trip", "find_lodging", "find_tickets", "forget_me", "manage_order", "plan_move", "plan_trip", "suggest_destinations"]);
   assert.deepEqual(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, shortTravel: true }), []);
   assert.match(validateToolArgs("suggest_destinations", { from: "Москва", departure: "2026-11" })[0], /stayNights/);
 });
@@ -773,7 +773,7 @@ test("plan_trip: текст для модели и карточка первог
   assert.equal(r.status, "ok", r.summary);
   assert.match(r.summary, /самый дешёвый и самый быстрый: 5366 ₽/);
   // Варианты с объяснением пишет код — модели остаются вступление и вопрос (решение автора 2026-10-26).
-  assert.match(r.lead, /^Самый дешёвый и самый быстрый: 5366 ₽, Шымкент, в дороге туда и обратно 12 ч 57 мин, ночей 1\.\nТуда: t_out — 1364 ₽\. Обратно: t_back — 1376 ₽\.\nЖильё: Отель — 2626 ₽\.\n/);
+  assert.match(r.lead, /^\*\*Самый дешёвый и самый быстрый — 5366 ₽\*\*\nШымкент · ночей 1 · в дороге туда и обратно 12 ч 57 мин\n- Туда: t_out — 1364 ₽\n- Обратно: t_back — 1376 ₽\n- Жильё: Отель — 2626 ₽\n/);
   assert.match(r.lead, /\nПочему: [^\n]+\n[\s\S]*Цены живые и примерные — перед покупкой проверьте по ссылкам в карточке\.$/);
   assert.doesNotMatch(r.lead, /\[[A-Z2-9]{6}-\d\]/, "код варианта пользователю не показывается");
   assert.equal(r.package.totalRub, 5366);
@@ -1094,9 +1094,9 @@ test("runTurn: plan_trip, затем ask_user — варианты в текст
   const chat = async ({ messages }) =>
     messages.at(-1).role === "user" ? call("plan_trip", { from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }) : call("ask_user", { question: "Оформить?", options: ["Да", "Нет"] });
   const r = await runTurn({ userText: "в Казань", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:q" });
-  assert.match(r.question.text, /^Самый дешёвый и самый быстрый: [\s\S]*\n\nОформить\?$/);
-  assert.match(r.question.text, /\nЖильё: Хостел — Кровать в общем номере — 900 ₽, бесплатная отмена до 20\.11\.2026, кровать в общем номере\.\n/);
-  assert.match(r.reply, /^Самый дешёвый и самый быстрый: /);
+  assert.match(r.question.text, /^\*\*Самый дешёвый и самый быстрый — [\s\S]*\n\nОформить\?$/);
+  assert.match(r.question.text, /\n- Жильё: Хостел — Кровать в общем номере — 900 ₽, бесплатная отмена до 20\.11\.2026, кровать в общем номере\n/);
+  assert.match(r.reply, /^\*\*Самый дешёвый и самый быстрый — /);
 });
 
 test("память между разговорами: условия — из последнего plan_trip после «забудь», в промпт — с запретом применять молча (веха 13)", async () => {
@@ -1442,6 +1442,9 @@ test("«отель» в запросе — только отдельный но�
   assert.equal((await run("отель в Сочи на 14 ноября, 2 ночи", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
   assert.equal((await run("отель в Сочи, койка подойдёт", { city: "Сочи", checkIn: "2026-11-14", nights: 2, privateRoomOnly: false }))?.privateRoomOnly, false);
   assert.notEqual((await run("жильё в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
+  assert.equal((await run("жильё в центре Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.maxDistanceKm, 3, "«в центре» — 3 км");
+  assert.equal((await run("жильё в центре Сочи, не дальше 1 км", { city: "Сочи", checkIn: "2026-11-14", nights: 2, maxDistanceKm: 1 }))?.maxDistanceKm, 1, "свой предел модели остаётся");
+  assert.equal((await run("жильё в Сочи, центр не важен", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.maxDistanceKm, undefined, "«центр не важен»");
   assert.notEqual((await run("хотел бы недорого в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true, "«хотел» — не «отель»");
   const hotel = [{ role: "user", content: "отель в Сочи на 14 ноября" }, { role: "assistant", content: "Вот варианты." }];
   const q = { city: "Сочи", checkIn: "2026-11-14", nights: 2 };

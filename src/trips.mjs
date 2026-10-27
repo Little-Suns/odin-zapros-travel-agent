@@ -2,7 +2,7 @@
 // Решения автора 2026-10-25: «писать тулы для ИИ под разные задачи», «я бы всё поменял на тулы» — у модели
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
-import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, weatherFor } from "./sources.mjs";
+import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, rateToRub, weatherFor } from "./sources.mjs";
 import * as demo from "./demo.mjs";
 import { remoteSources } from "./remote.mjs";
 
@@ -24,7 +24,7 @@ const inWindow = (iso, notBefore, notAfter) =>
 export const DATA_MODE = process.env.DATA_MODE === "live" ? "live" : "demo";
 export const SOURCES = {
   ...(DATA_MODE === "live" ? remoteSources(process.env.LIVE_SERVICE_URL || undefined) : demo),
-  placesForGoal, weatherFor,
+  placesForGoal, weatherFor, rateToRub,
   // «Сегодня» — зависимостью: тесты с подставными источниками живут на фиксированных датах и проверку прошлого не проходят.
   today: () => new Date().toISOString().slice(0, 10),
 };
@@ -736,4 +736,95 @@ export function checkConnections(v) {
   }
   if (l && !v.localTransport) warnings.push("доезд до жилья не посчитан");
   return { errors, warnings };
+}
+
+/**
+ * Переезд или поездка в одну сторону с долгим жильём (Telegram 2026-10-27, Белград: plan_trip всегда считает обратную
+ * дорогу и не больше 14 ночей — агент взял обратный билет за 30 400 ₽ и койку на 14 ночей). Дорога только туда — та же,
+ * что у find_tickets; жильё — с дня прибытия на nights ночей (1–30). Бюджет на всё жильё — в любой валюте: в рубли его
+ * переводит код по курсу ЦБ плюс 3% (С6), а не модель.
+ * Успех: { out, fastest, lodging, nights, totalRub, budget, notes, checked }. Неудача: { problem, say }.
+ */
+export async function planMove(p = {}, deps = SOURCES) {
+  if (!p.to) return { problem: "нужен to — город, куда едем", say: "Куда переезжаем?" };
+  const nights = p.nights ?? 30;
+  if (!Number.isInteger(nights) || nights < 1 || nights > 30) return { problem: "nights — целое от 1 до 30", say: "Жильё ищу на срок до 30 ночей." };
+  let tickets = await findTickets({ ...p, returnDate: undefined }, deps);
+  if (tickets.ask || tickets.problem) return tickets;
+  // На точный день цены в кэше часто нет (Екатеринбург — Белград: 10–13.11 нет, 08.11 есть) — для переезда берём три
+  // дня после, потом три дня до (не раньше сегодня) и прямо говорим об этом.
+  const shifted = tickets.outs.length === 0 && !p.dateTo && ISO_DAY.test(p.dateFrom ?? "");
+  const day = (n) => new Date(Date.parse(p.dateFrom) + n * DAY_MS).toISOString().slice(0, 10);
+  if (shifted) tickets = await findTickets({ ...p, returnDate: undefined, dateTo: day(3) }, deps);
+  if (shifted && tickets.outs?.length === 0) {
+    const today = (await deps.today?.()) ?? new Date().toISOString().slice(0, 10);
+    const start = day(-3) < today ? today : day(-3);
+    if (start < p.dateFrom) tickets = await findTickets({ ...p, returnDate: undefined, dateFrom: start, dateTo: day(-1) }, deps);
+  }
+  if (tickets.ask || tickets.problem) return tickets;
+  const out = tickets.outs[0];
+  if (!out) return { problem: "дороги с ценой нет", say: `Дороги туда с ценой на ${tickets.days.join(", ")} нет.`, checked: tickets.checked };
+  const fastest = [...tickets.outs].sort((a, b) => minutes(a) - minutes(b))[0];
+  let budget = null;
+  if (p.maxLodgingTotal) {
+    const fx = await (deps.rateToRub ?? rateToRub)(p.maxLodgingTotal.currency);
+    if (fx.problem) return fx;
+    budget = { ...p.maxLodgingTotal, rub: Math.round(p.maxLodgingTotal.amount * fx.rate), fx };
+  }
+  const travelers = (p.guests ?? 1) + (p.childrenAges ?? []).length;
+  const checkIn = out.arriveAt.slice(0, 10);
+  const found = await deps.liveLodging({
+    city: p.to, checkIn, nights, guests: p.guests ?? 1, childrenAges: p.childrenAges ?? [], privateRoomOnly: p.privateRoomOnly === true,
+    withPets: p.withPets === true, freeCancellation: p.freeCancellation === true, breakfast: p.breakfast === true,
+    // Переезд — квартиры и апартаменты, а не отели, если пользователь сам не попросил отель (2026-10-27).
+    apartments: p.apartments !== false,
+    ...(p.maxDistanceKm !== undefined ? { maxDistanceKm: p.maxDistanceKm } : {}),
+  });
+  const rentals = rentalLinks({ city: p.to, countryCode: found.region?.countryCode, checkIn, nights, guests: p.guests ?? 1 });
+  // Пустая выдача Ostrovok — не провал переезда: билет найден, жилья на Ostrovok нет — так и говорим, рядом ссылки на аренду.
+  const priced = found.problem ? [] : (found.offers ?? []).filter((o) => rub(o) !== null);
+  const lodging = priced.find((o) => !budget || rub(o) <= budget.rub) ?? null;
+  const notes = [];
+  if (shifted) notes.push(`на ${dmy(p.dateFrom)} дороги с ценой нет — взят ближайший день, ${dmy(out.departAt.slice(0, 10))}`);
+  const checked = [...tickets.checked];
+  if (!lodging) {
+    const cheapest = priced[0];
+    checked.push(
+      found.problem
+        ? `${p.to}: на Ostrovok жилья на ${nights} ноч. с ${dmy(checkIn)} нет — ${found.say}`
+        : cheapest
+          ? `${p.to}: самое дешёвое жильё на ${nights} ноч. — ${Math.round(rub(cheapest))} ₽, дороже бюджета ${budget.rub} ₽`
+          : `${p.to}: жилья на ${nights} ноч. с ${dmy(checkIn)} по условиям нет${found.dropped?.length ? ` — отсеяно ${found.dropped.join(", ")}` : ""}`,
+    );
+  } else if (!lodging.privateRoom) notes.push("это кровать в общем номере");
+  if (nights === 30) notes.push("жильё на 30 ночей — дольше выдача Ostrovok не ищет; дальше — продлевать на месте или искать аренду");
+  return { out, fastest, lodging, nights, travelers, checkIn, totalRub: rub(out) + (lodging ? rub(lodging) : 0), budget, notes, checked, rentals };
+}
+
+/**
+ * Ссылки на поиск аренды вне Ostrovok — только с RENTALS=on (решение автора 2026-10-27: по умолчанию агент «для Островка»,
+ * но квартиры для переезда нужны и там, где Ostrovok их не продаёт). Это поиск, а не предложение: цен агент не видел и
+ * не называет. По России — Суточно.ру (у Белграда подменяет город на Москву — 2026-10-27), за границей — Booking с фильтром
+ * «Апартаменты» (ht_id=201). Партнёрская ссылка Суточно.ру — из кабинета Travelpayouts в RENTALS_SUTOCHNO_LINK: код
+ * подставляет поиск в её параметр u; нет u — обычная ссылка. Проверено в браузере 2026-10-27: обе открывают город и даты.
+ */
+export function rentalLinks({ city, countryCode, checkIn, nights, guests = 1 }, env = process.env) {
+  if (env.RENTALS !== "on" || !city || !ISO_DAY.test(checkIn ?? "")) return [];
+  const checkOut = new Date(Date.parse(checkIn) + nights * DAY_MS).toISOString().slice(0, 10);
+  if (countryCode === "RU") {
+    const search = `https://sutochno.ru/front/searchapp/search?${new URLSearchParams({ term: city, occupied: `${checkIn};${checkOut}`, guests_adults: String(guests) })}`;
+    let url = search;
+    try {
+      const partner = new URL(env.RENTALS_SUTOCHNO_LINK ?? "");
+      if (partner.searchParams.has("u")) {
+        partner.searchParams.set("u", search);
+        url = partner.toString();
+      }
+    } catch {
+      // нет партнёрской ссылки — обычная
+    }
+    return [{ name: "Суточно.ру", url }];
+  }
+  const q = new URLSearchParams({ ss: city, checkin: checkIn, checkout: checkOut, group_adults: String(guests), no_rooms: "1", nflt: "ht_id=201" });
+  return [{ name: "Booking", url: `https://www.booking.com/searchresults.ru.html?${q}` }];
 }
