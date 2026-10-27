@@ -179,6 +179,40 @@ test("suggestDestinations: без моря — вон, прохладное — 
   assert.equal(anySea.destinations.length, 5);
 });
 
+test("suggestDestinations: горы — по рельефу, горы у моря — оба признака, лыжи — высота и сезон (2026-10-27: «горы у моря» → Уфа)", async () => {
+  const d = (code, lat, priceRub) => ({ code, city: code, countryCode: "XX", coordinates: { lat, lon: 2 }, priceRub, minutesTo: 180, minutesBack: 180, transfers: 0, transfersBack: 0, departAt: "2026-12-10T08:00:00+03:00", returnAt: "2026-12-17T20:00:00+03:00", nights: 7 });
+  // [высота центра, самая высокая клетка в 50 км, км, то же в 100 км, км]
+  const relief = { UFA: [162, 267, 48, 758, 99], AER: [7, 2300, 46, 3090, 94], TBS: [626, 1938, 38, 3635, 99], MRV: [310, 1050, 46, 1080, 97], ALA: [867, 900, 30, 2100, 90], IST: [1, 836, 50, 1793, 99] };
+  const deps = {
+    relief,
+    cheapDestinations: async () => ({ destinations: [d("UFA", 54.1, 7000), d("AER", 43.6, 9000), d("TBS", 41.7, 15000), d("MRV", 44.2, 8000), d("ALA", 43.2, 20000), d("NOREL", 50.1, 5000), d("IST", 41.0, 6000)] }),
+    // Море — у Сочи (AER) и у «Уфы» для проверки, что без гор она всё равно не пройдёт.
+    weatherFor: async ({ points, only }) => ({
+      results: points.map(({ lat }) => (only === "sea" ? { sea: { c: lat === 43.6 ? 14 : lat === 54.1 ? 10 : null, basis: "прогноз" } } : { air: { maxC: 5, rainyDays: 0, days: 8, basis: "прогноз" } })),
+    }),
+  };
+  const q = { from: "Екатеринбург", departure: "2026-12", stayNights: 7 };
+  const hills = await suggestDestinations({ ...q, mountains: true }, deps);
+  assert.deepEqual(hills.destinations.map((x) => x.code), ["AER", "TBS", "MRV", "ALA"], "порядок источника; Уфа и город без рельефа — вон");
+  assert.match(hills.checked.join("; "), /гор рядом нет: UFA, NOREL, IST/, "Стамбул: 836 м в 50 км и 1793 м в 99 км — не горы");
+  assert.match(hills.destinations[0].why.join("; "), /горы: до 2300 м в 46 км от города/);
+  assert.deepEqual([hills.destinations[3].relief.top, hills.destinations[3].relief.km], [2100, 90], "рядом невысоко — горы по дальней вершине, с её расстоянием");
+
+  const seaHills = await suggestDestinations({ ...q, mountains: true, sea: true }, deps);
+  assert.deepEqual(seaHills.destinations.map((x) => x.code), ["AER"], "горы у моря — Сочи; холодное море не помеха без warmSea");
+  assert.doesNotMatch(seaHills.destinations[0].why.join("; "), /прохладное/);
+
+  const ski = await suggestDestinations({ ...q, ski: true }, deps);
+  assert.deepEqual(ski.destinations.map((x) => x.code), ["AER", "TBS", "ALA"], "Минводы — 1080 м, ниже лыжных");
+  assert.match(ski.destinations[0].why.join("; "), /есть ли курорт, снег и подъёмники — не проверяли/);
+  const summer = await suggestDestinations({ ...q, departure: "2027-07", ski: true }, deps);
+  assert.deepEqual(summer.destinations, []);
+  assert.match(summer.checked.join("; "), /не сезон/);
+
+  const noFile = await suggestDestinations({ ...q, mountains: true }, { ...deps, relief: undefined });
+  assert.ok(noFile.destinations, "без deps.relief — файл из репозитория или причина, но не исключение");
+});
+
 test("suggestDestinations: море второй раз не спрашиваем — ни «моря нет», ни температуру; сбой — спрашиваем снова (2026-10-27)", async () => {
   const d = (code, lat) => ({ code, city: code, countryCode: "XX", coordinates: { lat, lon: 1 }, priceRub: 10000 + lat, minutesTo: 120, minutesBack: 120, transfers: 0, transfersBack: 0, departAt: "2026-11-10T08:00:00+03:00", returnAt: "2026-11-17T20:00:00+03:00", nights: 7 });
   const asked = [];

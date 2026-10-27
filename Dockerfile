@@ -13,6 +13,7 @@ WORKDIR /app
 COPY src ./src
 COPY web ./web
 COPY demo ./demo
+COPY geo ./geo
 COPY scenarios ./scenarios
 # Сессии SQLite и состояние бота — в томе data, он должен принадлежать пользователю node.
 RUN mkdir data && chown node:node data

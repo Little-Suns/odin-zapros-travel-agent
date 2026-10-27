@@ -2,6 +2,7 @@
 // Решения автора 2026-10-25: «писать тулы для ИИ под разные задачи», «я бы всё поменял на тулы» — у модели
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
+import { readFileSync } from "node:fs";
 import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, rateToRub, routeCost, weatherFor } from "./sources.mjs";
 import * as demo from "./demo.mjs";
 import { remoteSources } from "./remote.mjs";
@@ -816,6 +817,34 @@ const inlandKey = (d) => d.code ?? `${d.coordinates?.lat},${d.coordinates?.lon}`
 // ponytail: два города — что одобрил автор; Архангельск, Салехард, Норильск в кэше есть, добавить по его решению.
 const AURORA = { MMK: "Мурманск", KVK: "Кировск (Апатиты)" };
 const AURORA_NOTE = "сияние видно только тёмной ясной ночью, сезон — с сентября по март; прогноз сияния и облачности не проверяли";
+// Горы и лыжи (2026-10-27: на «горы у моря» из Екатеринбурга подбор выдал Уфу и Самару — характера места кроме моря и сияния
+// не было). Рельеф вокруг городов с аэропортом посчитан заранее по карте высот ETOPO1 (geo/collect-relief.mjs):
+// [высота центра, самая высокая клетка в 50 км, км до неё, то же в 100 км, км до неё]. Нет файла — причина, а не пусто.
+const RELIEF = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL("../geo/relief.json", import.meta.url), "utf8")).cities ?? {};
+  } catch {
+    return null;
+  }
+})();
+// Горы — в 50 км от 1000 м и на 600 м выше города, либо в 100 км от 2000 м. Так Екатеринбург (499 м), Стамбул (836 м в 50 км,
+// 1793 м в 99 км) и Дубай — не горы, а Сочи, Тбилиси, Алматы, Анталья, Кировск — горы (сверено по файлу 2026-10-27).
+const MOUNTAINS_NEAR_M = 1000;
+const ABOVE_CITY_M = 600;
+const MOUNTAINS_FAR_M = 2000;
+// Лыжи — горы от 1100 м в сезон: сетка 1′ занижает вершины, Хибины у Кировска выходят 1131 м.
+const SKI_M = 1100;
+// Сезон катания по полушарию: декабрь–апрель на севере, июнь–сентябрь на юге. Снег и подъёмники не проверяем — так и пишем.
+const skiSeason = (month, lat) => (lat >= 0 ? [12, 1, 2, 3, 4] : [6, 7, 8, 9]).includes(month);
+export function reliefOf(d, relief = RELIEF) {
+  const r = relief?.[d.code];
+  if (!r) return null;
+  const [center, near, nearKm, far, farKm] = r;
+  const closeBy = near >= MOUNTAINS_NEAR_M && near - (center ?? 0) >= ABOVE_CITY_M;
+  // В ответ — ближняя вершина, если горы рядом; иначе дальняя: «до 3090 м в 94 км» честнее, чем «горы» без расстояния.
+  const [top, km] = closeBy ? [near, nearKm] : [far, farKm];
+  return { center, top, km, mountains: closeBy || far >= MOUNTAINS_FAR_M };
+}
 const plusDays = (day, n) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 function windowOf(departure, stayNights) {
   if (departure.length === 10) return [departure, plusDays(departure, stayNights)];
@@ -841,6 +870,11 @@ function whyOf(d, { limitH, wantSea }) {
   if (air?.problem) why.push(`погоду узнать не удалось: ${air.say}`);
   else if (air?.maxC != null) why.push(`днём около ${air.maxC} °C${air.rainyDays !== null ? `, дней с осадками ~${air.rainyDays} из ${air.days}` : ""} (${air.basis})`);
   if (d.visa?.text) why.push(`виза (паспорт ${d.passport}): ${d.visa.text}${noVisa(d.visa) && d.visa.days && d.nights + 1 > d.visa.days ? ` — поездка дольше безвиза` : ""}`);
+  if (d.relief?.mountains) {
+    const where = d.relief.km === 0 ? "сам город в горах" : `в ${d.relief.km} км от города`;
+    why.push(`горы: до ${d.relief.top} м ${where} (по карте высот, вершины на ней ниже настоящих)`);
+  }
+  if (d.ski) why.push("для лыж — горы выше 1100 м в сезон; есть ли курорт, снег и подъёмники — не проверяли");
   if (sea?.problem) why.push("температуру моря узнать не удалось");
   else if (typeof sea?.c === "number") why.push(`море ${sea.c} °C (${sea.basis})${wantSea && sea.c < WARM_SEA_C ? ` — прохладное, ниже ${WARM_SEA_C} °C` : ""}`);
   return why;
@@ -874,7 +908,8 @@ async function weatherOf(deps, list, window, only) {
 
 /**
  * Направления под размытый запрос. from, departure (YYYY-MM-DD или YYYY-MM), stayNights — обязательны.
- * warmSea — нужно тёплое море; shortTravel — «без долгих перелётов»; maxTravelHours — названный предел; maxTicketsRub.
+ * warmSea — нужно тёплое море; sea — море любое; mountains — горы рядом; ski — горы для лыж в сезон (по geo/relief.json);
+ * shortTravel — «без долгих перелётов»; maxTravelHours — названный предел; maxTicketsRub.
  * Успех: { destinations: [{ city, countryCode, priceRub, departAt, returnAt, nights, minutesTo, weather, why }], checked }.
  * Неудача: { problem, say }.
  */
@@ -915,6 +950,19 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
     pool = pool.filter((d) => AURORA[d.code] || Object.values(AURORA).includes(d.city));
     if (pool.length === 0) return { destinations: [], checked: [`под северное сияние (${Object.values(AURORA).join(", ")}) на эти даты билетов в кэше нет`] };
   }
+  // Горы и лыжи — по рельефу у всего пула сразу: он посчитан заранее, сеть не нужна.
+  const wantSki = p.ski === true;
+  if (p.mountains === true || wantSki) {
+    if (!(deps.relief ?? RELIEF)) return { problem: "нет geo/relief.json", say: "Горы сейчас определить не могу — назови город, соберу поездку туда." };
+    pool = pool.map((d) => ({ ...d, relief: reliefOf(d, deps.relief ?? RELIEF) }));
+    pool = drop(pool, (d) => d.relief?.mountains === true, "гор рядом нет");
+    if (wantSki) {
+      const month = Number((p.departure ?? "").slice(5, 7));
+      pool = drop(pool, (d) => d.relief.top >= SKI_M && skiSeason(month, d.coordinates?.lat ?? 0), "для лыж горы ниже 1100 м или не сезон");
+      pool = pool.map((d) => ({ ...d, ski: true }));
+    }
+    if (pool.length === 0) return { destinations: [], checked };
+  }
 
   // Визы (решения автора 2026-10-26): паспорт по умолчанию — РФ; страны с визой не исключаем, а помечаем и опускаем вниз.
   const passport = String(p.passport ?? "RU").toUpperCase();
@@ -951,8 +999,10 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
   };
   const limit = p.limit ?? 5;
   const wantSea = p.warmSea === true;
-  let list = pool.slice(0, wantSea ? SEA_CANDIDATES : limit).map((d) => ({ ...d, weather: {} }));
-  if (wantSea) {
+  // «На море», «горы у моря» без «тёплого» — море нужно, температура только для справки.
+  const anySea = wantSea || p.sea === true;
+  let list = pool.slice(0, anySea ? SEA_CANDIDATES : limit).map((d) => ({ ...d, weather: {} }));
+  if (anySea) {
     const unknown = list.filter((d) => !INLAND.has(inlandKey(d)));
     const sea = await weatherFor(unknown, "sea");
     unknown.forEach((d, i) => {
@@ -962,7 +1012,7 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
     list.forEach((d) => (d.weather.sea ??= { c: null, basis: "моря нет — проверено раньше" }));
     // c: null без problem — Marine ответил, что моря нет; сбой сервиса — не повод выбрасывать направление.
     list = drop(list, (d) => d.weather.sea.problem || d.weather.sea.c !== null, "моря нет");
-    const group = (d) => (d.weather.sea.c >= WARM_SEA_C ? 0 : typeof d.weather.sea.c === "number" ? 1 : 2);
+    const group = (d) => (!wantSea ? 0 : d.weather.sea.c >= WARM_SEA_C ? 0 : typeof d.weather.sea.c === "number" ? 1 : 2);
     list.sort((a, b) => visaRank(a) - visaRank(b) || group(a) - group(b) || a.priceRub - b.priceRub);
     list = list.slice(0, limit);
   }
