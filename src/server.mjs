@@ -107,6 +107,10 @@ const deleteOrphanOrderNumsStmt = db.prepare(`
     AND CASE WHEN json_valid(value) THEN 'order:' || json_extract(value, '$') NOT IN (SELECT key FROM trip_store WHERE key LIKE 'order:%') ELSE 1 END
 `);
 // История разговоров тоже: в ней сообщение оформления с именами и датами рождения, и она снова уходит модели (ревью Codex 2026-10-27).
+const deleteSessionTripsStmt = db.prepare(`
+  DELETE FROM trip_store WHERE (key LIKE 'variant:%' OR key LIKE 'order:%')
+    AND CASE WHEN json_valid(value) THEN json_extract(value, '$.sessionId') = ? ELSE 0 END
+`);
 const deleteAccountSessionsStmt = db.prepare("DELETE FROM sessions WHERE substr(id, 1, length(?) + 1) = ? || '|'");
 // ponytail: в памяти процесса, как и лимиты; при нескольких процессах — колонка в SQLite.
 const forgottenAt = new Map(); // аккаунт → когда сказал «забудь»
@@ -247,9 +251,13 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
   // Сбой записи (база занята, диск полон) теряет только историю этого хода — не ответ.
   try {
     // Ход шёл, пока в другом разговоре аккаунта сказали «забудь»: он мог записать заказ и несёт старую историю —
-    // стираем ещё раз и ничего не сохраняем, иначе забытое вернётся (ревью Codex 2026-10-27).
+    // стираем записанное им и ничего не сохраняем, иначе забытое вернётся (ревью Codex 2026-10-27). Только своего
+    // разговора: второй ход в нём идти не может (busySessions), а новые заказы других разговоров — уже после «забудь».
     const stale = userId && (forgottenAt.get(userId) ?? 0) >= startedAt;
-    if (userId && (result.forgotten || stale)) {
+    if (stale && !result.forgotten) {
+      deleteSessionTripsStmt.run(sessionId);
+      deleteOrphanOrderNumsStmt.run();
+    } else if (userId && result.forgotten) {
       // Вместе с профилем — заказы, варианты и история всех разговоров аккаунта: в них имена и даты рождения.
       deleteProfileStmt.run(userId);
       forgetAccountTrips(userId);
@@ -415,10 +423,15 @@ async function handleAuthRequest(req, res, action) {
       return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много неудачных попыток — подождите 15 минут" } });
     }
     // Попытка считается до scrypt, иначе пачка одновременных запросов проходит проверку раньше первого ответа (ревью Codex).
-    for (const k of failKeys) hit(k, 15 * 60_000);
+    const at = Date.now();
+    for (const k of failKeys) recent.set(k, [...hits(k, 15 * 60_000), at]);
     const r = await auth.login(body.login, body.password);
     if (r.error) return sendJson(res, 401, r);
-    for (const k of failKeys) recent.get(k)?.pop(); // удачный вход неудачей не считается
+    // Удачный вход неудачей не считается — снимаем свою метку, а не последнюю: за время scrypt могли прийти другие.
+    for (const k of failKeys) {
+      const list = recent.get(k) ?? [];
+      if (list.includes(at)) list.splice(list.indexOf(at), 1);
+    }
     setCookie(req, res, r.token, 30 * 24 * 3600);
     return sendJson(res, 200, { login: r.user.login });
   }

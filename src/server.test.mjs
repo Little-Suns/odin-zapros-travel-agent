@@ -475,9 +475,11 @@ test("«забудь» стирает заказы и варианты всех 
   }, me);
   await new Promise((r) => setTimeout(r, 5));
   await processMessage(`${me}|текущий`, "забудь", async ({ history, userText }) => ({ reply: "ок", history: [...history, { role: "user", content: userText }], problems: [], forgotten: true }), me);
+  tripStore.set("order:NEWWWW-1", { code: "NEWWWW-1", sessionId: `${me}|новый`, travelers: [] }); // оформлен уже после «забудь»
   release();
   await slow;
   assert.equal(tripStore.get("order:LATEEE-1"), undefined, "заказ хода, начатого до «забудь», стёрт");
+  assert.ok(tripStore.get("order:NEWWWW-1"), "заказ, оформленный после «забудь», остаётся");
   await processMessage(`${me}|другой`, "привет", async ({ history, userText }) => ((seen = history), { reply: "ок", history: [...history, { role: "user", content: userText }], problems: [] }), me);
   assert.deepEqual(seen, [], "история хода, начатого до «забудь», не сохранилась");
 });
