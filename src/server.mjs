@@ -246,22 +246,28 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     return { error: { code: "internal_error", message: "внутренняя ошибка сервера" } }; // подробности — в журнал, не клиенту
   } finally {
     busySessions.delete(sessionId);
+    // Ход шёл, пока в другом разговоре аккаунта сказали «забудь»: записанный им заказ стираем — и при сбое хода тоже,
+    // иначе забытое вернётся (ревью Codex 2026-10-27). Только своего разговора: второй ход в нём идти не может
+    // (busySessions), а заказы других разговоров после «забудь» — уже новые.
+    if (userId && (forgottenAt.get(userId) ?? 0) >= startedAt) {
+      try {
+        deleteSessionTripsStmt.run(sessionId);
+        deleteOrphanOrderNumsStmt.run();
+      } catch (e) {
+        console.error(`сессия ${sessionId}: заказ после «забудь» не стёрт: ${e.message}`);
+      }
+    }
   }
   // Отдельно от хода: runTurn уже отдал done подписчикам, ответ модели оплачен и настоящий.
   // Сбой записи (база занята, диск полон) теряет только историю этого хода — не ответ.
   try {
-    // Ход шёл, пока в другом разговоре аккаунта сказали «забудь»: он мог записать заказ и несёт старую историю —
-    // стираем записанное им и ничего не сохраняем, иначе забытое вернётся (ревью Codex 2026-10-27). Только своего
-    // разговора: второй ход в нём идти не может (busySessions), а новые заказы других разговоров — уже после «забудь».
+    // Ход, начатый до «забудь» в другом разговоре, несёт старую историю — не сохраняем (его заказ стёрт выше, в finally).
     const stale = userId && (forgottenAt.get(userId) ?? 0) >= startedAt;
-    if (stale && !result.forgotten) {
-      deleteSessionTripsStmt.run(sessionId);
-      deleteOrphanOrderNumsStmt.run();
-    } else if (userId && result.forgotten) {
+    if (userId && result.forgotten) {
       // Вместе с профилем — заказы, варианты и история всех разговоров аккаунта: в них имена и даты рождения.
       deleteProfileStmt.run(userId);
       forgetAccountTrips(userId);
-    } else {
+    } else if (!stale) {
       saveSession(sessionId, result.history, result.problems);
     }
     if (userId && !result.forgotten && !stale) {
