@@ -113,9 +113,11 @@ const deleteSessionTripsStmt = db.prepare(`
 `);
 const deleteAccountSessionsStmt = db.prepare("DELETE FROM sessions WHERE substr(id, 1, length(?) + 1) = ? || '|'");
 // ponytail: в памяти процесса, как и лимиты; при нескольких процессах — колонка в SQLite.
-const forgottenAt = new Map(); // аккаунт → когда сказал «забудь»
+// Порядок — счётчиком, а не часами: ход и «забудь» в одну миллисекунду иначе не различить.
+let tick = 0;
+const forgottenAt = new Map(); // аккаунт → номер «забудь» в общем порядке с началами ходов
 function forgetAccountTrips(accountId) {
-  forgottenAt.set(accountId, Date.now());
+  forgottenAt.set(accountId, ++tick);
   const { changes } = deleteAccountTripsStmt.run(accountId, accountId);
   deleteOrphanOrderNumsStmt.run();
   deleteAccountSessionsStmt.run(accountId, accountId); // и текущий разговор: «забудь» начинает его с чистого листа
@@ -220,7 +222,7 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     };
   }
   busySessions.add(sessionId);
-  const startedAt = Date.now();
+  const startedAt = ++tick;
   let result;
   let history = [];
   try {
@@ -249,7 +251,7 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     // Ход шёл, пока в другом разговоре аккаунта сказали «забудь»: записанный им заказ стираем — и при сбое хода тоже,
     // иначе забытое вернётся (ревью Codex 2026-10-27). Только своего разговора: второй ход в нём идти не может
     // (busySessions), а заказы других разговоров после «забудь» — уже новые.
-    if (userId && (forgottenAt.get(userId) ?? 0) >= startedAt) {
+    if (userId && (forgottenAt.get(userId) ?? 0) > startedAt) {
       try {
         deleteSessionTripsStmt.run(sessionId);
         deleteOrphanOrderNumsStmt.run();
@@ -262,7 +264,7 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
   // Сбой записи (база занята, диск полон) теряет только историю этого хода — не ответ.
   try {
     // Ход, начатый до «забудь» в другом разговоре, несёт старую историю — не сохраняем (его заказ стёрт выше, в finally).
-    const stale = userId && (forgottenAt.get(userId) ?? 0) >= startedAt;
+    const stale = userId && (forgottenAt.get(userId) ?? 0) > startedAt;
     if (userId && result.forgotten) {
       // Вместе с профилем — заказы, варианты и история всех разговоров аккаунта: в них имена и даты рождения.
       deleteProfileStmt.run(userId);
