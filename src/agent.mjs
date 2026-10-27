@@ -10,6 +10,8 @@
 //
 // Инструмент никогда не бросает исключение — ошибка возвращается как данные с причиной,
 // безопасным способом повторить и условием остановки, иначе модель зацикливается или врёт.
+import { randomBytes } from "node:crypto";
+import { calendarOf } from "./ics.mjs";
 import { searchOffers, priceRub } from "./snapshot.mjs";
 import { pricePackage, comparePackages } from "./pricing.mjs";
 import { DAY_MS, departureBoard, isIsoDate, nearbyDates, PLACE_GOALS, placesForGoal, routeCost } from "./sources.mjs";
@@ -856,7 +858,9 @@ function packageOf(offers) {
   for (const o of list) liveOffers.set(o.id, o);
   while (liveOffers.size > LIVE_OFFERS_LIMIT) liveOffers.delete(liveOffers.keys().next().value);
   const snap = { offers: list, fx: [] };
-  return buildPackage(snap, pricePackage(snap, list.map((o) => o.id)));
+  const pkg = buildPackage(snap, pricePackage(snap, list.map((o) => o.id)));
+  // События для календаря (.ics) — из тех же предложений: время дороги и даты жилья в карточку не попадают.
+  return pkg && { ...pkg, calendar: calendarOf(list) };
 }
 
 // Варианты plan_trip и заказы по коду — чтобы book_trip оформил именно то, что видел пользователь, а после покупки было
@@ -1099,7 +1103,26 @@ export async function planTripTool(args, deps, sessionId = null) {
       "Код варианта в [квадратных скобках] пользователю не показывай; решит оформить — book_trip с этим кодом",
     // Стыковка — каждой ногой отдельно: у каждой своя цена, ссылка и время проверки.
     package: packageOf([...legsOf(first.out), ...legsOf(first.back), first.lodging, ...(first.moreStays ?? []), first.localTransport, first.dayPlan]),
+    // Слежение за ценой (решение автора 2026-10-27): те же условия раз в сутки собираются заново и сравниваются по итогу.
+    watch: { args: p, label: first.label, totalRub: first.totalRub, departAt: first.out.departAt },
   };
+}
+
+/**
+ * Слежение за ценой (решение автора 2026-10-27): те же условия заново, итог варианта того же вида — «самый дешёвый»
+ * (и «дешёвый и быстрый») с самым дешёвым, «самый быстрый» — с самым быстрым. Ошибка — данными.
+ */
+export async function recheckPrice(args, label, deps = SOURCES) {
+  try {
+    const r = await planTrip(args, deps);
+    const vs = r.variants ?? [];
+    // Сравниваем по смыслу метки, а не по её тексту: «дешёвый и быстрый» мог распасться на два варианта (ревью Codex).
+    const by = (f) => [...vs].sort((a, b) => f(a) - f(b))[0];
+    const v = /дешёв/.test(label) || !/быстр/.test(label) ? by((x) => x.totalRub) : by((x) => x.travelMinutes);
+    return v ? { totalRub: v.totalRub } : { problem: r.problem ?? "с этими условиями поездка сейчас не собирается" };
+  } catch (e) {
+    return { problem: `пересборка упала: ${e.message}` };
+  }
 }
 
 export async function suggestDestinationsTool(args, deps) {
@@ -2679,6 +2702,7 @@ export async function runTurn({
   let askUserCount = countAskUserAsks(convo);
 
   let lastPackage = null;
+  let lastWatch = null;
   let finalReply = null;
   // Текст, который код ставит над ответом модели (блок «Было → стало» пересборки): пересказывая, модель его урезала.
   let lead = null;
@@ -2687,7 +2711,14 @@ export async function runTurn({
   const remembered = (out) => (forgotten ? { ...out, forgotten: true } : out);
   // Ссылки брендов в ответе и карточке — партнёрскими (решение автора 2026-10-27); внутри агента адреса остаются как есть.
   const finish = async (out) => {
-    const shown = await partnered(out);
+    let shown = await partnered(out);
+    // Снимок пакета для ссылки попутчикам, файла календаря и слежения за ценой (решение автора 2026-10-27). Без имён и дат
+    // рождения: в пакете только части, цены и ссылки. Токен — 128 бит случайности, перебором ссылку не найти.
+    if (shown.package) {
+      const shareId = randomBytes(16).toString("hex");
+      trips.set(`share:${shareId}`, { package: shown.package, sessionId, watch: lastWatch, createdAt: Date.now() });
+      shown = { ...shown, package: { ...shown.package, shareId, ...(lastWatch ? { watchable: true } : {}) } };
+    }
     emit({ type: "done", reply: shown.reply, ...(shown.question ? { question: shown.question } : {}), ...(shown.package ? { package: shown.package } : {}) });
     return remembered(shown);
   };
@@ -2786,7 +2817,10 @@ export async function runTurn({
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,
       // иначе пользователь увидит только текст ответа без проверяемого пакета.
       if (name === "price_package" && result.status !== "error") {
-        lastPackage = buildPackage(withLiveOffers(snapshot), result) ?? lastPackage;
+        const snap = withLiveOffers(snapshot);
+        const built = buildPackage(snap, result);
+        const offers = (built?.breakdown ?? []).map((b) => (snap?.offers ?? []).find((o) => o.id === b.offerId)).filter(Boolean);
+        if (built) [lastPackage, lastWatch] = [{ ...built, calendar: calendarOf(offers) }, null];
       }
 
       if (name === "ask_user" && result.status === "ok") {
@@ -2803,8 +2837,11 @@ export async function runTurn({
       emit({ type: "tool", name, args, status: result.status, summary: result.summary });
 
       // Карточку пакета инструменты задач собирают сами; модели она не нужна — только раздувала бы историю.
-      const { package: card, lead: above, ...forModel } = result;
-      if (card) lastPackage = card;
+      const { package: card, lead: above, watch, ...forModel } = result;
+      if (card) {
+        lastPackage = card;
+        lastWatch = watch ?? null; // следить можно только за пакетом plan_trip — у других нет условий для пересборки
+      }
       if (above) lead = above;
       if (result.forget) forgotten = true;
       convo.push({ role: "tool", tool_call_id: call.id, name, content: JSON.stringify(forModel) });

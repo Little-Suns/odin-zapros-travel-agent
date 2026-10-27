@@ -38,7 +38,7 @@ const SERVER_PATH = join(here, "server.mjs");
 // src/contract.test.mjs, чтобы самопроверка не писала в настоящий data/sessions.db приложения.
 process.env.SESSIONS_DB_FILE = ":memory:";
 process.env.TELEGRAM_API_KEY = "токен-бота-для-теста"; // ключ бота сервер считает при импорте
-const { createApp, processMessage, tripStore } = await import("./server.mjs");
+const { checkWatches, createApp, processMessage, tripStore } = await import("./server.mjs");
 const { botKey } = await import("./auth.mjs");
 
 
@@ -265,6 +265,77 @@ await test("статика: закодированный path traversal (..%2f) 
   assert.ok([400, 403, 404].includes(res.status), `неожиданный статус ${res.status}`);
 });
 
+await test("пакет попутчикам, календарь, слежение за ценой и воронка (решения автора 2026-10-27)", async () => {
+  const tg = `tg-${"a".repeat(32)}`;
+  const account = `tg:${tg}`;
+  const shareId = "b".repeat(32);
+  const pkg = {
+    totalRub: 30000,
+    breakdown: [
+      { component: "transport_out", title: "<script>alert(1)</script> Поезд", rub: 9000, checkedAt: "2026-10-27T09:00:00Z", sourceUrl: "javascript:alert(1)" },
+      { component: "lodging", title: "Отель «Море»", rub: 21000, checkedAt: "2026-10-26", sourceUrl: "https://ostrovok.ru/hotel/1" },
+    ],
+    calendar: [{ title: "Поезд", start: "2099-11-21T08:15:00+03:00", end: "2099-11-22T06:40:00+03:00" }],
+  };
+  tripStore.set(`share:${shareId}`, { package: pkg, sessionId: `${account}|разговор`, watch: { args: { to: "Сочи" }, label: "самый дешёвый", totalRub: 30000, departAt: "2099-11-21T08:15:00+03:00" } });
+
+  const page = await fetch(`${base}/p/${shareId}`);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.ok(!html.includes("<script>alert"), "название из источника экранировано");
+  assert.ok(!html.includes("javascript:"), "ссылка не https — не показываем");
+  assert.match(html, /href="https:\/\/ostrovok\.ru\/hotel\/1"/);
+  assert.match(html, /30\s000 ₽/);
+  assert.match(html, /кэш обновлён 26\.10/, "дата без времени — без выдуманных часов");
+  assert.equal((await fetch(`${base}/p/${"c".repeat(32)}`)).status, 404);
+
+  const ics = await fetch(`${base}/p/${shareId}.ics`);
+  assert.match(ics.headers.get("content-type"), /text\/calendar/);
+  assert.match(await ics.text(), /DTSTART:20991121T051500Z/);
+
+  const watch = (body, key = botKey(process.env.TELEGRAM_API_KEY)) => fetch(`${base}/watch`, { method: "POST", headers: { "Content-Type": "application/json", "X-Bot-Key": key }, body: JSON.stringify(body) });
+  assert.equal((await watch({ userId: `tg-${"d".repeat(32)}`, chatId: 7, shareId })).status, 404, "чужой пакет не подписать");
+  const ok = await watch({ userId: tg, chatId: 7, shareId });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { ok: true, totalRub: 30000 });
+  assert.equal((await watch({ userId: tg, chatId: 7, shareId })).status, 200, "повторное нажатие — та же подписка");
+
+  // Проверка раз в сутки: сразу после подписки не пересобирает; через сутки — пишет только при снижении.
+  const sent = [];
+  let price = 31000;
+  let delivered = true;
+  const deps = (at) => ({ recheck: async () => ({ totalRub: price }), notify: async (chatId, text) => delivered && sent.push({ chatId, text }), now: () => at });
+  await checkWatches(deps(Date.now()));
+  await checkWatches(deps(Date.now() + 25 * 3_600_000));
+  assert.equal(sent.length, 0, "подорожание — молчим");
+  price = 28500;
+  delivered = false;
+  await checkWatches(deps(Date.now() + 50 * 3_600_000));
+  assert.equal(sent.length, 0, "Telegram не принял — снижение не запомнили");
+  delivered = true;
+  await checkWatches(deps(Date.now() + 51 * 3_600_000));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, 7);
+  assert.match(sent[0].text, /30\s000 ₽ → 28\s500 ₽/);
+  await checkWatches(deps(Date.now() + 76 * 3_600_000));
+  assert.equal(sent.length, 1, "та же цена — повторно не пишем");
+  assert.equal((await (await watch({ userId: tg, chatId: 7, shareId })).json()).totalRub, 28500, "повторная подписка не сбрасывает минимум");
+
+  // Шестая подписка вытесняет самую старую — отписки кнопкой нет.
+  let last;
+  for (let i = 0; i < 5; i += 1) {
+    const id = String(i).repeat(32);
+    tripStore.set(`share:${id}`, { package: pkg, sessionId: `${account}|разговор`, watch: { args: {}, label: "самый дешёвый", totalRub: 1, departAt: "2099-11-21T08:15:00+03:00" } });
+    last = await (await watch({ userId: tg, chatId: 7, shareId: id })).json();
+  }
+  assert.match(last.note ?? "", /самая старая подписка снята/);
+  assert.equal(tripStore.get(`watch:${shareId}|${account}`), undefined, "первая подписка вытеснена");
+
+  const stats = await (await fetch(`${base}/stats`)).text();
+  assert.match(stats, /Открыли ссылку на пакет<\/td><td>1</);
+  assert.match(stats, /Следят за ценой<\/td><td>1</);
+});
+
 app.closeAllConnections(); // иначе keep-alive сокеты fetch держат процесс несколько секунд
 await new Promise((resolve) => app.close(resolve));
 
@@ -483,3 +554,4 @@ test("«забудь» стирает заказы и варианты всех 
   await processMessage(`${me}|другой`, "привет", async ({ history, userText }) => ((seen = history), { reply: "ок", history: [...history, { role: "user", content: userText }], problems: [] }), me);
   assert.deepEqual(seen, [], "история хода, начатого до «забудь», не сохранилась");
 });
+

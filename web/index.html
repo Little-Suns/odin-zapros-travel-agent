@@ -249,6 +249,22 @@
     display:flex; gap:4px; flex-wrap:wrap;
   }
   .ledger-source a{color:inherit;}
+  /* «Поделиться» и «В календарь» — в стиле кнопок-вариантов: те же цвета и цель нажатия 44px. */
+  .ledger-actions{
+    padding:10px 14px; border-top:1px solid var(--line);
+    display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+  }
+  .ledger-act{
+    border:1px solid var(--accent); color:var(--accent); background:none; padding:8px 14px;
+    border-radius:999px; font:inherit; font-size:13.5px; font-weight:600; cursor:pointer; min-height:44px;
+    display:inline-flex; align-items:center; justify-content:center; text-decoration:none; white-space:nowrap;
+  }
+  .ledger-act:hover{background:var(--accent); color:var(--accent-ink);}
+  /* запасной путь без буфера обмена: ссылка в поле, чтобы выделить и скопировать руками */
+  .ledger-link{
+    flex:1 1 220px; min-width:0; min-height:44px; padding:0 10px; font-family:var(--font-mono); font-size:12px;
+    border:1px solid var(--line-strong); border-radius:8px; background:var(--surface-2); color:var(--ink);
+  }
 
   /* Уточняющий вопрос — кнопки-варианты, не поле ввода: агенту нужен закрытый ответ. */
   .question{
@@ -638,7 +654,49 @@ function renderLedger(pkg){
     });
     children.push(src);
   }
+  const actions = renderLedgerActions(pkg);
+  if(actions) children.push(actions);
   appendToThread(el('div', { class:'ledger' }, children));
+}
+
+// Кнопки под пакетом: ссылка для попутчиков и файл календаря. shareId приходит снаружи —
+// без строгой проверки формата его нельзя подставлять в адрес.
+function renderLedgerActions(pkg){
+  if(typeof pkg.shareId !== 'string' || !/^[0-9a-f]{32}$/.test(pkg.shareId)) return null;
+  const url = `${location.origin}/p/${pkg.shareId}`;
+  const row = el('div', { class:'ledger-actions' });
+  const shareBtn = el('button', { class:'ledger-act', type:'button', 'aria-live':'polite', text:'Поделиться' });
+  let resetTimer = null;
+  const showManual = () => {
+    if(row.querySelector('.ledger-link')) return;
+    const field = el('input', { class:'ledger-link', type:'text', readonly:'', value:url, 'aria-label':'Ссылка на пакет — скопируйте вручную' });
+    field.addEventListener('focus', () => field.select());
+    row.append(field);
+    field.focus();
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      showManual(); // буфер закрыт (не https, нет разрешения) — даём скопировать руками
+      return;
+    }
+    shareBtn.textContent = 'Ссылка скопирована';
+    clearTimeout(resetTimer);
+    resetTimer = setTimeout(() => { shareBtn.textContent = 'Поделиться'; }, 2000);
+  };
+  shareBtn.addEventListener('click', async () => {
+    if(navigator.share){
+      try { await navigator.share({ title:'Пакет поездки', url }); return; }
+      catch(err){ if(err?.name === 'AbortError') return; } // пользователь закрыл меню — это не сбой
+    }
+    await copy(); // нет системного меню или оно отказало — копируем
+  });
+  row.append(shareBtn);
+  if(pkg.hasCalendar){
+    row.append(el('a', { class:'ledger-act', href:`/p/${pkg.shareId}.ics`, download:'', text:'В календарь' }));
+  }
+  return row;
 }
 
 // Уточняющий вопрос с готовыми вариантами — свободный текст агент здесь не ждёт.
@@ -742,7 +800,11 @@ function toLedger(pkg){
     demo: b.demo,
     sourceUrl: b.sourceUrl,
   }));
-  return { parts, reference, total: { amount: pkg.totalRub, currency: 'RUB' }, sources: pkg.sources ?? [] };
+  return {
+    parts, reference, total: { amount: pkg.totalRub, currency: 'RUB' }, sources: pkg.sources ?? [],
+    shareId: pkg.shareId, // формат проверяет renderLedgerActions
+    hasCalendar: Array.isArray(pkg.calendar) && pkg.calendar.length > 0,
+  };
 }
 
 // Понятные имена инструментов: пользователь должен видеть, как агент пришёл к ответу,

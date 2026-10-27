@@ -155,3 +155,63 @@ test("telegram: ссылки — коротким текстом; скобки �
   assert.deepEqual(f.entities.filter((e) => e.type === "text_link").map((e) => e.url), ["https://x.ru/a_(b)", "https://y.ru/c", "https://z.ru/d_(e)"]);
   assert.deepEqual(f.entities.filter((e) => e.type === "italic").map((e) => f.text.substr(e.offset, e.length)), ["важно"]);
 });
+
+test("telegram: после пакета — кнопки «следить» и «поделиться», файл календаря; watch: подписывает (решение автора 2026-10-27)", async () => {
+  const { log, send } = sent();
+  const shareId = "a".repeat(32);
+  const pkg = { totalRub: 1000, breakdown: [{ component: "lodging", title: "Дюжина", rub: 1000 }], shareId, watchable: true, calendar: [{ title: "Заселение" }] };
+  const docs = [];
+  const deps = {
+    send,
+    post: async () => ({ ok: true, status: 200, body: { reply: "Готово", package: pkg } }),
+    publicUrl: "https://odinzapros.example/",
+    ics: async (id) => (assert.equal(id, shareId), { bytes: new ArrayBuffer(4) }),
+    sendDocument: async (...a) => (docs.push(a), { ok: true }),
+  };
+  await handleMessage({ chat: { id: 8, type: "private" }, from: { id: 5 }, text: "в Казань" }, deps);
+  assert.equal(log.length, 3, "текст, пакет и сообщение с кнопками");
+  assert.deepEqual(log[1].extra.reply_markup, { remove_keyboard: true }, "reply-клавиатура — на последнем сообщении текста");
+  assert.equal(log[2].text, "Что дальше с этим пакетом?");
+  assert.deepEqual(log[2].extra.reply_markup.inline_keyboard, [[
+    { text: "🔔 Следить за ценой", callback_data: `watch:${shareId}` },
+    { text: "🔗 Поделиться", url: `https://odinzapros.example/p/${shareId}` },
+  ]]);
+  assert.equal(docs.length, 1);
+  assert.deepEqual([docs[0][0], docs[0][2], docs[0][3]], [8, "poezdka.ics", "В календарь: дорога и заселение"]);
+
+  // Вопрос с вариантами при пакете: варианты остаются кнопками на последнем сообщении текста.
+  log.length = 0;
+  deps.post = async () => ({ ok: true, status: 200, body: { reply: "x", question: { text: "Берём?", options: ["Да", "Нет"] }, package: { ...pkg, calendar: [] } } });
+  await handleMessage({ chat: { id: 8, type: "private" }, from: { id: 5 }, text: "ещё" }, deps);
+  assert.deepEqual(log.at(-2).extra.reply_markup.keyboard, [[{ text: "Да" }], [{ text: "Нет" }]]);
+  assert.ok(log.at(-1).extra.reply_markup.inline_keyboard);
+  assert.equal(docs.length, 1, "пустой календарь — без файла");
+
+  // Без watchable, без https-адреса и с битым shareId — сообщения с кнопками нет; сбой календаря — в журнал, не в ответ.
+  log.length = 0;
+  const journal = [];
+  Object.assign(deps, { publicUrl: "http://localhost:3000", log: (s) => journal.push(s), ics: async () => ({ problem: "HTTP 404" }) });
+  deps.post = async () => ({ ok: true, status: 200, body: { reply: "x", package: { ...pkg, watchable: false } } });
+  await handleMessage({ chat: { id: 8, type: "private" }, from: { id: 5 }, text: "ещё" }, deps);
+  assert.ok(log.every((m) => m.text !== "Что дальше с этим пакетом?"));
+  assert.match(journal[0], /календарь не скачан — HTTP 404/);
+  log.length = 0;
+  deps.post = async () => ({ ok: true, status: 200, body: { reply: "x", package: { ...pkg, shareId: "../evil" } } });
+  await handleMessage({ chat: { id: 8, type: "private" }, from: { id: 5 }, text: "ещё" }, deps);
+  assert.ok(log.every((m) => m.text !== "Что дальше с этим пакетом?"));
+  assert.equal(journal.length, 1, "битый shareId — и календарь не качаем");
+
+  // Нажатие «Следить за ценой» — POST /watch с userId как у /message, ответ в чат.
+  const watched = [];
+  const cbDeps = { send, userId: (id) => userIdOf("токен", id), watch: async (...a) => (watched.push(a), { ok: true, totalRub: 17977 }) };
+  const cb = { id: "c9", data: `watch:${shareId}`, from: { id: 5 }, message: { chat: { id: 8, type: "private" } } };
+  await handleCallback(cb, cbDeps);
+  assert.deepEqual(watched, [[userIdOf("токен", 5), 8, shareId]]);
+  assert.equal(log.at(-1).text, "Слежу за ценой: раз в сутки проверю пакет и напишу, если он подешевеет. Сейчас — 17 977 ₽.");
+  cbDeps.watch = async () => ({ ok: false, error: { code: "not_watchable", message: "За этим пакетом следить нельзя." } });
+  await handleCallback(cb, cbDeps);
+  assert.equal(log.at(-1).text, "За этим пакетом следить нельзя.");
+  cbDeps.watch = async () => ({ ok: false, error: {} });
+  await handleCallback(cb, cbDeps);
+  assert.equal(log.at(-1).text, "Не получилось подписаться, попробуйте позже");
+});
