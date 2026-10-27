@@ -96,6 +96,26 @@ export const CASES = [
     },
   },
   {
+    id: "mountains-by-sea",
+    why: "Telegram 2026-10-27: «горы рядом с морем» из Екатеринбурга — подбор выдал Уфу, Самару, Москву",
+    messages: ["привет хочу в горы рядом с морем в ближайшее время", "екатеринбург"],
+    expect: (turns) => {
+      const sd = turns.flatMap((t) => t.calls).find((c) => c.name === "suggest_destinations");
+      const reply = turns.map((t) => t.reply).join("\n");
+      return [!sd && "нет suggest_destinations", sd && sd.args.mountains !== true && "без mountains", sd && sd.args.sea !== true && sd.args.warmSea !== true && "без моря",
+        /Уфа|Самара|Набережные Челны|Новосибирск/.test(reply) && "предложил равнину без моря"];
+    },
+  },
+  {
+    id: "ski-january",
+    why: "2026-10-27: «на лыжи» — горы выше 1200 м в сезон, а не дешёвые города",
+    messages: ["Хочу покататься на лыжах в январе на неделю, вылет из Санкт-Петербурга"],
+    expect: (turns) => {
+      const sd = turns.flatMap((t) => t.calls).find((c) => c.name === "suggest_destinations");
+      return [!sd && "нет suggest_destinations", sd && sd.args.ski !== true && "без ski", /Калининград|Казань|Москва/.test(turns.map((t) => t.reply).join("\n")) && "предложил города без гор"];
+    },
+  },
+  {
     id: "forest-banya",
     why: "решение автора 2026-10-27: «лес и баня недалеко» — жильё по области с баней",
     messages: ["Хочу в лес и баню недалеко от Москвы на выходные, вдвоём"],
