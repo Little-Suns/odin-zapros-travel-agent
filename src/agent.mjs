@@ -2582,7 +2582,9 @@ export async function runTurn({
           .filter((m) => m.role === "user")
           .map((m) => String(m.content ?? "").toLowerCase())
           .findLast((t) => room.test(t) || bed.test(t));
-        if (last && room.test(last) && !bed.test(last)) args = { ...args, privateRoomOnly: true };
+        // В одном сообщении и то и другое («хостел не подходит, нужен отель») — отель; только хостел — явное false, иначе
+        // пересборка унаследует прежнее true.
+        if (last) args = { ...args, privateRoomOnly: room.test(last) };
       }
       if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
