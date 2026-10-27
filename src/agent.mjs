@@ -1110,13 +1110,15 @@ export async function planTripTool(args, deps, sessionId = null) {
 
 /**
  * Слежение за ценой (решение автора 2026-10-27): те же условия заново, итог варианта того же вида — «самый дешёвый»
- * с самым дешёвым; не нашёлся — самый дешёвый из собранных. Ошибка — данными.
+ * (и «дешёвый и быстрый») с самым дешёвым, «самый быстрый» — с самым быстрым. Ошибка — данными.
  */
 export async function recheckPrice(args, label, deps = SOURCES) {
   try {
     const r = await planTrip(args, deps);
     const vs = r.variants ?? [];
-    const v = vs.find((x) => x.label === label) ?? vs.find((x) => x.label.includes(label) || label.includes(x.label)) ?? [...vs].sort((a, b) => a.totalRub - b.totalRub)[0];
+    // Сравниваем по смыслу метки, а не по её тексту: «дешёвый и быстрый» мог распасться на два варианта (ревью Codex).
+    const by = (f) => [...vs].sort((a, b) => f(a) - f(b))[0];
+    const v = /дешёв/.test(label) || !/быстр/.test(label) ? by((x) => x.totalRub) : by((x) => x.travelMinutes);
     return v ? { totalRub: v.totalRub } : { problem: r.problem ?? "с этими условиями поездка сейчас не собирается" };
   } catch (e) {
     return { problem: `пересборка упала: ${e.message}` };
