@@ -2573,9 +2573,15 @@ export async function runTurn({
       // null от модели — «не задано»: иначе фильтр «билеты дороже null ₽» отсеял все направления (Telegram 2026-10-26).
       if (args && typeof args === "object") args = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null));
       // «Отель у моря» — не койка в хостеле (решение автора 2026-10-27); подсказки в промпте модель не слушала. Явное
-      // privateRoomOnly: false («койка подойдёт») остаётся.
-      if (["plan_trip", "find_lodging"].includes(name) && args && args.privateRoomOnly === undefined &&
-        convo.some((m) => m.role === "user" && /отел|гостиниц/i.test(String(m.content ?? "")))) args = { ...args, privateRoomOnly: true };
+      // privateRoomOnly: false («койка подойдёт») остаётся. Смотрим последнее сообщение пользователя о жилье и слово
+      // целиком: «хотел бы» — не «отель», а «лучше хостел» после «отеля» отменяет отдельный номер (ревью Codex 2026-10-27).
+      if (["plan_trip", "find_lodging"].includes(name) && args && args.privateRoomOnly === undefined) {
+        const stay = convo
+          .filter((m) => m.role === "user")
+          .map((m) => String(m.content ?? "").toLowerCase())
+          .findLast((t) => /(^|[^а-яё])(отел|гостиниц|хостел|койк|жиль|квартир|апартамент|гостев)/.test(t));
+        if (stay && /(^|[^а-яё])(отел|гостиниц)/.test(stay) && !/(^|[^а-яё])(хостел|койк)/.test(stay)) args = { ...args, privateRoomOnly: true };
+      }
       if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
 
