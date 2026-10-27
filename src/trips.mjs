@@ -2,7 +2,7 @@
 // Решения автора 2026-10-25: «писать тулы для ИИ под разные задачи», «я бы всё поменял на тулы» — у модели
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
-import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, rateToRub, weatherFor } from "./sources.mjs";
+import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, rateToRub, routeCost, weatherFor } from "./sources.mjs";
 import * as demo from "./demo.mjs";
 import { remoteSources } from "./remote.mjs";
 
@@ -297,9 +297,13 @@ const HUB_KM = 1500;
 const HUB_LIMIT = 6;
 const ARRIVAL_KM = 300;
 const ARRIVAL_LIMIT = 6;
-// ponytail: запас на пересадку согласованным правилом не задан — 3 ч до рейса, 2 ч после; ждать в узле — не дольше суток.
-const BEFORE_FLIGHT_MIN = 180;
-const AFTER_FLIGHT_MIN = 120;
+// Запас на пересадку — от доезда и паспортного контроля (решение автора 2026-10-27): после международного прилёта — час
+// на паспортный контроль, дальше — дорога от аэропорта до города по OSRM. До рейса — дорога до аэропорта и регистрация с
+// досмотром: 2 ч на внутренний, 3 ч на международный (умолчание по сторонним статьям — у перевозчиков не проверено;
+// спросить автора). После внутреннего прилёта — 30 мин на выход и багаж (умолчание). Ждать в узле — не дольше суток.
+const CHECK_IN_MIN = { domestic: 120, international: 180 };
+const AFTER_LANDING_MIN = { domestic: 30, international: 60 };
+const TRANSFER_FALLBACK_MIN = 60;
 const MAX_WAIT_MIN = 24 * 60;
 
 const sameCity = (a, b) => String(a ?? "").trim().toLowerCase().replace(/ё/g, "е") === String(b ?? "").trim().toLowerCase().replace(/ё/g, "е");
@@ -398,20 +402,52 @@ async function viaHubs(p, deps, { legs, days, party, returnDate, stayNights, noN
   const side = (c, s) => (c.back.bundledWith ? (rub(c.out) + rub(c.back)) / 2 : rub(c[s]));
   const base = (s) => Math.min(Infinity, ...direct.map((c) => side(c, s)));
   const hours = (iso, h) => Date.parse(iso) + h * 60_000;
+  // Страна и центр города — один раз на город; доезд центр ↔ аэропорт — один раз на пару (OSRM).
+  const cityInfo = new Map([[p.from, Promise.resolve(home)]]);
+  const info = (name) => (cityInfo.has(name) ? cityInfo.get(name) : cityInfo.set(name, deps.findCity(name)).get(name));
+  const transfers = new Map();
+  // toAirport: до рейса — центр → аэропорт, после прилёта — аэропорт → центр (односторонние улицы; ревью Codex 2026-10-27).
+  const transfer = (city, code, toAirport) => {
+    const key = `${city}|${code}|${toAirport}`;
+    if (!transfers.has(key)) {
+      transfers.set(key, (async () => {
+        const [c, airport] = await Promise.all([info(city), code && deps.airportCoordinates ? deps.airportCoordinates(code) : null]);
+        const center = typeof c?.coordinates?.lat === "number" ? [c.coordinates.lon, c.coordinates.lat] : null;
+        if (!center || !Array.isArray(airport)) return TRANSFER_FALLBACK_MIN;
+        const r = await (deps.routeCost ?? routeCost)({ from: toAirport ? center : airport, to: toAirport ? airport : center, tariff: { base: 0, includedKm: 0, includedMin: 0, perKm: 0, perMin: 0 } });
+        return Number.isFinite(r?.minutes) ? Math.round(r.minutes) : TRANSFER_FALLBACK_MIN;
+      })());
+    }
+    return transfers.get(key);
+  };
+  // Международный — города рейса в разных странах; страна неизвестна — считаем международным: запас больше, а не меньше.
+  const international = async (a, b) => {
+    const [x, y] = await Promise.all([info(a), info(b)]);
+    return !x?.countryCode || !y?.countryCode || x.countryCode !== y.countryCode;
+  };
   // Цепочка start → [a] → рейс a → b → [end]: наземный доезд до узла вылета и от узла прилёта.
   const chainVia = async (start, end, a, b, flight, component) => {
     const fDay = flight.departAt.slice(0, 10);
     const aDay = flight.arriveAt.slice(0, 10);
+    const kind = (await international(a, b)) ? "international" : "domestic";
+    const before = sameCity(a, start) ? 0 : CHECK_IN_MIN[kind] + (await transfer(a, flight.departureAirport, true));
     const pre = sameCity(a, start)
       ? null
-      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -BEFORE_FLIGHT_MIN)] });
+      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -before)] });
     if (!sameCity(a, start) && !pre) return { why: `${start} → ${a}: наземного доезда к рейсу ${flight.departAt.slice(11, 16)} ${dmy(fDay)} с ценой нет` };
+    // После прилёта — только если доезд к рейсу нашёлся: иначе OSRM спрашивать незачем.
+    const after = sameCity(b, end) ? 0 : AFTER_LANDING_MIN[kind] + (await transfer(b, flight.arrivalAirport, false));
     const post = sameCity(b, end)
       ? null
-      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, AFTER_FLIGHT_MIN), hours(flight.arriveAt, MAX_WAIT_MIN)] });
+      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, after), hours(flight.arriveAt, MAX_WAIT_MIN)] });
     if (!sameCity(b, end) && !post) return { why: `${b} → ${end}: наземной дороги после прилёта ${flight.arriveAt.slice(11, 16)} ${dmy(aDay)} с ценой нет` };
     const via = [pre && a, post && b].filter(Boolean);
-    return { offer: chainOffer([pre, flight, post].filter(Boolean).map(party), component, via) };
+    const offer = chainOffer([pre, flight, post].filter(Boolean).map(party), component, via);
+    const why = [
+      pre && `к рейсу заложено ${hoursOf(before)}: дорога до аэропорта и ${hoursOf(CHECK_IN_MIN[kind])} на ${kind === "international" ? "международный рейс" : "регистрацию и досмотр"}`,
+      post && `после прилёта — ${hoursOf(after)}: ${kind === "international" ? "час на паспортный контроль" : `${hoursOf(AFTER_LANDING_MIN[kind])} на выход и багаж`} и дорога до вокзала`,
+    ].filter(Boolean);
+    return { offer: { ...offer, note: `${offer.note}; ${why.join("; ")}` } };
   };
   const pairsOf = (froms, tos, skip) => froms.flatMap((x) => tos.map((y) => [x, y])).filter(([x, y]) => !(sameCity(x, skip[0]) && sameCity(y, skip[1])));
   // Две самые дешёвые цепочки в одну сторону на день: сначала рейс дешевле прямой дороги, потом доезд.
