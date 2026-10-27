@@ -1736,7 +1736,8 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 1. Вытащи из сообщения параметры: откуда; куда или «любая другая страна»; дата или окно выезда; на сколько ночей или дата
 возвращения; сколько взрослых; дети и их возраст (children, childrenAges); животные (withPets); багаж; отдельный номер;
 бесплатная отмена, завтрак; лимиты бюджета; окна времени; цель поездки; приоритет; гражданство (passport), если названо.
-«С ребёнком» — это children: 1.
+«С ребёнком» — это children: 1. «Отель», «гостиница», «номер» — это privateRoomOnly: true: койка в хостеле — не отель
+(решение автора 2026-10-27); про жильё не сказано — не ставь, отдельный номер код предложит сам.
 2. Если не хватает того, без чего поездку не собрать (откуда, когда, на сколько), — задай один вопрос через ask_user.
 Примерный срок — это уже «когда» (решение автора 2026-10-27): «на новогодние праздники» — выезд 30.12–02.01 (без города —
 suggest_destinations: departure — 30.12, departureUntil — 02.01). «В ноябре», «в начале декабря», «в конце месяца» при названном
@@ -2571,6 +2572,10 @@ export async function runTurn({
       }
       // null от модели — «не задано»: иначе фильтр «билеты дороже null ₽» отсеял все направления (Telegram 2026-10-26).
       if (args && typeof args === "object") args = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null));
+      // «Отель у моря» — не койка в хостеле (решение автора 2026-10-27); подсказки в промпте модель не слушала. Явное
+      // privateRoomOnly: false («койка подойдёт») остаётся.
+      if (["plan_trip", "find_lodging"].includes(name) && args && args.privateRoomOnly === undefined &&
+        convo.some((m) => m.role === "user" && /отел|гостиниц/i.test(String(m.content ?? "")))) args = { ...args, privateRoomOnly: true };
       if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
 
