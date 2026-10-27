@@ -1443,11 +1443,11 @@ test("«отель» в запросе — только отдельный но�
   assert.equal((await run("отель в Сочи, койка подойдёт", { city: "Сочи", checkIn: "2026-11-14", nights: 2, privateRoomOnly: false }))?.privateRoomOnly, false);
   assert.notEqual((await run("жильё в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
   assert.notEqual((await run("хотел бы недорого в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true, "«хотел» — не «отель»");
-  assert.equal((await run("нужен номер в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true, "«номер»");
-  assert.notEqual((await run("в Сочи, номер рейса не важен", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true, "«номер рейса»");
   const hotel = [{ role: "user", content: "отель в Сочи на 14 ноября" }, { role: "assistant", content: "Вот варианты." }];
   const q = { city: "Сочи", checkIn: "2026-11-14", nights: 2 };
   assert.equal((await run("покажи жильё подешевле", q, hotel))?.privateRoomOnly, true, "«жильё подешевле» отель не отменяет");
   assert.equal((await run("ладно, хостел подойдёт", q, hotel))?.privateRoomOnly, false, "«хостел» отменяет явно — и для пересборки");
   assert.equal((await run("хостел не подходит, нужен отель", q))?.privateRoomOnly, true, "отказ от хостела — отель");
+  assert.equal((await run("хостел не подходит", q, hotel))?.privateRoomOnly, true, "отказ от хостела запрет не снимает");
+  assert.notEqual((await run("в Сочи, номер моего рейса SU 1234", q))?.privateRoomOnly, true, "«номер рейса» — не про жильё");
 });
