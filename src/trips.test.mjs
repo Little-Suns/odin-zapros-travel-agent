@@ -547,7 +547,7 @@ test("rentalLinks: только с RENTALS=on; Россия — Суточно.�
 
 test("planTrip: стыковка через узлы (П1) — поезд до Казани, рейс в Шанхай, поезд в Ханчжоу дешевле прямого; доезд в сумме", async () => {
   // По поездке автора: Екатеринбург → Ханчжоу прямым ≈ 65 тыс. ₽, через Казань и Шанхай — ≈ 41 тыс. ₽ плюс поезда.
-  const plane = (id, c, from, to, dep, arr, amount) => leg(id, c, from, to, dep, arr, amount, "только ручная кладь");
+  const plane = (id, c, from, to, dep, arr, amount) => ({ ...leg(id, c, from, to, dep, arr, amount, "только ручная кладь"), departureAirport: "DEP", arrivalAirport: "ARR" });
   const flights = {
     "Екатеринбург|Ханчжоу|2026-12-01": plane("direct_out", "transport_out", "Екатеринбург", "Ханчжоу", "2026-12-01T10:00:00+05:00", "2026-12-01T22:00:00+08:00", 65000),
     "Казань|Шанхай|2026-12-01": plane("kzn_sha", "transport_out", "Казань", "Шанхай", "2026-12-01T20:00:00+03:00", "2026-12-02T09:00:00+08:00", 41000),
@@ -584,6 +584,14 @@ test("planTrip: стыковка через узлы (П1) — поезд до �
   // Пересадка меньше часа — ошибка состыковки.
   const tight = { ...cheap, out: { ...cheap.out, legs: [cheap.out.legs[0], { ...cheap.out.legs[1], departAt: "2026-12-01T13:30:00+03:00" }, cheap.out.legs[2]] } };
   assert.match(checkConnections(tight).errors.join("; "), /меньше часа/);
+  // Запас после международного прилёта (решение автора 2026-10-27): час на паспортный контроль + дорога до вокзала по OSRM.
+  trains["Шанхай|Ханчжоу|2026-12-02"] = { ...trains["Шанхай|Ханчжоу|2026-12-02"], departAt: "2026-12-02T10:45:00+08:00", arriveAt: "2026-12-02T11:45:00+08:00" };
+  const withRoad = (min) => ({ ...deps, airportCoordinates: async () => [121.8, 31.14], routeCost: async () => ({ minutes: min }) });
+  const roomy = await planTrip({ from: "Екатеринбург", to: "Ханчжоу", dateFrom: "2026-12-01", stayNights: 6 }, withRoad(40));
+  assert.ok(roomy.variants.some((v) => v.out.legs?.at(-1).id === "sha_hgh"), "1 ч 45 мин после прилёта ≥ 60 + 40 мин — успевает");
+  assert.match(roomy.variants.find((v) => v.out.legs).out.note, /час на паспортный контроль/);
+  const tight2 = await planTrip({ from: "Екатеринбург", to: "Ханчжоу", dateFrom: "2026-12-01", stayNights: 6 }, withRoad(60));
+  assert.ok(!tight2.variants.some((v) => v.out.legs?.at(-1).id === "sha_hgh"), "60 + 60 мин — на поезд через 1 ч 45 мин не успеть");
   // Поезд к рейсу — только накануне выезда, раньше окна: такую цепочку не берём.
   const early = trains["Екатеринбург|Казань|2026-12-01"];
   delete trains["Екатеринбург|Казань|2026-12-01"];
