@@ -2,7 +2,7 @@
 // Сервис не запущен или упал — ответ данными с причиной, агент не падает и не выдумывает.
 export const REMOTE_NAMES = [
   "findCity", "airportCoordinates", "liveFlights", "liveRoundTrips", "liveSchedule", "liveScheduleAbroad", "liveLodging",
-  "liveTaxi", "cheapDestinations", "nearestForeignCities", "liveChinaTrains", "liveEuropeTrains", "visaFor", "partnerLinks",
+  "liveTaxi", "cheapDestinations", "nearestForeignCities", "liveChinaTrains", "liveEuropeTrains", "visaFor", "partnerLinks", "airportCitiesNear",
 ];
 // У этих источников «нет ответа» — null, а не объект с причиной: так их читают вызывающие.
 const NULL_ON_FAIL = new Set(["airportCoordinates", "visaFor"]);

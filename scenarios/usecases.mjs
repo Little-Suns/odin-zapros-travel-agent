@@ -267,6 +267,37 @@ export const CASES = [
       const plan = turns.slice(1).flatMap((t) => t.calls).find((c) => c.name === "plan_trip" && ok(c));
       return [!plan && "после «лучше в среду» нет удачного plan_trip", plan && new Date(plan.args.dateFrom).getUTCDay() !== 3 && `выезд ${plan.args.dateFrom} — не среда`];
     },
+  },  {
+    id: "tver-not-tel-aviv",
+    why: "Telegram 2026-10-27: подсказка городов на «Тверь» отдала Тель-Авив — билеты в Израиль к хостелу в Твери",
+    messages: ["еду из екатеринбурга один, хочу в тверь в ближайшее время, на 2 ночи"],
+    expect: (turns) => {
+      const legs = turns.flatMap((t) => t.calls).filter((c) => c.name === "plan_trip").map((c) => c.result?.summary ?? "").join("\n");
+      return [/Тель-Авив|\(IL\)/.test(legs) && "дорога в Израиль вместо Твери"];
+    },
+  },
+  {
+    id: "small-town-sysert",
+    why: "Telegram 2026-10-27: «Сысерть», «Верхняя Пышма» — «не нашёл город»: подсказка знает только города с аэропортами",
+    messages: ["хочу в сысерть из москвы на 2 дня, выезд через неделю, один"],
+    expect: (turns) => {
+      const calls = turns.flatMap((t) => t.calls).filter((c) => c.name === "plan_trip");
+      return [calls.length > 0 && calls.every((c) => /Не нашёл город/.test(c.result?.summary ?? "")) && "город не найден"];
+    },
+  },
+  {
+    id: "ekb-hangzhou-via-hubs",
+    why: "правило П1, next-steps задача 4 (решение автора 2026-10-27 — обязательно): прямой ≈ 65 тыс. ₽, через Казань и Шанхай дешевле",
+    messages: ["Из Екатеринбурга в Ханчжоу на неделю в начале декабря, один, как можно дешевле"],
+    expect: (turns) => {
+      const plan = turns.flatMap((t) => t.calls).find((c) => c.name === "plan_trip" && ok(c));
+      const pkg = turns.find((t) => t.package)?.package;
+      return [
+        !plan && "нет удачного plan_trip",
+        plan && !/через узл/.test(plan.result.summary ?? "") && "ни одного варианта через узлы",
+        pkg && parts(pkg, "transport_out").length < 2 && "в пакете дорога туда одной частью",
+      ];
+    },
   },
 ];
 

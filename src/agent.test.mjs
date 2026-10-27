@@ -1387,6 +1387,9 @@ test("коды вариантов: без суммы рядом — заменя
   assert.equal(withoutCodes("Самый дешёвый — 57 780 ₽ [ABCDEF-1]"), "Самый дешёвый — 57 780 ₽", "сумма перед кодом — не дублируем");
   assert.match(withoutCodes("дешёвый [ABCDEF-1]\nбыстрый [ABCDEF-2] — 74 567 ₽"), /^дешёвый 57\s?780 ₽\nбыстрый — 74 567 ₽$/, "чужая сумма на другой строке не считается");
   assert.match(withoutCodes("Самый дешёвый — 50 000 ₽, быстрый [ABCDEF-2]?"), /быстрый 74\s?567 ₽\?$/, "чужая сумма рядом — не своя");
+  assert.equal(withoutCodes("Цены не найдены — см. https://example.com/schedule. Можно изменить дату."), "Цены не найдены. Можно изменить дату.", "выдуманный адрес — убираем");
+  assert.equal(withoutCodes("Расписание: [здесь](https://example.com/x), а билеты — https://rasp.rzd.ru/"), "Расписание: здесь, а билеты — https://rasp.rzd.ru/", "свою ссылку модели при сбое — оставляем");
+  assert.equal(withoutCodes('Смотри <a href="https://example.com/schedule">расписание</a>.'), "Смотри расписание.", "и в HTML-ссылке");
   assert.equal(withoutCodes('Отель — <a href="https://ostrovok.ru/hotel/x/?dates=31.10.2026&guests=2">ссылка</a>'), "Отель — [ссылка](https://ostrovok.ru/hotel/x/?dates=31.10.2026&guests=2)");
 });
 

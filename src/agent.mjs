@@ -13,7 +13,7 @@
 import { searchOffers, priceRub } from "./snapshot.mjs";
 import { pricePackage, comparePackages } from "./pricing.mjs";
 import { DAY_MS, departureBoard, isIsoDate, nearbyDates, PLACE_GOALS, placesForGoal, routeCost } from "./sources.mjs";
-import { aviasalesForParty, checkConnections, findTickets, SOURCES, planMove, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
+import { aviasalesForParty, checkConnections, findTickets, legsOf, viaText, SOURCES, planMove, planTrip, suggestDestinations, WARM_SEA_LABEL } from "./trips.mjs";
 
 // Защита от зацикливания, а не норма. Цель PRD «полный пакет не больше чем за 3 уточнения» мерит прогон
 // (scenarios/eval.mjs). Жёсткий запрет на четвёртый вопрос заставлял агента угадывать там, где по правилам
@@ -942,7 +942,9 @@ const signed = (n, fmt) => (n === 0 ? "без изменений" : `${n > 0 ? "
 
 // Варианты для пользователя — построчно, из тех же полей, что видит модель; длинные названия укорочены, полные — в карточке.
 function variantsText(variants, diff) {
-  const leg = (o) => `${o.title.split(";")[0]} — ${rubText(o.price.amount)}`;
+  const one1 = (o) => `${o.title.split(";")[0]} — ${rubText(o.price.amount)}`;
+  // Стыковка через узлы — сумма и каждая часть по порядку.
+  const leg = (o) => (o.legs ? `${viaText(o.via)}, вместе ${rubText(o.price.amount)}: ${o.legs.map(one1).join("; затем ")}` : one1(o));
   // «Отель, адрес, город — номер» → «Отель — номер»; без адреса заголовок уже «Отель — номер». Условия — как у модели.
   const stay = (l) => {
     const [head, ...room] = l.title.split(" — ");
@@ -966,7 +968,7 @@ function variantsText(variants, diff) {
       v.risks?.length && `Риски: ${v.risks.join("; ")}.`,
     ].filter(Boolean).join("\n");
   // Демо-режим: рейсы и поезда — из записи недели сбора, отели — из OpenStreetMap с ценами модели; так и говорим.
-  const demo = variants.some((v) => [v.out, v.back, v.lodging].some((o) => o?.demo));
+  const demo = variants.some((v) => [...legsOf(v.out), ...legsOf(v.back), v.lodging].some((o) => o?.demo));
   const tail = demo
     ? "Это демо-данные: рейсы и поезда — по ценам кэша на неделю сбора, отели настоящие, их цены и условия смоделированы. Ссылки в карточке ведут к источникам."
     : "Цены живые и примерные — перед покупкой проверьте по ссылкам в карточке.";
@@ -1089,7 +1091,8 @@ export async function planTripTool(args, deps, sessionId = null) {
       "Напиши одну-две фразы: что выбрать при каком приоритете, и спроси, оформить ли. " +
       "Если в «Важно» есть вопрос — задай его через ask_user и повтори plan_trip с ответом. " +
       "Код варианта в [квадратных скобках] пользователю не показывай; решит оформить — book_trip с этим кодом",
-    package: packageOf([first.out, first.back, first.lodging, ...(first.moreStays ?? []), first.localTransport, first.dayPlan]),
+    // Стыковка — каждой ногой отдельно: у каждой своя цена, ссылка и время проверки.
+    package: packageOf([...legsOf(first.out), ...legsOf(first.back), first.lodging, ...(first.moreStays ?? []), first.localTransport, first.dayPlan]),
   };
 }
 
@@ -1212,8 +1215,9 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
     `Заказ ${number} оформлен — это имитация: оплаты нет, брони у поставщиков не созданы. Купить можно по ссылкам ниже.`,
     replaced ? `Заменяет заказ ${replaced.number} — он отменён (имитация).` : null,
     `Путешественники: ${people.map((t) => `${t.name.trim()} (${ruDay(t.birthDate)})`).join(", ")}.`,
-    line("Туда", v.out, perSeat(v.out)),
-    line("Обратно", v.back, perSeat(v.back)),
+    // Стыковка — по строке на часть: покупать каждую отдельно.
+    ...legsOf(v.out).map((o, i, all) => line(all.length > 1 ? `Туда, часть ${i + 1} из ${all.length}` : "Туда", o, perSeat(o))),
+    ...legsOf(v.back).map((o, i, all) => line(all.length > 1 ? `Обратно, часть ${i + 1} из ${all.length}` : "Обратно", o, perSeat(o))),
     line("Жильё", v.lodging),
     ...(v.moreStays ?? []).map((l) => line(`Жильё с ${ruDay(l.priceCovers.checkIn)}`, l)),
     v.localTransport ? `Доезд: ${v.localTransport.title} — ${rubText(v.localTransport.price.amount)}, ориентировочно.` : null,
@@ -2138,9 +2142,12 @@ const TOOL_PROGRESS = {
 
 // Код варианта нужен модели для book_trip и пересборки, пользователю — нет. Репетиция 2026-10-27: «самый дешёвый – [4U6RQW-1]
 // или самый быстрый – [4U6RQW-2]?» после вырезания кодов показал пустые места. Рядом нет суммы — код заменяем суммой варианта.
+// Заведомо выдуманные адреса (зарезервированные домены RFC 2606) — убираем: на сбое Расписаний модель написала
+// «см. https://example.com/schedule» (прод 2026-10-27). Свои ссылки модели при сбое источника автор разрешил — их не трогаем.
+const FAKE_URL = /\[([^\]]*)\]\((https?:\/\/(?:[\w-]+\.)*(?:example\.(?:com|net|org)|[\w-]+\.(?:test|example|invalid)|localhost)(?:[/:?#][^)\s]*)?)\)|\s*(?:—\s*)?(?:см\.\s*)?https?:\/\/(?:[\w-]+\.)*(?:example\.(?:com|net|org)|[\w-]+\.(?:test|example|invalid)|localhost)(?:[/:?#][^\s)]*)?/gi;
 export function withoutCodes(text) {
   // HTML-ссылку модели — в [текст](адрес): веб экранирует теги, Telegram шлёт без parse_mode (живой прогон 2026-10-27).
-  return String(text).replace(/<a\s+href="(https?:\/\/[^"]+)"[^>]*>([^<]*)<\/a>/gi, "[$2]($1)").replace(/ ?\[([A-Z2-9]{6}-\d+)\]/g, (all, code, at, whole) => {
+  return String(text).replace(/<a\s+href="(https?:\/\/[^"]+)"[^>]*>([^<]*)<\/a>/gi, "[$2]($1)").replace(FAKE_URL, (all, label) => label ?? all.match(/[.,;!?]+$/)?.[0] ?? "").replace(/ ?\[([A-Z2-9]{6}-\d+)\]/g, (all, code, at, whole) => {
     const v = trips.get(`variant:${code}`);
     // Рядом уже стоит сумма этого варианта (до или после кода, в пределах строки) — код просто убираем.
     const before = whole.slice(Math.max(0, at - 24), at).split(/[\]\n]/).at(-1);

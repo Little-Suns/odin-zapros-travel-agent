@@ -8,7 +8,7 @@ import * as live from "./live.mjs";
 // Только то, что агент вызывает как источник; служебные функции live.mjs наружу не торчат.
 export const SOURCE_NAMES = [
   "findCity", "airportCoordinates", "liveFlights", "liveRoundTrips", "liveSchedule", "liveScheduleAbroad", "liveLodging",
-  "liveTaxi", "cheapDestinations", "nearestForeignCities", "liveChinaTrains", "liveEuropeTrains", "visaFor", "partnerLinks",
+  "liveTaxi", "cheapDestinations", "nearestForeignCities", "liveChinaTrains", "liveEuropeTrains", "visaFor", "partnerLinks", "airportCitiesNear",
 ];
 const MAX_BODY = 64 * 1024;
 
