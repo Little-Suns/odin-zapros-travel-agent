@@ -764,6 +764,7 @@ export async function planMove(p = {}, deps = SOURCES) {
   if (tickets.ask || tickets.problem) return tickets;
   const out = tickets.outs[0];
   if (!out) return { problem: "дороги с ценой нет", say: `Дороги туда с ценой на ${tickets.days.join(", ")} нет.`, checked: tickets.checked };
+  // ponytail: «быстрее» — среди восьми самых дешёвых, что отдаёт findTickets; это подсказка рядом с самым дешёвым, а не выбор.
   const fastest = [...tickets.outs].sort((a, b) => minutes(a) - minutes(b))[0];
   let budget = null;
   if (p.maxLodgingTotal) {
@@ -772,7 +773,11 @@ export async function planMove(p = {}, deps = SOURCES) {
     budget = { ...p.maxLodgingTotal, rub: Math.round(p.maxLodgingTotal.amount * fx.rate), fx };
   }
   const travelers = (p.guests ?? 1) + (p.childrenAges ?? []).length;
-  const checkIn = out.arriveAt.slice(0, 10);
+  // С8, как в plan_trip: прилёт до 06:00 — жильё с вечера накануне только с согласия пользователя (nightBefore), иначе
+  // спрашиваем, а не оставляем без номера до заселения (ревью Codex 2026-10-27).
+  const arrival = out.arriveAt.slice(0, 10);
+  const early = Number(out.arriveAt.slice(11, 13)) < 6;
+  const checkIn = early && p.nightBefore === true ? new Date(Date.parse(arrival) - DAY_MS).toISOString().slice(0, 10) : arrival;
   const found = await deps.liveLodging({
     city: p.to, checkIn, nights, guests: p.guests ?? 1, childrenAges: p.childrenAges ?? [], privateRoomOnly: p.privateRoomOnly === true,
     withPets: p.withPets === true, freeCancellation: p.freeCancellation === true, breakfast: p.breakfast === true,
@@ -787,6 +792,7 @@ export async function planMove(p = {}, deps = SOURCES) {
   const lodgingFailed = Boolean(found.problem) && !/пуста/.test(found.problem);
   const lodging = priced.find((o) => !budget || rub(o) <= budget.rub) ?? null;
   const notes = [];
+  if (early && p.nightBefore === undefined) notes.push(`прибытие в ${out.arriveAt.slice(11, 16)} — бронировать ли жильё с вечера накануне? Без этого до заселения номера нет (повтори plan_move с nightBefore)`);
   if (shifted) notes.push(`на ${dmy(p.dateFrom)} дороги с ценой нет — взят ближайший день, ${dmy(out.departAt.slice(0, 10))}`);
   const checked = [...tickets.checked];
   if (!lodging) {
@@ -815,7 +821,8 @@ export async function planMove(p = {}, deps = SOURCES) {
 export function rentalLinks({ city, countryCode, checkIn, nights, guests = 1 }, env = process.env) {
   if (env.RENTALS !== "on" || !city || !ISO_DAY.test(checkIn ?? "")) return [];
   const checkOut = new Date(Date.parse(checkIn) + nights * DAY_MS).toISOString().slice(0, 10);
-  if (countryCode === "RU") {
+  // Страна неизвестна (жильё не загрузилось) — обе ссылки, а не угаданная (ревью Codex 2026-10-27).
+  if (countryCode === "RU" || !countryCode) {
     const search = `https://sutochno.ru/front/searchapp/search?${new URLSearchParams({ term: city, occupied: `${checkIn};${checkOut}`, guests_adults: String(guests) })}`;
     let url = search;
     try {
@@ -827,8 +834,13 @@ export function rentalLinks({ city, countryCode, checkIn, nights, guests = 1 }, 
     } catch {
       // нет партнёрской ссылки — обычная
     }
-    return [{ name: "Суточно.ру", url }];
+    if (countryCode === "RU") return [{ name: "Суточно.ру", url }];
+    return [{ name: "Суточно.ру (по России)", url }, booking(city, checkIn, checkOut, guests)];
   }
+  return [booking(city, checkIn, checkOut, guests)];
+}
+
+function booking(city, checkIn, checkOut, guests) {
   const q = new URLSearchParams({ ss: city, checkin: checkIn, checkout: checkOut, group_adults: String(guests), no_rooms: "1", nflt: "ht_id=201" });
-  return [{ name: "Booking", url: `https://www.booking.com/searchresults.ru.html?${q}` }];
+  return { name: "Booking", url: `https://www.booking.com/searchresults.ru.html?${q}` };
 }

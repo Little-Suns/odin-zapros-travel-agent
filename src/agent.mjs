@@ -1917,6 +1917,7 @@ export const TASK_TOOLS = [
           dateFrom: { type: "string", description: "Самый ранний день выезда, YYYY-MM-DD" },
           dateTo: { type: "string", description: "Самый поздний день выезда, YYYY-MM-DD, не дальше трёх дней от dateFrom" },
           nights: { type: "integer", minimum: 1, maximum: 30, description: "Сколько ночей жилья с дня прибытия; «на месяц» — 30" },
+          nightBefore: { type: "boolean", description: "Прибытие до 06:00 — жильё с вечера накануне; только по ответу пользователя" },
           guests: { type: "integer", minimum: 1, maximum: 6, description: "Взрослых" },
           childrenAges: { type: "array", items: { type: "integer", minimum: 0, maximum: 17 }, description: "Возраст каждого ребёнка" },
           transport: { type: "array", items: { type: "string", enum: ["plane", "train", "bus"] }, description: "Чем можно ехать" },

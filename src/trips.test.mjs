@@ -512,6 +512,13 @@ test("planMove: переезд — дорога только туда, жиль�
   assert.equal(r.budget.rub, 50000);
   assert.equal(asked[0].nights, 30);
   assert.equal(asked[0].checkIn, r.out.arriveAt.slice(0, 10), "жильё с дня прибытия");
+  const early = { ...deps, liveSchedule: async (x) => ({ offers: x.from === "Ташкент" ? [{ ...(await deps.liveSchedule(x)).offers[0], departAt: "2026-09-14T22:00:00+05:00", arriveAt: "2026-09-15T04:30:00+05:00" }] : [] }) };
+  asked.length = 0;
+  const e1 = await planMove({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", nights: 10 }, early);
+  assert.match(e1.notes.join("; "), /прибытие в 04:30 — бронировать ли жильё с вечера накануне/);
+  assert.equal(asked.at(-1).checkIn, "2026-09-15");
+  await planMove({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", nights: 10, nightBefore: true }, early);
+  assert.equal(asked.at(-1).checkIn, "2026-09-14", "с ночи накануне");
   assert.equal(r.totalRub, r.out.price.amount + 40000);
   const tight = await planMove({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", privateRoomOnly: true, maxLodgingTotal: { amount: 100, currency: "USD" } }, deps);
   assert.equal(tight.lodging, null);
@@ -532,6 +539,7 @@ test("rentalLinks: только с RENTALS=on; Россия — Суточно.�
   const [partner] = rentalLinks(q, { RENTALS: "on", RENTALS_SUTOCHNO_LINK: "https://tp.media/r?marker=123&trs=9&p=1&u=https%3A%2F%2Fsutochno.ru" });
   assert.equal(new URL(partner.url).searchParams.get("marker"), "123");
   assert.equal(new URL(partner.url).searchParams.get("u"), plain.url, "в u — поиск с городом и датами");
+  assert.deepEqual(rentalLinks({ ...q, countryCode: undefined }, { RENTALS: "on" }).map((x) => x.name), ["Суточно.ру (по России)", "Booking"], "страна неизвестна — обе");
   const [abroad] = rentalLinks({ ...q, city: "Белград", countryCode: "RS" }, { RENTALS: "on" });
   assert.equal(abroad.name, "Booking");
   assert.match(abroad.url, /ss=%D0%91.*checkin=2026-11-10&checkout=2026-12-10&group_adults=1&no_rooms=1&nflt=ht_id%3D201$/);
