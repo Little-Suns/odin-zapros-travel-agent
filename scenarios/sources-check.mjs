@@ -5,7 +5,10 @@
 // Не обходим капчу и защиту от ботов: капча — сбой с причиной, без повтора.
 //
 //   node --env-file=.env scenarios/sources-check.mjs     — таблица; код выхода 1 при сбое
-// При сбое и заданных TELEGRAM_API_KEY и SOURCES_ALERT_CHAT_ID — уведомление в этот чат.
+// При заданных TELEGRAM_API_KEY и SOURCES_ALERT_CHAT_ID — уведомление в этот чат, только когда набор сломанных источников
+// изменился: сломалось или починилось (решение автора 2026-10-27: пока Расписания на лимите, раз в 3 часа одно и то же — шум).
+// Прошлое состояние — data/sources-check.json (на проде — том app-data).
+import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { remoteSources } from "../src/remote.mjs";
 import { rateToRub, routeCost, weatherFor } from "../src/sources.mjs";
 
@@ -88,9 +91,22 @@ if (import.meta.main) {
   console.log(`проверка источников ${at} UTC`);
   for (const r of rows) console.log(`${r.ok ? "ок  " : "сбой"} · ${r.name.padEnd(18)} · ${String(r.seconds).padStart(5)} с${r.why ? ` · ${r.why}` : ""}`);
   const bad = rows.filter((r) => !r.ok);
+  const stateFile = new URL("../data/sources-check.json", import.meta.url);
+  // Нет файла или он повреждён — считаем, что раньше всё работало: проверка восстановится сама (ревью Codex).
+  const before = await readFile(stateFile, "utf8").then((t) => { try { return JSON.parse(t).bad ?? []; } catch { return []; } }, () => []);
+  const now = bad.map((r) => r.name);
+  const broke = bad.filter((r) => !before.includes(r.name));
+  const fixed = before.filter((n) => !now.includes(n));
+  // Состояние запоминаем, только если уведомление ушло или слать некуда: иначе следующий запуск повторит попытку.
+  const remember = () => mkdir(new URL("../data/", import.meta.url), { recursive: true }).then(() => writeFile(stateFile, JSON.stringify({ at, bad: now })));
   const { TELEGRAM_API_KEY: token, SOURCES_ALERT_CHAT_ID: chat } = process.env;
-  if (bad.length > 0 && token && chat) {
-    const text = `Сбой источников ${at} UTC:\n${bad.map((r) => `• ${r.name}: ${r.why}`).join("\n")}`;
+  if ((broke.length > 0 || fixed.length > 0) && token && chat) {
+    const text = [
+      `Источники, ${at} UTC.`,
+      broke.length > 0 && `Сломалось:\n${broke.map((r) => `• ${r.name}: ${r.why}`).join("\n")}`,
+      fixed.length > 0 && `Починилось: ${fixed.join(", ")}.`,
+      bad.length > broke.length && `Всё ещё сбоит: ${bad.filter((r) => before.includes(r.name)).map((r) => r.name).join(", ")}.`,
+    ].filter(Boolean).join("\n");
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -98,6 +114,7 @@ if (import.meta.main) {
       signal: AbortSignal.timeout(15_000),
     }).catch((e) => ({ ok: false, status: e.message }));
     console.log(res.ok ? "уведомление отправлено" : `уведомление не ушло: ${res.status}`);
-  }
+    if (res.ok) await remember();
+  } else await remember();
   process.exitCode = bad.length > 0 ? 1 : 0;
 }

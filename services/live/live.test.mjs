@@ -707,4 +707,10 @@ test("raspGet: ключ на лимите (429) откладывается, за
   process.env.YANDEX_RASP_API_KEY = "отозванный,рабочий";
   globalThis.fetch = async (url) => (String(url).includes("apikey=%D0%BE") ? new Response("{}", { status: 403 }) : new Response(JSON.stringify({ code: "c2" }), { status: 200 }));
   assert.equal((await raspGet("/nearest_settlement/?lat=5&lng=6")).json.code, "c2", "отозванный ключ (403) — следующий");
+  // Удачный ответ — из памяти, без запроса, со временем получения (решение автора 2026-10-27: беречь лимит).
+  let calls = 0;
+  globalThis.fetch = async () => (calls += 1, new Response(JSON.stringify({ code: "новый" }), { status: 200 }));
+  const again = await raspGet("/nearest_settlement/?lat=5&lng=6");
+  assert.deepEqual([again.json.code, calls], ["c2", 0]);
+  assert.match(again.fetchedAt, /^\d{4}-\d{2}-\d{2}T/);
 });

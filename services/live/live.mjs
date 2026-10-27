@@ -532,14 +532,34 @@ export async function trainTariffsFromPage({ fromCode, toCode, date }) {
 const RASP_REST_MS = 3_600_000;
 const raspResting = new Map();
 export const raspKeys = (env = process.env) => String(env.YANDEX_RASP_API_KEY ?? "").split(",").map((k) => k.trim()).filter(Boolean);
+// Удачные ответы запоминаем на 3 часа (решение автора 2026-10-27: беречь лимит прода) — вместе с моментом получения:
+// по нему ставится время проверки предложения, а не «сейчас». ponytail: до RASP_MEMO_LIMIT записей, старые вытесняются.
+const RASP_MEMO_MS = 3 * 3_600_000;
+const RASP_MEMO_LIMIT = 2000;
+const raspMemo = new Map();
 export async function raspGet(pathAndQuery) {
+  // Старше 3 ч — удаляем, а не просто не используем: условия Расписаний разрешают только временное хранение (п. 3.2.4).
+  // Записи по порядку вставки — с начала, пока просрочены.
+  for (const [k, v] of raspMemo) {
+    if (Date.now() - Date.parse(v.fetchedAt) < RASP_MEMO_MS) break;
+    raspMemo.delete(k);
+  }
+  const hit = raspMemo.get(pathAndQuery);
+  if (hit) return hit;
   const keys = raspKeys();
   for (const key of keys) {
     // Проверяем перед каждой попыткой: параллельный запрос мог только что получить 429 на этом ключе (ревью Codex).
     if (raspResting.get(key) > Date.now()) continue;
     const r = await getJson(`${RASP_URL}${pathAndQuery}&apikey=${encodeURIComponent(key)}`);
     // 401 и 403 — ключ отозван или неверен: тоже не повод бросать поиск, пока есть другие.
-    if (!/HTTP (401|403|429)\b/.test(r.problem ?? "")) return r;
+    if (!/HTTP (401|403|429)\b/.test(r.problem ?? "")) {
+      if (r.problem) return r;
+      const got = { ...r, fetchedAt: new Date().toISOString() };
+      raspMemo.delete(pathAndQuery);
+      raspMemo.set(pathAndQuery, got);
+      if (raspMemo.size > RASP_MEMO_LIMIT) raspMemo.delete(raspMemo.keys().next().value);
+      return got;
+    }
     raspResting.set(key, Date.now() + RASP_REST_MS);
   }
   return { problem: `HTTP 429 — все ключи Расписаний на лимите (${keys.length})` };
@@ -587,7 +607,8 @@ export async function liveSchedule(
   const r = await raspGet(`/search/?from=${a.code}&to=${b.code}&date=${date}${types}&limit=100&lang=ru_RU&format=json&show_systems=express`);
   if (r.problem) return { problem: `расписание: ${r.problem}`, say: "Живое расписание не ответило." };
 
-  const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
+  // Из памяти raspGet — время получения ответа, а не «сейчас»: время проверки в карточке должно быть честным.
+  const checkedAt = `${(r.fetchedAt ?? new Date().toISOString()).slice(0, 19)}Z`;
   const sourceUrl = `https://rasp.yandex.ru/search/?fromId=${a.code}&toId=${b.code}&when=${date}`;
   // Варианты с пересадкой приходят без нитки (thread) — ponytail: берём только прямые, пересадки добавить при нужде.
   const segments = (r.json?.segments ?? []).filter((s) => s?.thread && typeof s.departure === "string" && typeof s.arrival === "string");
