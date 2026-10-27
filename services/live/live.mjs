@@ -526,15 +526,34 @@ export async function trainTariffsFromPage({ fromCode, toCode, date }) {
   }
 }
 
+// Ключи Расписаний — списком через запятую в YANDEX_RASP_API_KEY (решение автора 2026-10-27): лимит — 500 запросов в
+// сутки, исчерпанный ключ отвечает 429 («Ключ не активен») и блокирует весь аккаунт, поэтому ключи — с разных аккаунтов.
+// Ключ с 429 откладываем на час и тут же повторяем запрос со следующим; на лимите все — сбой с причиной, а не «поездов нет».
+const RASP_REST_MS = 3_600_000;
+const raspResting = new Map();
+export const raspKeys = (env = process.env) => String(env.YANDEX_RASP_API_KEY ?? "").split(",").map((k) => k.trim()).filter(Boolean);
+export async function raspGet(pathAndQuery) {
+  const keys = raspKeys();
+  for (const key of keys) {
+    // Проверяем перед каждой попыткой: параллельный запрос мог только что получить 429 на этом ключе (ревью Codex).
+    if (raspResting.get(key) > Date.now()) continue;
+    const r = await getJson(`${RASP_URL}${pathAndQuery}&apikey=${encodeURIComponent(key)}`);
+    // 401 и 403 — ключ отозван или неверен: тоже не повод бросать поиск, пока есть другие.
+    if (!/HTTP (401|403|429)\b/.test(r.problem ?? "")) return r;
+    raspResting.set(key, Date.now() + RASP_REST_MS);
+  }
+  return { problem: `HTTP 429 — все ключи Расписаний на лимите (${keys.length})` };
+}
+
 // Код города в Расписаниях — по координатам из автоподсказки Travelpayouts. Коды запоминаем на процесс:
 // у ключа дневной лимит запросов, а на каждый поиск уходило по два лишних.
 const raspCodes = new Map();
-async function raspCity(city, key) {
+async function raspCity(city) {
   const { lat, lon } = city.coordinates ?? {};
   if (typeof lat !== "number" || typeof lon !== "number") return { problem: `у города «${city.name}» нет координат`, notFound: true };
   const cached = raspCodes.get(`${lat},${lon}`);
   if (cached) return { code: cached };
-  const r = await getJson(`${RASP_URL}/nearest_settlement/?apikey=${key}&lat=${lat}&lng=${lon}&distance=30&lang=ru_RU&format=json`);
+  const r = await raspGet(`/nearest_settlement/?lat=${lat}&lng=${lon}&distance=30&lang=ru_RU&format=json`);
   if (r.problem) return { problem: `Расписания не ответили на поиск города «${city.name}»: ${r.problem}` };
   if (!r.json?.code) return { problem: `Расписания не нашли город «${city.name}»`, notFound: true };
   raspCodes.set(`${lat},${lon}`, r.json.code);
@@ -550,8 +569,7 @@ export async function liveSchedule(
   { from, to, date, component = "transport_out", transport = "any" } = {},
   { trainTariffs = trainTariffsFromPage, tutu = tutuTrainPrices, now = Date.now() } = {},
 ) {
-  const key = process.env.YANDEX_RASP_API_KEY;
-  if (!key) return { problem: "нет YANDEX_RASP_API_KEY в переменных окружения", say: "Живое расписание сейчас недоступно." };
+  if (raspKeys().length === 0) return { problem: "нет YANDEX_RASP_API_KEY в переменных окружения", say: "Живое расписание сейчас недоступно." };
   if (typeof from !== "string" || !from.trim() || typeof to !== "string" || !to.trim()) {
     return { problem: "from/to — нужны города отправления и назначения", say: "Не понял, откуда и куда ехать." };
   }
@@ -560,13 +578,13 @@ export async function liveSchedule(
   const [origin, destination] = await Promise.all([findCity(from), findCity(to)]);
   if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
   if (destination.problem) return { problem: destination.problem, say: citySay(destination, to) };
-  const [a, b] = await Promise.all([raspCity(origin, key), raspCity(destination, key)]);
+  const [a, b] = await Promise.all([raspCity(origin), raspCity(destination)]);
   // Репетиция 2026-10-27: HTTP 429 (лимит ключа) выдавался за «город неизвестен», и агент говорил, что поездов нет.
   const failed = [a, b].find((x) => x.problem);
   if (failed) return { problem: failed.problem, say: failed.notFound ? "Расписания не знают один из городов." : "Расписания поездов сейчас не отвечают — повтори позже; это не значит, что поездов нет." };
 
   const types = transport === "any" ? "" : `&transport_types=${transport}`;
-  const r = await getJson(`${RASP_URL}/search/?apikey=${key}&from=${a.code}&to=${b.code}&date=${date}${types}&limit=100&lang=ru_RU&format=json&show_systems=express`);
+  const r = await raspGet(`/search/?from=${a.code}&to=${b.code}&date=${date}${types}&limit=100&lang=ru_RU&format=json&show_systems=express`);
   if (r.problem) return { problem: `расписание: ${r.problem}`, say: "Живое расписание не ответило." };
 
   const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;
