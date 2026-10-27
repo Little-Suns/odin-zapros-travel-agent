@@ -297,6 +297,7 @@ await test("пакет попутчикам, календарь, слежени�
   const ok = await watch({ userId: tg, chatId: 7, shareId });
   assert.equal(ok.status, 200);
   assert.deepEqual(await ok.json(), { ok: true, totalRub: 30000 });
+  assert.equal((await watch({ userId: tg, chatId: 7, shareId })).status, 200, "повторное нажатие — та же подписка");
 
   // Проверка раз в сутки: сразу после подписки не пересобирает; через сутки — пишет только при снижении.
   const sent = [];
@@ -317,6 +318,7 @@ await test("пакет попутчикам, календарь, слежени�
   assert.match(sent[0].text, /30\s000 ₽ → 28\s500 ₽/);
   await checkWatches(deps(Date.now() + 76 * 3_600_000));
   assert.equal(sent.length, 1, "та же цена — повторно не пишем");
+  assert.equal((await (await watch({ userId: tg, chatId: 7, shareId })).json()).totalRub, 28500, "повторная подписка не сбрасывает минимум");
 
   const stats = await (await fetch(`${base}/stats`)).text();
   assert.match(stats, /Открыли ссылку на пакет<\/td><td>1</);

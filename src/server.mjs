@@ -709,7 +709,10 @@ async function handleWatchRequest(req, res) {
   if (!share.watch) return sendJson(res, 400, { error: { code: "invalid_request", message: "За этим пакетом следить нельзя — только за поездкой под ключ." } });
   if (Date.parse(share.watch.departAt) < Date.now()) return sendJson(res, 400, { error: { code: "invalid_request", message: "Поездка уже началась — следить не за чем." } });
   const key = `watch:${body.shareId}|${account.id}`;
-  if (!tripStore.get(key) && countWatchesStmt.get(account.id, account.id).n >= WATCHES_PER_ACCOUNT) {
+  // Повторное нажатие — та же подписка: минимум и время проверки не сбрасываем, иначе то же снижение пришло бы дважды.
+  const existing = tripStore.get(key);
+  if (existing) return sendJson(res, 200, { ok: true, totalRub: existing.lowRub });
+  if (countWatchesStmt.get(account.id, account.id).n >= WATCHES_PER_ACCOUNT) {
     return sendJson(res, 429, { error: { code: "too_many_requests", message: `Слежу не больше чем за ${WATCHES_PER_ACCOUNT} поездками — отпишитесь от старой, начав новую.` } });
   }
   tripStore.set(key, { sessionId: share.sessionId, chatId: body.chatId, shareId: body.shareId, ...share.watch, lowRub: share.watch.totalRub, checkedAt: Date.now() });
@@ -720,6 +723,7 @@ async function handleWatchRequest(req, res) {
 // Раз в час — подписки, не проверенные сутки, по одной: пересборка поездки тяжёлая (живой Chrome), ядро у прода одно.
 // Пишем только при снижении итога ниже прежнего минимума (решение автора 2026-10-27: любое снижение, раз в сутки).
 const WATCH_EVERY_MS = 24 * 3_600_000;
+const WATCH_RETRY_MS = 3 * 3_600_000;
 let watching = false;
 export async function checkWatches({ recheck = recheckPrice, notify = telegramSend, now = Date.now } = {}) {
   if (watching) return;
@@ -745,8 +749,15 @@ export async function checkWatches({ recheck = recheckPrice, notify = telegramSe
         const sent = await notify(w.chatId, `📉 Поездка подешевела: ${rubText(w.lowRub)} → ${rubText(r.totalRub)} (−${rubText(w.lowRub - r.totalRub)}), ${checkedText(new Date(now()).toISOString())}.\n` +
           `Это «${w.label}» на тех же условиях. Напишите «собери поездку заново» — покажу новый пакет со ссылками.`);
         if (!sent) continue; // Telegram не принял — ничего не записываем: через час проверим и напишем снова (ревью Codex)
-      } else if (r.problem) console.error(`слежение ${key}: ${r.problem}`);
+      }
       if (!tripStore.get(key)) continue; // пока ждали Telegram, подписку стёрли («забудь») — не воскрешаем
+      if (typeof r.totalRub !== "number") {
+        // Источник сбоил — повтор через 3 ч, а не через сутки: поездка может начаться раньше. Не каждый час: маршрут,
+        // который не собирается совсем, гонял бы Chrome без конца (ревью Codex 2026-10-27).
+        console.error(`слежение ${key}: ${r.problem}`);
+        tripStore.set(key, { ...w, checkedAt: now() - WATCH_EVERY_MS + WATCH_RETRY_MS });
+        continue;
+      }
       tripStore.set(key, { ...w, lowRub: lower ? r.totalRub : w.lowRub, checkedAt: now() });
     }
   } catch (e) {
