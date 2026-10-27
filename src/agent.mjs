@@ -1825,6 +1825,7 @@ export const TASK_TOOLS = [
           freeCancellation: { type: "boolean", description: "Нужна бесплатная отмена" },
           breakfast: { type: "boolean", description: "Нужен завтрак" },
           privateRoomOnly: { type: "boolean", description: "Жильё только отдельным номером" },
+          maxDistanceKm: { type: "number", minimum: 0, description: "Жильё не дальше этого расстояния от центра, км («в центре» — 3)" },
           maxLodgingPerNightRub: { type: "number", minimum: 0, description: "Лимит на жильё за ночь, ₽" },
           maxTransportRub: { type: "number", minimum: 0, description: "Лимит на дорогу туда и обратно, ₽" },
           maxTotalRub: { type: "number", minimum: 0, description: "Общий лимит поездки, ₽" },
@@ -2337,6 +2338,28 @@ function offWeekend(name, args, convo, now = Date.now()) {
   };
 }
 
+// Билеты, потом «а отель?» — это поездка целиком, а не два отдельных ответа (прод 2026-10-27: после find_tickets модель
+// искала жильё отдельно, и билеты с отелем пришлось просить прямо). Сказал «только отель», «билеты уже есть» — не мешаем.
+function halfTrip(name, args, convo) {
+  const other = { find_lodging: "find_tickets", find_tickets: "find_lodging" }[name];
+  if (!other) return undefined;
+  const last = convo.findLastIndex((m) => m.role === "user");
+  const text = String(convo[last]?.content ?? "").toLowerCase();
+  if (/только|отдельно|без (билет|дорог|жиль|отел)|уже (есть|куплен)|есть билет|купил/.test(text)) return undefined;
+  // В одну сторону и переезд plan_trip не собирает — он всегда с обратной дорогой (Telegram 2026-10-27, Белград).
+  const said = convo.filter((m) => m.role === "user").map((m) => String(m.content ?? "").toLowerCase()).join(" ");
+  if (/в одну сторону|без обратн|обратн[а-яё]* (билет[а-яё]* )?не (нужен|надо)|переезж|переезд|остат[ья]ся/.test(said)) return undefined;
+  const ok = (m, tool) => m.role === "tool" && String(m.name ?? "").split("<|")[0] === tool && /"status":"ok"/.test(String(m.content ?? ""));
+  const before = convo.slice(0, last);
+  const lastPlan = before.findLastIndex((m) => ok(m, "plan_trip"));
+  if (!before.slice(lastPlan + 1).some((m) => ok(m, other))) return undefined;
+  return {
+    status: "error",
+    summary: `Пользователь уже смотрел ${other === "find_tickets" ? "билеты" : "жильё"}, теперь спрашивает ${name === "find_lodging" ? "жильё" : "билеты"} — это поездка целиком`,
+    next: "Вызови plan_trip с теми же from, to, датами, ночами и условиями жилья (отдельный номер, расстояние, завтрак), что уже звучали, и покажи пакет: дорога и жильё вместе",
+  };
+}
+
 // Путешественников за пользователя не выдумываем (живой прогон 2026-10-27: на «как удобнее» модель сама вписала
 // «Иван Иванов, 1990-01-01»). Путешественник принимается, только если в сообщениях пользователя перед его датой
 // рождения (дд.мм.гггг, дд.мм.гг, ГГГГ-ММ-ДД, «12 марта 1990») и после предыдущей даты есть каждое слово имени — целиком
@@ -2581,14 +2604,14 @@ export async function runTurn({
         const room = /(^|[^а-яё])(отел|гостиниц)/;
         const bed = /(^|[^а-яё])(хостел|койк)/;
         const refused = /(^|[^а-яё])(не|без)\s+([а-яё]+\s+)?(хостел|койк)|(хостел|койк)[а-яё]*\s+(нам\s+|мне\s+)?не\s/;
-        const agreed = /(хостел|койк)[^.!?]{0,20}(подойд|можно|сойд|норм|ок\b)|(подойд|можно|сойд)[^.!?]{0,20}(хостел|койк)/;
+        const agreed = /(хостел|койк)[^.!?]{0,20}(подойд|можно|сойд|норм|ок\b)|(подойд|можно|сойд|хочу|лучше|давай|возьм)[^.!?]{0,20}(хостел|койк)|(^|[^а-яё])(не|без)\s+([а-яё]+\s+)?(отел|гостиниц)|(отел|гостиниц)[а-яё]*\s+не\s/;
         const last = convo
           .filter((m) => m.role === "user")
           .map((m) => String(m.content ?? "").toLowerCase())
           .findLast((t) => room.test(t) || bed.test(t));
         if (last && (room.test(last) || refused.test(last)) && !(agreed.test(last) && !refused.test(last))) args = { ...args, privateRoomOnly: true };
       }
-      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo);
+      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo) ?? halfTrip(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
 
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,
