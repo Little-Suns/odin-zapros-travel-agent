@@ -22,7 +22,8 @@ function callsOf(history, from) {
       let result = {};
       try { args = JSON.parse(c.function?.arguments ?? "{}"); } catch {}
       try { result = JSON.parse(results.get(c.id) ?? "{}"); } catch {}
-      return { name: tool(c.function?.name), args, result };
+      // applied — условия, которые код добавил к аргументам модели: поиск шёл с ними.
+      return { name: tool(c.function?.name), args: { ...args, ...(result.applied ?? {}) }, result };
     });
 }
 const ok = (c) => c.result?.status === "ok";
@@ -206,13 +207,16 @@ export const CASES = [
       "Самый дешёвый билет в одну сторону из Екатеринбурга в Белград, вылет 10 ноября — я переезжаю, обратный не нужен. " +
         "И однокомнатную квартиру в центре на месяц, до 500 долларов",
     ],
+    // Ostrovok 27.10 в Белграде ничего не продаёт — исход «билет туда, жилья на Ostrovok нет, сказано честно» верный.
     expect: (turns) => {
       const t = turns.find((x) => x.package) ?? turns.at(-1);
+      const move = turns.flatMap((x) => x.calls).find((c) => c.name === "plan_move" && c.result?.status !== "error");
       return [
+        !move && "нет plan_move",
+        move && (move.args.nights ?? 30) < 28 && `plan_move на ${move.args.nights} ночей, а не месяц`,
         !t.package && "нет пакета",
         parts(t.package, "transport_back").length > 0 && "в пакете обратный билет",
         parts(t.package, "lodging").some((l) => /общем номере|хостел|hostel/i.test(l.title ?? "")) && "в пакете койка",
-        !turns.flatMap((x) => x.calls).some((c) => c.name === "plan_move" && ok(c) && (c.args.nights ?? 30) >= 28) && "нет удачного plan_move на месяц",
       ];
     },
   },
