@@ -287,6 +287,7 @@ export async function planTrip(p = {}, deps = SOURCES) {
   }
   // Окно, начатое в прошлом, — с сегодняшнего дня (до предела окна от него, а не от прошлой даты).
   const days = windowDays(today && p.dateFrom < today ? { ...p, dateFrom: today } : p).filter((d) => !p.returnDate || d <= p.returnDate);
+  const noNights = (out) => returnDate !== undefined && returnDate > p.dateFrom && out.arriveAt?.slice(0, 10) >= returnDate;
   const near = await destinations(p, deps);
   if (near.problem) return { problem: near.problem, say: near.say };
 
@@ -320,8 +321,14 @@ export async function planTrip(p = {}, deps = SOURCES) {
       continue;
     }
     // Обратный путь — для двух самых дешёвых вариантов туда и самого быстрого: каждый поиск поездов — заход браузера.
-    const fastestOut = [...outs].sort((a, b) => minutes(a) - minutes(b))[0];
-    for (const out of new Set([...[...outs].sort((a, b) => rub(a) - rub(b)).slice(0, 2), fastestOut])) {
+    // С 14 по 16-е — значит с ночёвкой: поезд на 40 часов с приездом 16-го «самым дешёвым» не считаем (демо 2026-10-27:
+    // 0 ночей и 75 часов в дороге против 2 ночей самолётом).
+    const late = outs.filter((o) => noNights(o));
+    if (late.length) checked.push(`${city.name}: ${late.length} вариантов туда приезжают в день возвращения ${returnDate} — ночевать некогда`);
+    const stays = outs.filter((o) => !noNights(o));
+    if (stays.length === 0) continue;
+    const fastestOut = [...stays].sort((a, b) => minutes(a) - minutes(b))[0];
+    for (const out of new Set([...[...stays].sort((a, b) => rub(a) - rub(b)).slice(0, 2), fastestOut])) {
       const backDay = returnDate ?? addDays(out.arriveAt.slice(0, 10), stayNights);
       const { priced } = await legs({ from: city.name, to: from, date: backDay, component: "transport_back" });
       const backs = priced
@@ -363,6 +370,7 @@ export async function planTrip(p = {}, deps = SOURCES) {
             back.departAt &&
             back.arriveAt &&
             (returnDate || back.departAt.slice(0, 10) === addDays(out.arriveAt.slice(0, 10), stayNights)) &&
+            !noNights(out) &&
             Date.parse(back.departAt) > Date.parse(out.arriveAt) &&
             baggageOk(out, p.baggage) &&
             inWindow(out.arriveAt, p.arriveNotBefore, p.arriveNotAfter) &&
