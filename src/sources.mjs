@@ -566,3 +566,31 @@ export async function weatherFor({ points, dateFrom, dateTo, only } = {}, { toda
   if (results.every(failed)) return { problem: (air ?? sea)[0].problem, say: "Сервис погоды сейчас не ответил." };
   return { results, sourceUrl: "https://open-meteo.com/", checkedAt: new Date().toISOString() };
 }
+
+// Курс валюты к рублю по правилу С6: ЦБ РФ на сегодня плюс 3% за конвертацию. Источник — официальный XML ЦБ
+// (проверено 2026-10-27: USD 80,4909 ₽, есть RSD, UZS, KZT; кодировка windows-1251, ключ не нужен). Курс за день кэшируем.
+const CBR_URL = "https://www.cbr.ru/scripts/XML_daily.asp";
+const CBR_MARKUP = 1.03;
+let cbrDay = null;
+export async function rateToRub(currency, { fetchImpl = fetch, today = new Date().toISOString().slice(0, 10) } = {}) {
+  const code = String(currency ?? "").trim().toUpperCase();
+  if (code === "RUB") return { rate: 1, cbr: 1, code };
+  if (!/^[A-Z]{3}$/.test(code)) return { problem: `валюта «${currency}» — нужен трёхбуквенный код (USD, EUR)`, say: "Не понял валюту бюджета." };
+  if (cbrDay?.day !== today) {
+    try {
+      const res = await fetchImpl(CBR_URL, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) return { problem: `ЦБ ответил ${res.status}`, say: "Курс ЦБ сейчас недоступен — повтори позже." };
+      const xml = new TextDecoder("windows-1251").decode(await res.arrayBuffer());
+      const rates = new Map();
+      for (const [, c, nominal, value] of xml.matchAll(/<CharCode>([A-Z]{3})<\/CharCode><Nominal>(\d+)<\/Nominal><Name>[^<]*<\/Name><Value>([\d,]+)<\/Value>/g)) {
+        rates.set(c, Number(value.replace(",", ".")) / Number(nominal));
+      }
+      cbrDay = { day: today, date: xml.match(/ValCurs Date="([\d.]+)"/)?.[1] ?? null, rates };
+    } catch (e) {
+      return { problem: `ЦБ: ${String(e.message).split("\n")[0]}`, say: "Курс ЦБ сейчас недоступен — повтори позже." };
+    }
+  }
+  const cbr = cbrDay.rates.get(code);
+  if (!cbr) return { problem: `у ЦБ нет курса ${code}`, say: `Курса ${code} у ЦБ нет — назови бюджет в рублях, долларах или евро.` };
+  return { rate: cbr * CBR_MARKUP, cbr, code, date: cbrDay.date, sourceUrl: CBR_URL };
+}

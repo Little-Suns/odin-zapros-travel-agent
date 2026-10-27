@@ -782,6 +782,9 @@ export async function liveLodging(
     stars = null, beachDistance = null, pool = false, allInclusive = false,
     // «Лес и баня» (просьба автора 2026-10-27): has_spa — отметка выдачи Ostrovok «SPA», в неё входят сауна и баня.
     spa = false,
+    // Квартиры и апартаменты — вкладка выдачи «Апартаменты и квартиры» (type_tab=aparts): на месяц в Казани 2 181 вариант,
+    // студия от 41 726 ₽ за 30 ночей (проверено в браузере 2026-10-27) — для переезда, а не вкладка «Отели».
+    apartments = false,
   } = {},
   { serp = serpFromPage } = {},
 ) {
@@ -805,8 +808,8 @@ export async function liveLodging(
   // (у них «nobedding») — проверено живьём; фильтр по названию номера ниже остаётся страховкой.
   const searchUrl =
     `${OSTROVOK}/hotel/${region.slug}/?dates=${ruDate(checkIn)}-${ruDate(checkOut)}&guests=${guestsParam(guests, childrenAges)}` +
-    `&sort=price.asc&type_tab=hotels&cur=RUB` +
-    (privateRoomOnly ? "&bedding_types=single.double" : "") +
+    `&sort=price.asc&type_tab=${apartments ? "aparts" : "hotels"}&cur=RUB` +
+    (privateRoomOnly && !apartments ? "&bedding_types=single.double" : "") +
     // «Можно с животными» и завтрак — фильтрами самой выдачи: она отдаёт 20 самых дешёвых отелей, и без фильтра у собаки
     // 7 из 20, а с завтраком — 0 из 20; с фильтром — 20 из 20 (Сочи, 2026-10-26). Имя параметра — meal_types, не meals.
     // ponytail: бесплатную отмену адресом задать не удалось (4 варианта имени не применились) — отбираем по тарифам ниже.
@@ -820,7 +823,9 @@ export async function liveLodging(
   if (!got.problem && !got.serp?.hotels?.length) got = await serp(searchUrl);
   if (got.problem) return { problem: got.problem, say: "Не получилось загрузить выдачу жилья Ostrovok." };
   if (!got.serp?.hotels?.length) {
-    return { problem: "выдача Ostrovok пуста дважды", say: "Ostrovok не показал ни одного отеля — так бывает и при сбое выдачи; повтори позже или ослабь условия", searchUrl };
+    // region — и при пустой выдаче: по стране агент решает, куда дать ссылку на аренду (Сербия, Турция 2026-10-27: Ostrovok
+    // сам пишет «нет свободных отелей»).
+    return { problem: "выдача Ostrovok пуста дважды", say: "Ostrovok не показал ни одного отеля — так бывает и при сбое выдачи; повтори позже или ослабь условия", searchUrl, region };
   }
 
   const checkedAt = `${new Date().toISOString().slice(0, 19)}Z`;

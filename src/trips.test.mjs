@@ -1,7 +1,7 @@
 // Самопроверка сборки поездки на подменённых источниках — без сети и браузера.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aviasalesForParty, segmentsOf, checkConnections, explainVariant, findTickets, planTrip, suggestDestinations } from "./trips.mjs";
+import { aviasalesForParty, segmentsOf, checkConnections, explainVariant, findTickets, planMove, planTrip, rentalLinks, suggestDestinations } from "./trips.mjs";
 
 // Вид транспорта: у фейковых самолётов есть багаж в тарифе, у поездов — нет; этим и различаем.
 const leg = (id, component, from, to, departAt, arriveAt, amount, baggage) => ({
@@ -492,4 +492,43 @@ test("planTrip: «не дальше N км» доходит до поиска ж
   deps.liveLodging = async (q) => (asked.push(q), lodging(q));
   await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2, maxDistanceKm: 3 }, deps);
   assert.ok(asked.length > 0 && asked.every((q) => q.maxDistanceKm === 3), JSON.stringify(asked));
+});
+
+test("planMove: переезд — дорога только туда, жильё на срок, бюджет в долларах переводит код (Telegram 2026-10-27)", async () => {
+  const { deps } = fakeSources();
+  const asked = [];
+  deps.liveLodging = async (q) => (asked.push(q), {
+    offers: [
+      { id: "bed", component: "lodging", title: "Хостел — кровать в общем номере", price: { amount: 9000, currency: "RUB" }, privateRoom: false },
+      { id: "flat", component: "lodging", title: "Апартаменты в центре", price: { amount: 40000, currency: "RUB" }, privateRoom: true },
+      { id: "lux", component: "lodging", title: "Люкс", price: { amount: 90000, currency: "RUB" }, privateRoom: true },
+    ].filter((o) => !q.privateRoomOnly || o.privateRoom),
+  });
+  deps.rateToRub = async (c) => (c === "USD" ? { rate: 100, cbr: 97, code: "USD", date: "27.10.2026" } : { problem: "нет курса", say: "нет курса" });
+  const r = await planMove({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", nights: 30, privateRoomOnly: true, maxLodgingTotal: { amount: 500, currency: "USD" } }, deps);
+  assert.equal(r.problem, undefined, r.say);
+  assert.equal(r.out.component, "transport_out");
+  assert.equal(r.lodging.id, "flat", "дешевле бюджета 50 000 ₽ и отдельный");
+  assert.equal(r.budget.rub, 50000);
+  assert.equal(asked[0].nights, 30);
+  assert.equal(asked[0].checkIn, r.out.arriveAt.slice(0, 10), "жильё с дня прибытия");
+  assert.equal(r.totalRub, r.out.price.amount + 40000);
+  const tight = await planMove({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", privateRoomOnly: true, maxLodgingTotal: { amount: 100, currency: "USD" } }, deps);
+  assert.equal(tight.lodging, null);
+  assert.match(tight.checked.join("; "), /дороже бюджета 10000 ₽/);
+  assert.match((await planMove({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", nights: 45 }, deps)).problem, /до 30|1 до 30/);
+});
+
+test("rentalLinks: только с RENTALS=on; Россия — Суточно.ру с партнёрской ссылкой, заграница — Booking (решение автора 2026-10-27)", () => {
+  const q = { city: "Казань", countryCode: "RU", checkIn: "2026-11-10", nights: 30, guests: 1 };
+  assert.deepEqual(rentalLinks(q, {}), [], "по умолчанию — только Ostrovok");
+  const [plain] = rentalLinks(q, { RENTALS: "on" });
+  assert.equal(plain.name, "Суточно.ру");
+  assert.match(plain.url, /^https:\/\/sutochno\.ru\/front\/searchapp\/search\?term=%D0%9A.*occupied=2026-11-10%3B2026-12-10&guests_adults=1$/);
+  const [partner] = rentalLinks(q, { RENTALS: "on", RENTALS_SUTOCHNO_LINK: "https://tp.media/r?marker=123&trs=9&p=1&u=https%3A%2F%2Fsutochno.ru" });
+  assert.equal(new URL(partner.url).searchParams.get("marker"), "123");
+  assert.equal(new URL(partner.url).searchParams.get("u"), plain.url, "в u — поиск с городом и датами");
+  const [abroad] = rentalLinks({ ...q, city: "Белград", countryCode: "RS" }, { RENTALS: "on" });
+  assert.equal(abroad.name, "Booking");
+  assert.match(abroad.url, /ss=%D0%91.*checkin=2026-11-10&checkout=2026-12-10&group_adults=1&no_rooms=1&nflt=ht_id%3D201$/);
 });

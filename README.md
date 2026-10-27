@@ -2,8 +2,9 @@
 
 Агент для планирования поездок — хакатон Ostrovok, трек «О!дин запрос». Пользователь описывает поездку одним сообщением, агент собирает пакет: дорогу туда и обратно, жильё, доезд, бюджет. У каждой части — источник, время проверки цены и ссылка «проверить сейчас».
 
+- Работающий агент: **https://odinzapros.littlesuns.ru** — живой режим (настоящие билеты, поезда и отели Ostrovok); вход — создать аккаунт на главной
+- Telegram-бот: [@ostrovok_littlesuns_bot](https://t.me/ostrovok_littlesuns_bot) — тот же агент на том же сервере
 - Видео-скринкаст: _ссылка появится до сдачи_
-- Telegram-бот: [@ostrovok_littlesuns_bot](https://t.me/ostrovok_littlesuns_bot) — работает, пока запущен сервер команды
 
 ## Быстрый старт
 
@@ -23,7 +24,7 @@ docker compose up --build
 | `/health` | `200 {"status":"ok"}` — проверка готовности |
 | `POST /message`, `GET /stream` | контракт для каналов — [`docs/backend-contract.md`](docs/backend-contract.md) |
 
-**Контейнеры.** `app` — агент и веб-чат на 8080; `live` — сервис живых источников с Google Chrome, наружу не открыт, поднимается только в живом режиме; `bot` — Telegram-бот, только по запросу: `docker compose --profile telegram up --build`. Все — `linux/amd64`, без root, с проверкой готовности; сессии SQLite — в томе `app-data`. Базы данных и кэша отдельно нет: SQLite встроен в Node 24. Ресурсы: 2 ядра и 2 ГБ памяти хватает с запасом. Демо собирается без Chrome — около минуты; первая сборка живого режима дольше: образ `live` скачивает Chrome.
+**Контейнеры.** `app` — агент и веб-чат на 8080; `live` — сервис живых источников с Google Chrome, наружу не открыт, поднимается только в живом режиме; `bot` — Telegram-бот, только по запросу: `docker compose --profile telegram up --build` (или `COMPOSE_PROFILES=live,telegram` в `.env`). Все — `linux/amd64`, без root, с проверкой готовности; сессии SQLite — в томе `app-data`. Базы данных и кэша отдельно нет: SQLite встроен в Node 24. Ресурсы: 2 ядра и 2 ГБ памяти хватает с запасом. Демо собирается без Chrome — около минуты; первая сборка живого режима дольше: образ `live` скачивает Chrome.
 
 **Данные и сидирование.** Ничего загружать не нужно: демо-база `demo/sochi.json` лежит в репозитории, таблицы SQLite создаются при старте.
 
@@ -98,6 +99,7 @@ DATA_MODE=live node --env-file=.env src/server.mjs         # агент берё
 ```bash
 for t in src/*.test.mjs services/live/*.test.mjs; do node "$t"; done   # самопроверки модулей
 node --env-file=.env scenarios/journey.mjs           # метрики ТЗ: 5 невиданных запросов до оформления
+DATA_MODE=live node --env-file=.env scenarios/usecases.mjs  # юзкейсы автора — регрессия перед каждой выкладкой
 node scenarios/validate.mjs                          # эталонные сценарии
 ```
 
