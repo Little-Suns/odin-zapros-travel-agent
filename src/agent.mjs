@@ -1737,7 +1737,8 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 возвращения; сколько взрослых; дети и их возраст (children, childrenAges); животные (withPets); багаж; отдельный номер;
 бесплатная отмена, завтрак; лимиты бюджета; окна времени; цель поездки; приоритет; гражданство (passport), если названо.
 «С ребёнком» — это children: 1. «Отель», «гостиница», «отдельный номер» — это privateRoomOnly: true: койка в хостеле — не отель
-(решение автора 2026-10-27); про жильё не сказано — не ставь, отдельный номер код предложит сам.
+(решение автора 2026-10-27); про жильё не сказано — не ставь, отдельный номер код предложит сам. Пользователь согласился
+на хостел или койку («койка подойдёт») — передай privateRoomOnly: false, и при пересборке тоже.
 2. Если не хватает того, без чего поездку не собрать (откуда, когда, на сколько), — задай один вопрос через ask_user.
 Примерный срок — это уже «когда» (решение автора 2026-10-27): «на новогодние праздники» — выезд 30.12–02.01 (без города —
 suggest_destinations: departure — 30.12, departureUntil — 02.01). «В ноябре», «в начале декабря», «в конце месяца» при названном
@@ -2572,20 +2573,20 @@ export async function runTurn({
       }
       // null от модели — «не задано»: иначе фильтр «билеты дороже null ₽» отсеял все направления (Telegram 2026-10-26).
       if (args && typeof args === "object") args = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null));
-      // «Отель у моря» — не койка в хостеле (решение автора 2026-10-27); подсказки в промпте модель не слушала. Явное
-      // privateRoomOnly от модели остаётся. По последнему сообщению пользователя о жилье: «отель», «гостиница» (слово
-      // целиком: «хотел бы» — не «отель») — отдельный номер; согласие на хостел или койку — явное false, чтобы пересборка
-      // не унаследовала прежний запрет; отказ («хостел не подходит», «без койки») запрет не снимает (ревью Codex 2026-10-27).
+      // «Отель у моря» — не койка в хостеле (решение автора 2026-10-27); подсказки в промпте модель не слушала. Код только
+      // ставит запрет и сам его не снимает: «койка подойдёт» — явное privateRoomOnly: false от модели (так в промпте).
+      // По последнему сообщению пользователя о жилье: «отель», «гостиница» (слово целиком: «хотел бы» — не «отель») или отказ
+      // от хостела — отдельный номер, если рядом нет согласия на хостел или койку (ревью Codex 2026-10-27).
       if (["plan_trip", "find_lodging"].includes(name) && args && args.privateRoomOnly === undefined) {
         const room = /(^|[^а-яё])(отел|гостиниц)/;
         const bed = /(^|[^а-яё])(хостел|койк)/;
         const refused = /(^|[^а-яё])(не|без)\s+([а-яё]+\s+)?(хостел|койк)|(хостел|койк)[а-яё]*\s+(нам\s+|мне\s+)?не\s/;
+        const agreed = /(хостел|койк)[^.!?]{0,20}(подойд|можно|сойд|норм|ок\b)|(подойд|можно|сойд)[^.!?]{0,20}(хостел|койк)/;
         const last = convo
           .filter((m) => m.role === "user")
           .map((m) => String(m.content ?? "").toLowerCase())
           .findLast((t) => room.test(t) || bed.test(t));
-        if (last && (room.test(last) || refused.test(last))) args = { ...args, privateRoomOnly: true };
-        else if (last) args = { ...args, privateRoomOnly: false };
+        if (last && (room.test(last) || refused.test(last)) && !(agreed.test(last) && !refused.test(last))) args = { ...args, privateRoomOnly: true };
       }
       if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
