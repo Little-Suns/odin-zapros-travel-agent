@@ -1715,6 +1715,16 @@ async function dispatchTool(name, args, snapshot, askUserCount, tools = TOOLS, s
       next: "Повтори вызов один раз, исправив перечисленные поля по схеме инструмента; если снова не выйдет — отвечай без него",
     };
   }
+  const intent = withIntent(name, args);
+  if (intent.result) return intent.result;
+  const result = await runTool(name, intent.args, snapshot, askUserCount, sources, sessionId);
+  // Что код добавил к аргументам модели («отель» → отдельный номер, «в центре» → 3 км, даты выходных) — в результат:
+  // модель и проверки видят, с какими условиями шёл поиск на самом деле.
+  const applied = Object.fromEntries(Object.entries(intent.args ?? {}).filter(([k, v]) => args?.[k] !== v));
+  return Object.keys(applied).length > 0 && result && typeof result === "object" ? { ...result, applied } : result;
+}
+
+async function runTool(name, args, snapshot, askUserCount, sources, sessionId) {
   switch (name) {
     case "search_offers":
       return searchOffersTool(snapshot, args);
@@ -1774,9 +1784,9 @@ export const TASK_PROMPT = `Ты — агент по подбору поездо
 1. Вытащи из сообщения параметры: откуда; куда или «любая другая страна»; дата или окно выезда; на сколько ночей или дата
 возвращения; сколько взрослых; дети и их возраст (children, childrenAges); животные (withPets); багаж; отдельный номер;
 бесплатная отмена, завтрак; лимиты бюджета; окна времени; цель поездки; приоритет; гражданство (passport), если названо.
-«С ребёнком» — это children: 1. «Отель», «гостиница», «отдельный номер» — это privateRoomOnly: true: койка в хостеле — не отель
-(решение автора 2026-10-27); про жильё не сказано — не ставь, отдельный номер код предложит сам. Пользователь согласился
-на хостел или койку («койка подойдёт») — передай privateRoomOnly: false, и при пересборке тоже.
+«С ребёнком» — это children: 1. Какое жильё просили — поле lodging: «отель», «гостиница», «отдельный номер» — hotel, койка в
+хостеле — не отель (решение автора 2026-10-27); про жильё не сказано — any, отдельный номер код предложит сам; согласился
+на хостел или койку — bed_ok, и при пересборке тоже. «В центре» — nearCenter: true. Срок — поле when.
 2. Если не хватает того, без чего поездку не собрать (откуда, когда, на сколько), — задай один вопрос через ask_user.
 Примерный срок — это уже «когда» (решение автора 2026-10-27): «на новогодние праздники» — выезд 30.12–02.01 (без города —
 suggest_destinations: departure — 30.12, departureUntil — 02.01). «В ноябре», «в начале декабря», «в конце месяца» при названном
@@ -1787,12 +1797,12 @@ suggest_destinations: departure — 30.12, departureUntil — 02.01). «В но�
 Остальное бери по умолчанию: один человек, ручная кладь, приоритет — дешевле. «Дешево», «бюджетно» — приоритет уже назван.
 Вид транспорта из запроса («только самолётом», «без поездов», «на автобусе») передавай в transport — это жёсткое условие.
 3. Поездка туда и обратно — plan_trip: жильё есть только в нём. «Билеты и отель», «на выходные», «на 10 дней» — это plan_trip,
-а не find_tickets. find_tickets — только когда просят одни билеты; find_lodging — одно жильё или жильё к уже найденным
-билетам. Спросили «а отель?» после списка направлений, не выбрав город, — спроси город через ask_user и собери plan_trip.
+а не find_tickets. find_tickets — только когда просят одни билеты; find_lodging — только жильё; жильё к уже найденным
+билетам в тот же город — поездка целиком, plan_trip. Спросили «а отель?» после списка направлений, не выбрав город, — спроси город через ask_user и собери plan_trip.
 Переезд или в одну сторону с жильём на срок («переезжаю», «обратный не нужен», «квартира на месяц») — plan_move, а не
 plan_trip: у plan_trip всегда обратная дорога и не больше 14 ночей. Бюджет на жильё в валюте («до 500 долларов») передай
 maxLodgingTotal с суммой и кодом валюты как есть — в рубли переводит код.
-«На выходные» — ближайшие суббота и воскресенье: их даты даны ниже; ночь одна, с субботы на воскресенье, если не сказано иначе. Визаран — выезд в другую
+«На выходные» — ближайшие суббота и воскресенье (when: weekend): их даты даны ниже; ночь одна, с субботы на воскресенье, если не сказано иначе. Визаран — выезд в другую
 страну и обратно: plan_trip с abroadOnly и без to. «Выехать до 17-го» — окно выезда с ближайшего дня по 16-е.
 Не знает, куда ехать («к тёплому морю», «в тёплое место», «куда-нибудь за границу») — suggest_destinations с abroadOnly, warmSea
 и maxTravelHours из запроса; город сам не придумывай. plan_trip с abroadOnly — только визаран, для отдыха он даёт Уральск и Актобе.
@@ -1810,7 +1820,8 @@ spa: true, если просят баню, сауну или SPA; maxDistanceKm 
 5. Если в результате есть «Важно: спроси…» — задай этот вопрос через ask_user и повтори вызов с ответом.
 6. Пользователь меняет условие собранной поездки («на два дня позже», «бюджет меньше», «с нами собака», «важнее быстрее»,
 «только с завтраком») — plan_trip с rebuildOf = код варианта, о котором речь (не назван — первого), и только изменённым
-условием; сдвиг дат — shiftDays, сам даты не пересчитывай. Остальные условия код возьмёт из прежнего варианта.
+условием; сдвиг дат — shiftDays, сам даты не пересчитывай. Назван другой день («лучше в среду», «с 5-го») — не shiftDays, а dateFrom
+этого дня (дата по строке «Сейчас» ниже) и when: dates. Остальные условия код возьмёт из прежнего варианта.
 6а. Хочет разное жильё под части поездки («у моря — всё включено, в городе — подешевле») — stays по порядку частей.
 7. Пользователь решил оформить («беру», «оформи первый») — book_trip с кодом этого варианта; оплаты нет, это имитация.
 8. Если ниже есть «Прошлые условия» — молча их не применяй: поездка бывает и вдвоём, и одному. Чего из них нет в запросе
@@ -1844,6 +1855,25 @@ const TRIP_WHERE = {
 // Решение автора 2026-10-26: паспорт по умолчанию — РФ; названный запоминается в памяти аккаунта.
 const PASSPORT = { type: "string", description: "Гражданство (паспорт), код ISO-2: RU, KZ, BY…; не назван — не указывай, считается RU" };
 
+// Намерения — полями: модель разбирает запрос, код исполняет (withIntent; next-steps, задача 1).
+const LODGING_KIND = {
+  type: "string",
+  enum: ["hotel", "apartment", "any", "bed_ok"],
+  description:
+    "Какое жильё просили, по всему разговору: hotel — отель, гостиницу или отдельный номер (и «хостел не подходит»); " +
+    "apartment — квартиру или апартаменты; bed_ok — согласились на хостел или койку («койка подойдёт»); " +
+    "any — про жильё ничего не сказано. «Хотел бы», «номер рейса» — не про жильё",
+};
+const NEAR_CENTER = { type: "boolean", description: "Жильё просили в центре или недалеко от центра; «центр не важен» — false" };
+const WHEN = {
+  type: "string",
+  enum: ["dates", "weekend", "month", "unknown"],
+  description:
+    "Как назван срок в последнем сообщении о нём: dates — дата, день недели, «завтра», «через неделю»; " +
+    "weekend — «на выходные» без даты (даты этих выходных подставит код); month — месяц или его часть («в ноябре», " +
+    "«в начале декабря»); unknown — срок не назван. «На выходные», потом «лучше в среду» — dates",
+};
+
 export const TASK_TOOLS = [
   {
     type: "function",
@@ -1865,8 +1895,10 @@ export const TASK_TOOLS = [
           withPets: { type: "boolean", description: "Едут с животным: «с собакой», «с котом» — только жильё, где можно с животными" },
           freeCancellation: { type: "boolean", description: "Нужна бесплатная отмена" },
           breakfast: { type: "boolean", description: "Нужен завтрак" },
-          privateRoomOnly: { type: "boolean", description: "Жильё только отдельным номером" },
-          maxDistanceKm: { type: "number", minimum: 0, description: "Жильё не дальше этого расстояния от центра, км («в центре» — 3)" },
+          lodging: LODGING_KIND,
+          nearCenter: NEAR_CENTER,
+          when: WHEN,
+          maxDistanceKm: { type: "number", minimum: 0, description: "Названный предел: жильё не дальше этого от центра, км" },
           maxLodgingPerNightRub: { type: "number", minimum: 0, description: "Лимит на жильё за ночь, ₽" },
           maxTransportRub: { type: "number", minimum: 0, description: "Лимит на дорогу туда и обратно, ₽" },
           maxTotalRub: { type: "number", minimum: 0, description: "Общий лимит поездки, ₽" },
@@ -1893,11 +1925,11 @@ export const TASK_TOOLS = [
               additionalProperties: false,
             },
           },
-          rebuildOf: { type: "string", description: "Пересборка: код варианта из [квадратных скобок], чьи условия меняются. Передай только изменённые условия, остальные код возьмёт из этого варианта" },
+          rebuildOf: { type: "string", description: "Пересборка: код варианта из [квадратных скобок], чьи условия меняются. Передай только изменённые условия, остальные код возьмёт из этого варианта; lodging и when — всегда (не менялись — any и dates)" },
           shiftDays: { type: "integer", minimum: -30, maximum: 30, description: "Пересборка: сдвинуть все даты поездки на столько дней; «на два дня позже» — 2" },
         },
         // from и dateFrom обязательны, кроме пересборки — их проверяет planTrip (checkPlace) и отвечает ошибкой-данными.
-        required: [],
+        required: ["lodging", "when"],
         additionalProperties: false,
       },
     },
@@ -1922,9 +1954,10 @@ export const TASK_TOOLS = [
           childrenAges: { type: "array", items: { type: "integer", minimum: 0, maximum: 17 }, description: "Возраст каждого ребёнка" },
           transport: { type: "array", items: { type: "string", enum: ["plane", "train", "bus"] }, description: "Чем можно ехать" },
           baggage: { type: "string", enum: ["hand", "checked"], description: "hand — хватит ручной клади, checked — нужен багаж" },
-          apartments: { type: "boolean", description: "Квартиры и апартаменты (по умолчанию); false — только если просят отель" },
-          privateRoomOnly: { type: "boolean", description: "Только отдельный номер или квартира, без кроватей в общем номере" },
-          maxDistanceKm: { type: "number", minimum: 0, description: "Жильё не дальше этого от центра, км («в центре» — 3)" },
+          lodging: { ...LODGING_KIND, description: `${LODGING_KIND.description}. По умолчанию ищутся квартиры и апартаменты` },
+          nearCenter: NEAR_CENTER,
+          when: WHEN,
+          maxDistanceKm: { type: "number", minimum: 0, description: "Названный предел: жильё не дальше этого от центра, км" },
           withPets: { type: "boolean", description: "С животными" },
           breakfast: { type: "boolean", description: "Нужен завтрак" },
           maxLodgingTotal: {
@@ -1935,7 +1968,7 @@ export const TASK_TOOLS = [
             description: "Бюджет на всё жильё за срок — как назвал пользователь, в его валюте",
           },
         },
-        required: ["from", "to", "dateFrom"],
+        required: ["from", "to", "dateFrom", "lodging", "when"],
         additionalProperties: false,
       },
     },
@@ -1953,8 +1986,12 @@ export const TASK_TOOLS = [
           guests: { type: "integer", minimum: 1, maximum: 6, description: "Число взрослых; по умолчанию 1" },
           children: { type: "integer", minimum: 0, maximum: 4, description: "Сколько детей едет, даже если возраст не назван" },
           childrenAges: { type: "array", items: { type: "integer", minimum: 0, maximum: 17 }, maxItems: 4, description: "Возраст каждого ребёнка — билет на каждого" },
+          onlyTickets: {
+            type: "boolean",
+            description: "true — пользователь прямо сказал, что жильё не нужно или уже есть («только билеты», «жильё есть»), или это переезд; иначе false",
+          },
         },
-        required: ["from", "dateFrom"],
+        required: ["from", "dateFrom", "onlyTickets"],
         additionalProperties: false,
       },
     },
@@ -1975,11 +2012,16 @@ export const TASK_TOOLS = [
           withPets: { type: "boolean", description: "Едут с животным: «с собакой», «с котом» — только жильё, где можно с животными" },
           freeCancellation: { type: "boolean", description: "Нужна бесплатная отмена" },
           breakfast: { type: "boolean", description: "Нужен завтрак" },
-          privateRoomOnly: { type: "boolean", description: "Только отдельный номер" },
-          maxDistanceKm: { type: "number", minimum: 0, description: "Не дальше этого расстояния от центра, км" },
+          lodging: LODGING_KIND,
+          nearCenter: NEAR_CENTER,
+          maxDistanceKm: { type: "number", minimum: 0, description: "Названный предел: не дальше этого расстояния от центра, км" },
+          onlyLodging: {
+            type: "boolean",
+            description: "true — пользователь прямо сказал «только отель», «билеты уже есть», или это переезд; «а отель?» после билетов — false: это поездка целиком",
+          },
           spa: { type: "boolean", description: "Нужны баня, сауна или SPA — только отели с отметкой SPA" },
         },
-        required: ["city", "checkIn", "nights"],
+        required: ["city", "checkIn", "nights", "lodging", "onlyLodging"],
         additionalProperties: false,
       },
     },
@@ -2415,45 +2457,24 @@ function unnamedCity(name, args, convo) {
   };
 }
 
-// «На выходные» без даты — эти выходные: подсказку «ближайшие выходные» модель игнорировала (живой прогон 2026-10-27:
-// во вторник взяла среду). Выезд — пятница или суббота; назвал пользователь позже дату, месяц, день недели, «завтра»
-// или срок («на неделю», «2 ночи») — не вмешиваемся.
-function offWeekend(name, args, convo, now = Date.now()) {
-  if (name !== "plan_trip" || !args?.dateFrom) return undefined;
-  // Последнее сообщение пользователя про срок: позже «завтра» отменяет прежние «выходные» (ревью Codex 2026-10-27).
-  const when = /(?<!\d)\d{1,2}[./-]\d{1,2}(?!\d)|(?<!\d)\d{4}-\d{2}-\d{2}|\d{1,2}\s*(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)|январ|феврал|март|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр|\bма[йя]\b|завтра|сегодня|следующ|через|понедельник|вторник|сред[ау]|четверг|пятниц|суббот|воскресень/;
-  // Длительность выходные не отменяет («на выходные на одну ночь»), а без них в сообщении — новая поездка («на неделю»).
-  const long = /недел|\bдн(я|ей)\b|ноч/;
-  const said = convo
-    .filter((m) => m.role === "user")
-    .map((m) => String(m.content ?? "").toLowerCase())
-    .findLast((t) => /выходн/.test(t) || when.test(t) || long.test(t));
-  if (!said || !/выходн/.test(said) || when.test(said)) return undefined;
-  const [sat] = nearestWeekend(now).match(/\d{4}-\d{2}-\d{2}/g);
-  const fri = new Date(Date.parse(sat) - 86400e3).toISOString().slice(0, 10);
-  // Окно выезда — тоже в выходных; число ночей не трогаем: «с пятницы по понедельник» — тоже выходные, а день
-  // возврата от прилёта считает plan_trip (ревью Codex 2026-10-27).
-  const today = new Date(now + 3 * 3600e3).toISOString().slice(0, 10); // по Москве, как nearestWeekend
-  if ([fri, sat].includes(args.dateFrom) && args.dateFrom >= today && (!args.dateTo || args.dateTo <= sat)) return undefined;
-  return {
-    status: "error",
-    summary: `«На выходные» — это ${nearestWeekend(now)}, а выезд ${args.dateFrom}${args.dateTo ? `–${args.dateTo}` : ""}`,
-    next: `Повтори plan_trip с dateFrom ${sat}${fri >= today ? ` (или ${fri}, если выезд вечером в пятницу)` : ""}, без dateTo; ночь одна, если пользователь не сказал иначе`,
-  };
-}
-
+// Намерения пользователя — полями инструментов, а не регулярками по тексту (next-steps, задача 1, 2026-10-27): ревью
+// Codex тринадцать заходов подряд находило формулировки, которых регулярки не знали («хотел бы» за «отель», «не хочу
+// хостел», «лучше в среду»). Запрос разбирает модель и заполняет поле, код его исполняет; служебные поля источнику не уходят.
+// lodging: «отель у моря» — не койка в хостеле (решение автора 2026-10-27); any — не ставим, отдельный номер код предложит
+// рядом с койкой сам. nearCenter — 3 км, если модель не дала своё число. when: weekend — даты этих выходных считает код:
+// подсказку в промпте модель игнорировала (во вторник брала среду). onlyLodging/onlyTickets читает halfTrip.
 // Билеты, потом «а отель?» — это поездка целиком, а не два отдельных ответа (прод 2026-10-27: после find_tickets модель
-// искала жильё отдельно, и билеты с отелем пришлось просить прямо). Сказал «только отель», «билеты уже есть» — не мешаем.
+// искала жильё отдельно, и билеты с отелем пришлось просить прямо). Признак — по вызовам, а не по тексту: удачный поиск
+// второй половины в тот же город на те же даты после последнего plan_trip. Исключение — поле модели onlyLodging/onlyTickets
+// («только отель», «билеты уже есть», переезд): поле alsoTickets модель в живом прогоне 2026-10-27 ставила false наугад.
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 function halfTrip(name, args, convo) {
   const other = { find_lodging: "find_tickets", find_tickets: "find_lodging" }[name];
-  if (!other) return undefined;
+  if (!other || args?.onlyLodging === true || args?.onlyTickets === true) return undefined;
   const last = convo.findLastIndex((m) => m.role === "user");
-  const text = String(convo[last]?.content ?? "").toLowerCase();
-  if (/только (отел|жиль|номер|квартир|билет|дорог|перел)|отдельно|без (билет|дорог|жиль|отел)|уже (есть|куплен)|есть билет|купил/.test(text)) return undefined;
   const ok = (m, tool) => m.role === "tool" && String(m.name ?? "").split("<|")[0] === tool && /"status":"ok"/.test(String(m.content ?? ""));
   const before = convo.slice(0, last);
-  const lastPlan = before.findLastIndex((m) => ok(m, "plan_trip"));
+  const lastPlan = before.findLastIndex((m) => ok(m, "plan_trip") || ok(m, "plan_move"));
   const done = before.slice(lastPlan + 1).filter((m) => ok(m, other)).map((m) => m.tool_call_id);
   // Та же поездка: город целиком («Москва» ≠ «Московская область») и заезд в датах билетов (ревью Codex 2026-10-27).
   const cityOf = (n, a) => String((n === "find_lodging" ? a?.city : a?.to) ?? "").trim().toLowerCase().replace(/ё/g, "е");
@@ -2466,22 +2487,43 @@ function halfTrip(name, args, convo) {
     const until = t.returnDate ?? new Date(Date.parse(t.dateTo ?? t.dateFrom) + 86400e3).toISOString().slice(0, 10);
     return l.checkIn >= t.dateFrom && l.checkIn <= until;
   };
-  const first = convo.findIndex((m) => done.includes(m.tool_call_id));
   const prev = before
     .flatMap((m) => m.tool_calls ?? [])
     .filter((c) => done.includes(c.id))
     .map((c) => { try { return JSON.parse(c.function?.arguments ?? "{}"); } catch { return {}; } });
   if (!prev.some((a) => cityOf(other, a) && cityOf(other, a) === cityOf(name, args) && sameDates(a))) return undefined;
-  // В одну сторону и переезд plan_trip не собирает — он всегда с обратной дорогой (Telegram 2026-10-27, Белград). Смотрим
-  // только эту поездку: с сообщения перед первым поиском.
-  const from = convo.slice(0, first).findLastIndex((m) => m.role === "user");
-  const said = convo.slice(Math.max(from, 0)).filter((m) => m.role === "user").map((m) => String(m.content ?? "").toLowerCase()).join(" ");
-  if (/в одну сторону|без обратн|обратн[а-яё]* (билет[а-яё]* )?не (нужен|надо)|переезж|переезд|остат[ья]ся/.test(said)) return undefined;
   return {
     status: "error",
     summary: `Пользователь уже смотрел ${other === "find_tickets" ? "билеты" : "жильё"}, теперь спрашивает ${name === "find_lodging" ? "жильё" : "билеты"} — это поездка целиком`,
-    next: "Вызови plan_trip с теми же from, to, датами, ночами и условиями жилья (отдельный номер, расстояние, завтрак), что уже звучали, и покажи пакет: дорога и жильё вместе",
+    next:
+      "Вызови plan_trip с теми же from, to, датами, ночами и условиями жилья (отдельный номер, расстояние, завтрак), что уже звучали, и покажи пакет: " +
+      `дорога и жильё вместе; переезд или в одну сторону — plan_move. Пользователь прямо сказал «только ${name === "find_lodging" ? "отель» или «билеты уже есть" : "билеты» или «жильё есть"}» — повтори с ${name === "find_lodging" ? "onlyLodging" : "onlyTickets"}: true`,
   };
+}
+
+export function withIntent(name, input, now = Date.now()) {
+  if (!["plan_trip", "plan_move", "find_lodging", "find_tickets"].includes(name) || !input || typeof input !== "object") return { args: input };
+  const { lodging, nearCenter, when, onlyLodging, onlyTickets, ...args } = input;
+  const room = { hotel: true, apartment: true, bed_ok: false }[lodging];
+  if (room !== undefined) args.privateRoomOnly = room;
+  // Явно и в обе стороны: пересборка «вместо квартиры — отель» и койка при переезде не должны остаться во вкладке квартир (ревью Codex).
+  if (lodging === "apartment") args.apartments = true;
+  if (lodging === "hotel" || lodging === "bed_ok") args.apartments = false;
+  if (nearCenter === true && args.maxDistanceKm === undefined) args.maxDistanceKm = 3;
+  // Пересборка дат не трогает, если модель не меняет выезд: «а на выходные?» — пересборка с dateFrom (ревью Codex 2026-10-27).
+  if (when === "weekend" && ["plan_trip", "plan_move"].includes(name) && (!args.rebuildOf || args.dateFrom !== undefined)) {
+    const [sat] = nearestWeekend(now).match(/\d{4}-\d{2}-\d{2}/g);
+    const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+    const fri = day(Date.parse(sat) - 86400e3);
+    const mon = day(Date.parse(sat) + 2 * 86400e3);
+    // Выезд — суббота, или пятница, если модель её выбрала и она ещё не прошла (по Москве, как nearestWeekend).
+    args.dateFrom = args.dateFrom === fri && fri >= day(now + 3 * 3600e3) ? fri : sat;
+    delete args.dateTo;
+    // Возврат из других выходных — не эта поездка; ночь одна, если пользователь не сказал иначе (так в промпте).
+    if (args.returnDate !== undefined && !(args.returnDate >= args.dateFrom && args.returnDate <= mon)) delete args.returnDate;
+    if (name === "plan_trip" && args.stayNights === undefined && args.returnDate === undefined) args.stayNights = 1;
+  }
+  return { args };
 }
 
 // Путешественников за пользователя не выдумываем (живой прогон 2026-10-27: на «как удобнее» модель сама вписала
@@ -2724,33 +2766,8 @@ export async function runTurn({
       }
       // null от модели — «не задано»: иначе фильтр «билеты дороже null ₽» отсеял все направления (Telegram 2026-10-26).
       if (args && typeof args === "object") args = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null));
-      const asked = args;
-      // «Отель у моря» — не койка в хостеле (решение автора 2026-10-27); подсказки в промпте модель не слушала. Код только
-      // ставит запрет и сам его не снимает: «койка подойдёт» — явное privateRoomOnly: false от модели (так в промпте).
-      // По последнему сообщению пользователя о жилье: «отель», «гостиница» (слово целиком: «хотел бы» — не «отель») или отказ
-      // от хостела — отдельный номер, если рядом нет согласия на хостел или койку (ревью Codex 2026-10-27).
-      // «В центре» — 3 км, если модель не передала предел (usecases 2026-10-27: Ташкент одним сообщением — без maxDistanceKm).
-      if (["plan_trip", "find_lodging", "plan_move"].includes(name) && args && args.maxDistanceKm === undefined) {
-        const last = convo.filter((m) => m.role === "user").map((m) => String(m.content ?? "").toLowerCase()).findLast((t) => /(^|[^а-яё])(в центре|центр[ауе]?\b|недалеко от центра|близко к центру)/.test(t) || /(^|[^а-яё])(отел|жиль|квартир|гостиниц|хостел)/.test(t));
-        if (last && /(^|[^а-яё])(в центре|недалеко от центра|близко к центру)/.test(last) && !/не (обязательно|важно)[^.!?]{0,15}центр|центр[^.!?]{0,15}не (важ|нуж|обязат)/.test(last)) args = { ...args, maxDistanceKm: 3 };
-      }
-      if (["plan_trip", "find_lodging", "plan_move"].includes(name) && args && args.privateRoomOnly === undefined) {
-        const room = /(^|[^а-яё])(отел|гостиниц)/;
-        const bed = /(^|[^а-яё])(хостел|койк)/;
-        const refused = /(^|[^а-яё])(не|без)\s+([а-яё]+\s+)?(хостел|койк)|(хостел|койк)[а-яё]*\s+(нам\s+|мне\s+)?не\s/;
-        const agreed = /(хостел|койк)[^.!?]{0,20}(подойд|можно|сойд|норм|ок\b)|(подойд|можно|сойд|хочу|лучше|давай|возьм)[^.!?]{0,20}(хостел|койк)|(^|[^а-яё])(не|без)\s+([а-яё]+\s+)?(отел|гостиниц)|(отел|гостиниц)[а-яё]*\s+не\s/;
-        const last = convo
-          .filter((m) => m.role === "user")
-          .map((m) => String(m.content ?? "").toLowerCase())
-          .findLast((t) => room.test(t) || bed.test(t));
-        if (last && (room.test(last) || refused.test(last)) && !(agreed.test(last) && !refused.test(last))) args = { ...args, privateRoomOnly: true };
-      }
-      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? offWeekend(name, args, convo) ?? halfTrip(name, args, convo);
+      if (result === undefined) result = unrequested(name, text, convo) ?? unnamedCity(name, args, convo) ?? unsaidTravelers(name, args, convo) ?? halfTrip(name, args, convo);
       if (result === undefined) result = await dispatchTool(name, args, snapshot, askUserCount, tools, sources, sessionId);
-      // Что код добавил к аргументам модели («отель» → отдельный номер, «в центре» → 3 км) — в результат: модель и
-      // проверки видят, с какими условиями шёл поиск на самом деле.
-      const applied = args && asked ? Object.fromEntries(Object.entries(args).filter(([k, v]) => asked[k] !== v)) : {};
-      if (Object.keys(applied).length > 0 && result && typeof result === "object") result = { ...result, applied };
 
       // Запоминаем последний удавшийся расчёт: именно он поедет в финальное событие,
       // иначе пользователь увидит только текст ответа без проверяемого пакета.

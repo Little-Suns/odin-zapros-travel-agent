@@ -27,6 +27,7 @@ node scenarios/eval.mjs          # прогон эталонов с метрик
 node --env-file=.env scenarios/eval.mjs --live --only id1,id2   # живой прогон только нужных сценариев
 node --env-file=.env scenarios/journey.mjs   # метрики ТЗ: 5 невиданных запросов до оформления на рабочем агенте
 DATA_MODE=live node --env-file=.env scenarios/usecases.mjs   # юзкейсы автора (прод, Telegram) — прогонять перед каждой выкладкой
+node --env-file=.env scenarios/sources-check.mjs   # живые источники отвечают и правдоподобны: таблица, код выхода 1 при сбое
 for t in src/*.test.mjs services/live/*.test.mjs; do node "$t"; done   # все самопроверки
 ```
 
