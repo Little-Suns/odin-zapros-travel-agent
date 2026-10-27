@@ -38,13 +38,67 @@ async function getJson(url, headers) {
 }
 
 // Город по-русски → код Travelpayouts и страна (проверено 2026-10-25: «Ташкент» → TAS, UZ).
+// Найденные города запоминаем на процесс: стыковки через узлы (задача 4) спрашивают десятки пар городов за ход.
+// Сбой не запоминаем — следующий вызов спросит снова. Память — на текущий fetch: тесты подменяют его своими ответами.
+const cityMemos = new WeakMap();
 export async function findCity(name) {
-  const r = await getJson(`${PLACES_URL}?term=${encodeURIComponent(name)}&locale=ru&types[]=city`);
-  if (r.problem) return { problem: `автоподсказка городов: ${r.problem}` };
-  const c = Array.isArray(r.json) ? r.json[0] : null;
-  if (!c?.code) return { problem: `город «${name}» не найден`, notFound: true };
-  return { code: c.code, name: c.name ?? name, countryCode: c.country_code ?? null, coordinates: c.coordinates ?? null };
+  if (!cityMemos.has(globalThis.fetch)) cityMemos.set(globalThis.fetch, new Map());
+  const cityMemo = cityMemos.get(globalThis.fetch);
+  const key = String(name ?? "").trim().toLowerCase();
+  // Запоминаем сам запрос, а не ответ: параллельные поиски одного города не дублируют вызовы (ревью Codex 2026-10-27).
+  if (!cityMemo.has(key)) cityMemo.set(key, resolveCity(name));
+  const found = await cityMemo.get(key);
+  if (found.problem && !found.notFound) cityMemo.delete(key);
+  return found;
 }
+
+async function resolveCity(name) {
+  const r = await getJson(`${PLACES_URL}?term=${encodeURIComponent(name)}&locale=ru&types[]=city`);
+  const c = Array.isArray(r.json) ? r.json[0] : null;
+  const tp = c?.code ? { code: c.code, name: c.name ?? name, countryCode: c.country_code ?? null, coordinates: c.coordinates ?? null } : null;
+  // Подсказка Travelpayouts знает только города с аэропортами и подбирает похожее: на «Тверь» — Тель-Авив, и агент продал
+  // билеты в Израиль к хостелу в Твери (прод 2026-10-27); Сысерть и Верхнюю Пышму не знает вовсе. Название не совпало —
+  // сверяемся с геокодером Open-Meteo: точное совпадение далеко от подсказки — это другой город, без аэропорта
+  // (code: null; рейсы к нему — через ближайший узел, viaHubs). Из одноимённых — ближайшее к подсказке: «Красная Поляна» —
+  // это и посёлок у Сочи, и село под Кировом; дальше 500 км подсказку перебивает только крупный город — «Питер» это и
+  // деревня в Пермском крае (проверено 2026-10-27).
+  let found = tp;
+  if (!tp || !sameName(tp.name, name)) {
+    const geo = await geocode(name);
+    // Сверить не с чем — подсказку с чужим названием не берём: иначе при сбое геокодера Тверь снова стала бы Тель-Авивом.
+    if (geo.problem) return { problem: `поиск города: ${r.problem ?? geo.problem}` };
+    if (geo.places.length > 0) {
+      const at = tp?.coordinates;
+      const near = typeof at?.lat === "number" ? [...geo.places].sort((a, b) => distanceKm(a.coordinates, at) - distanceKm(b.coordinates, at))[0] : null;
+      const big = geo.places[0];
+      if (!tp) found = big;
+      else if (near && distanceKm(near.coordinates, at) > 0 && distanceKm(near.coordinates, at) <= NEAR_KM) found = near;
+      else if (big.population >= BIG_CITY) found = big;
+    }
+  }
+  // Подсказка не ответила, а геокодер не знает — это сбой, а не «города нет».
+  return found ?? (r.problem ? { problem: `поиск города: ${r.problem}` } : { problem: `город «${name}» не найден`, notFound: true });
+}
+
+// «Кортина д’Ампеццо» и «Кортина-д'Ампеццо» — одно название: регистр, ё, дефис, пробел и апостроф не различаем.
+const nameKey = (s) => String(s ?? "").trim().toLowerCase().replace(/ё/g, "е").replace(/[’ʼ`´]/g, "'").replace(/[\s-]+/g, " ");
+const sameName = (a, b) => nameKey(a) === nameKey(b);
+// Геокодер Open-Meteo (без ключа; проверено 2026-10-27: Тверь, Сысерть, Верхняя Пышма — с координатами и населением):
+// только точное совпадение названия у населённого пункта; одноимённые — по населению, выбирает findCity.
+const GEO_URL = "https://geocoding-api.open-meteo.com/v1/search";
+const BIG_CITY = 100_000;
+const NEAR_KM = 500;
+async function geocode(name) {
+  const r = await getJson(`${GEO_URL}?name=${encodeURIComponent(name)}&count=10&language=ru&format=json`);
+  if (r.problem) return { problem: r.problem };
+  const places = (r.json?.results ?? [])
+    .filter((x) => sameName(x.name, name) && /^PPL/.test(x.feature_code ?? "") && typeof x.latitude === "number")
+    .sort((a, b) => (b.population ?? 0) - (a.population ?? 0))
+    .map((x) => ({ code: null, name: x.name, countryCode: x.country_code ?? null, coordinates: { lat: x.latitude, lon: x.longitude }, population: x.population ?? 0, noAirport: true }));
+  return { places };
+}
+// Город без аэропорта — «рейсов нет», а не сбой: legFinder не путает это с упавшим источником.
+const noAirport = (c) => ({ offers: [], notFound: true, problem: `у «${c.name}» нет аэропорта`, say: `У «${c.name}» нет аэропорта — рейсы только через соседний город.` });
 
 // Сбой сети — не «города нет»: иначе агент скажет пользователю, что Ташкента не существует.
 const citySay = (r, name) => (r.notFound ? `Не нашёл город «${name}».` : "Справочник городов сейчас не ответил — повтори чуть позже.");
@@ -186,6 +240,8 @@ export async function liveFlights({ from, to, date, dateTo, component = "transpo
   const [origin, destination, cities] = await Promise.all([findCity(from), to ? findCity(to) : null, cityDirectory()]);
   if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
   if (destination?.problem) return { problem: destination.problem, say: citySay(destination, to) };
+  if (!origin.code) return noAirport(origin);
+  if (destination && !destination.code) return noAirport(destination);
   if (cities.problem && abroadOnly) return { problem: cities.problem, say: "Не удалось узнать страны направлений — повтори позже." };
   const directory = cities.problem ? new Map() : cities;
 
@@ -232,6 +288,7 @@ export async function liveRoundTrips({ from, to, date, returnDate } = {}) {
   const [origin, destination, cities] = await Promise.all([findCity(from), findCity(to), cityDirectory()]);
   if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
   if (destination.problem) return { problem: destination.problem, say: citySay(destination, to) };
+  if (!origin.code || !destination.code) return { ...noAirport(origin.code ? destination : origin), pairs: [] };
   const directory = cities.problem ? new Map() : cities;
   const r = await getJson(
     `${PRICES_URL}?origin=${origin.code}&destination=${destination.code}&departure_at=${date}&return_at=${returnDate}` +
@@ -337,6 +394,7 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   if (days.length === 0) return { problem: `месяц ${departure} уже прошёл`, say: "Этот месяц уже почти прошёл — назови следующий." };
   const [origin, cities] = await Promise.all([findCity(from), cityDirectory()]);
   if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
+  if (!origin.code) return { problem: `у «${origin.name}» нет аэропорта`, say: `У «${origin.name}» нет аэропорта — назови ближайший город с аэропортом.` };
   if (cities.problem) return { problem: cities.problem, say: "Справочник городов сейчас не ответил — повтори чуть позже." };
   const answers = await Promise.all(
     days.map((d) =>
@@ -608,6 +666,23 @@ export async function nearestForeignCities(name, limit = 4, { directory } = {}) 
   const near = [...cities.values()]
     .filter((c) => c.airport && c.countryCode && c.countryCode !== origin.countryCode && typeof c.coordinates?.lat === "number")
     .map((c) => ({ name: c.name, countryCode: c.countryCode, km: Math.round(distanceKm(from, c.coordinates)) }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, limit);
+  return { origin, cities: near };
+}
+
+// Города с аэропортом рядом с городом цели — узлы прилёта для стыковок (правило П1; next-steps, задача 4): в Ханчжоу дорого
+// лететь, а Шанхай в 165 км с поездом. Любая страна; сам город — не узел.
+export async function airportCitiesNear(name, { radiusKm = 300, limit = 4 } = {}, { directory } = {}) {
+  const [origin, cities] = await Promise.all([findCity(name), directory ?? cityDirectory()]);
+  if (origin.problem) return { problem: origin.problem, say: citySay(origin, name) };
+  if (cities.problem) return { problem: cities.problem, say: "Справочник городов сейчас не ответил — повтори чуть позже." };
+  const at = origin.coordinates;
+  if (typeof at?.lat !== "number" || typeof at?.lon !== "number") return { problem: `у города «${name}» нет координат`, say: `Не знаю, где находится «${name}».` };
+  const near = [...cities.values()]
+    .filter((c) => c.airport && c.code !== origin.code && typeof c.coordinates?.lat === "number")
+    .map((c) => ({ name: c.name, countryCode: c.countryCode, km: Math.round(distanceKm(at, c.coordinates)) }))
+    .filter((c) => c.km > 0 && c.km <= radiusKm)
     .sort((a, b) => a.km - b.km)
     .slice(0, limit);
   return { origin, cities: near };

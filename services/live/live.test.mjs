@@ -2,6 +2,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
+  findCity,
   liveFlights,
   liveLodging,
   liveSchedule,
@@ -638,4 +639,36 @@ test("partnerLinks: без номера проекта — как есть; с �
   assert.equal(Object.keys(r.links).length, 11, "неудачная ссылка — без замены");
   await partnerLinks(urls.slice(1), { fetchImpl, env });
   assert.equal(bodies.length, 2, "повтор — из кэша");
+});
+
+test("findCity: подсказка Travelpayouts — только при совпадении названия; иначе геокодер (прод 2026-10-27: «Тверь» → Тель-Авив)", async () => {
+  const tp = { "Тверь": [{ code: "TLV", name: "Тель-Авив", country_code: "IL", coordinates: { lat: 32.09, lon: 34.78 } }],
+    "Питер": [{ code: "LED", name: "Санкт-Петербург", country_code: "RU", coordinates: { lat: 59.93, lon: 30.36 } }],
+    "Красная Поляна": [{ code: "AER", name: "Сочи", country_code: "RU", coordinates: { lat: 43.43, lon: 39.93 } }],
+    "Казань": [{ code: "KZN", name: "Казань", country_code: "RU", coordinates: { lat: 55.79, lon: 49.12 } }] };
+  const geo = { "Тверь": [{ name: "Тверь", country_code: "RU", latitude: 56.86, longitude: 35.9, population: 420065, feature_code: "PPLA" }],
+    "Сысерть": [{ name: "Сысерть", country_code: "RU", latitude: 56.5, longitude: 60.82, population: 21942, feature_code: "PPLA2" }],
+    "Питер": [{ name: "Питер", country_code: "RU", latitude: 59.13, longitude: 56.2, population: 300, feature_code: "PPL" }],
+    "Красная Поляна": [{ name: "Красная Поляна", country_code: "RU", latitude: 56.24, longitude: 51.14, population: 7828, feature_code: "PPL" },
+      { name: "Красная Поляна", country_code: "RU", latitude: 43.68, longitude: 40.2, population: 4020, feature_code: "PPL" }] };
+  const asked = [];
+  process.env.TRAVELPAYOUTS_TOKEN = "тест";
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url));
+    const term = u.searchParams.get("term") ?? u.searchParams.get("name");
+    asked.push(`${u.hostname.split(".")[0]}:${term}`);
+    const body = u.hostname.startsWith("geocoding") ? { results: geo[term] ?? [] } : (tp[term] ?? []);
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+  const tver = await findCity("Тверь");
+  assert.deepEqual([tver.name, tver.code, tver.coordinates.lat], ["Тверь", null, 56.86], "крупный город далеко от подсказки — геокодер");
+  assert.equal((await findCity("Сысерть")).name, "Сысерть", "подсказка пуста — геокодер");
+  assert.equal((await findCity("Питер")).code, "LED", "деревня «Питер» за 1500 км — не перебивает Петербург");
+  assert.deepEqual((await findCity("Красная Поляна")).coordinates, { lat: 43.68, lon: 40.2 }, "из одноимённых — ближайшая к подсказке");
+  assert.equal((await findCity("Казань")).code, "KZN");
+  assert.ok(!asked.includes("geocoding-api:Казань"), "совпало — геокодер не спрашиваем");
+  assert.deepEqual(await liveFlights({ from: "Казань", to: "Тверь", date: "2099-01-01" }).then((r) => [r.notFound, r.offers.length]), [true, 0], "без аэропорта — «рейсов нет», а не сбой");
+  const down = async (url) => (String(url).includes("geocoding") ? new Response("сбой", { status: 503 }) : new Response(JSON.stringify(tp["Тверь"]), { status: 200 }));
+  globalThis.fetch = down;
+  assert.match((await findCity("Тверь")).problem, /поиск города/, "геокодер упал — не Тель-Авив, а сбой");
 });

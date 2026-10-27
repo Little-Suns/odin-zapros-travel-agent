@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { aviasalesForParty, segmentsOf, checkConnections, explainVariant, findTickets, planMove, planTrip, rentalLinks, suggestDestinations } from "./trips.mjs";
 
 // Вид транспорта: у фейковых самолётов есть багаж в тарифе, у поездов — нет; этим и различаем.
+const addDaysT = (day, n) => new Date(Date.parse(day) + n * 86400e3).toISOString().slice(0, 10);
 const leg = (id, component, from, to, departAt, arriveAt, amount, baggage) => ({
   id, component, title: id, route: { from, to }, departAt, arriveAt, price: { amount, currency: "RUB" },
   priceCovers: baggage ? { baggage } : {}, transport: baggage ? "plane" : "train", live: true,
@@ -542,4 +543,56 @@ test("rentalLinks: только с RENTALS=on; Россия — Суточно.�
   const [abroad] = rentalLinks({ ...q, city: "Белград", countryCode: "RS" }, { RENTALS: "on" });
   assert.equal(abroad.name, "Booking");
   assert.match(abroad.url, /ss=%D0%91.*checkin=2026-11-10&checkout=2026-12-10&group_adults=1&no_rooms=1&nflt=ht_id%3D201$/);
+});
+
+test("planTrip: стыковка через узлы (П1) — поезд до Казани, рейс в Шанхай, поезд в Ханчжоу дешевле прямого; доезд в сумме", async () => {
+  // По поездке автора: Екатеринбург → Ханчжоу прямым ≈ 65 тыс. ₽, через Казань и Шанхай — ≈ 41 тыс. ₽ плюс поезда.
+  const plane = (id, c, from, to, dep, arr, amount) => leg(id, c, from, to, dep, arr, amount, "только ручная кладь");
+  const flights = {
+    "Екатеринбург|Ханчжоу|2026-12-01": plane("direct_out", "transport_out", "Екатеринбург", "Ханчжоу", "2026-12-01T10:00:00+05:00", "2026-12-01T22:00:00+08:00", 65000),
+    "Казань|Шанхай|2026-12-01": plane("kzn_sha", "transport_out", "Казань", "Шанхай", "2026-12-01T20:00:00+03:00", "2026-12-02T09:00:00+08:00", 41000),
+    "Ханчжоу|Екатеринбург|2026-12-07": plane("direct_back", "transport_back", "Ханчжоу", "Екатеринбург", "2026-12-07T12:00:00+08:00", "2026-12-07T20:00:00+05:00", 60000),
+    "Шанхай|Казань|2026-12-08": plane("sha_kzn", "transport_back", "Шанхай", "Казань", "2026-12-08T13:00:00+08:00", "2026-12-08T20:00:00+03:00", 30000),
+  };
+  const trains = {
+    "Екатеринбург|Казань|2026-12-01": leg("svx_kzn", "transport_out", "Екатеринбург", "Казань", "2026-12-01T00:30:00+05:00", "2026-12-01T13:00:00+03:00", 3500),
+    "Шанхай|Ханчжоу|2026-12-02": leg("sha_hgh", "transport_out", "Шанхай", "Ханчжоу", "2026-12-02T12:00:00+08:00", "2026-12-02T13:00:00+08:00", 1200),
+    "Ханчжоу|Шанхай|2026-12-08": leg("hgh_sha", "transport_back", "Ханчжоу", "Шанхай", "2026-12-08T07:00:00+08:00", "2026-12-08T08:00:00+08:00", 1200),
+    "Казань|Екатеринбург|2026-12-08": leg("kzn_svx", "transport_back", "Казань", "Екатеринбург", "2026-12-08T23:00:00+03:00", "2026-12-09T13:00:00+05:00", 3500),
+  };
+  const asked = [];
+  const deps = {
+    liveFlights: async (q) => (asked.push(`${q.from}|${q.to}`), { offers: [flights[`${q.from}|${q.to}|${q.date}`]].filter(Boolean) }),
+    liveSchedule: async (q) => ({ offers: [trains[`${q.from}|${q.to}|${q.date}`]].filter(Boolean) }),
+    liveLodging: async (q) => ({ offers: [{ id: `h_${q.checkIn}`, component: "lodging", title: "Отель", privateRoom: true, price: { amount: 3000 * q.nights, currency: "RUB" }, priceCovers: { checkIn: q.checkIn, checkOut: addDaysT(q.checkIn, q.nights) }, live: true }] }),
+    findCity: async (name) => ({ coordinates: name === "Екатеринбург" ? { lat: 56.84, lon: 60.6 } : { lat: 30.27, lon: 120.15 } }),
+    airportCitiesNear: async () => ({ cities: [{ name: "Шанхай", countryCode: "CN", km: 165 }] }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ say: "нет тарифа" }),
+  };
+  const r = await planTrip({ from: "Екатеринбург", to: "Ханчжоу", dateFrom: "2026-12-01", stayNights: 6 }, deps);
+  const [cheap, fast] = r.variants;
+  assert.deepEqual(cheap.out.legs.map((l) => l.id), ["svx_kzn", "kzn_sha", "sha_hgh"]);
+  assert.deepEqual(cheap.back.legs.map((l) => l.id), ["hgh_sha", "sha_kzn", "kzn_svx"]);
+  assert.deepEqual(cheap.out.via, ["Казань", "Шанхай"]);
+  assert.equal(cheap.out.price.amount + cheap.back.price.amount, 3500 + 41000 + 1200 + 1200 + 30000 + 3500, "доезд до узлов — в сумме (С1)");
+  assert.equal(fast.out.id, "direct_out", "прямой — самый быстрый, его тоже показываем (С2)");
+  assert.match(cheap.why.join("; "), /стыковка через узлы Казань и Шанхай/);
+  assert.match(cheap.risks.join("; "), /билеты стыковки отдельные/);
+  assert.deepEqual(checkConnections(cheap).errors, []);
+  assert.ok(asked.includes("Казань|Шанхай") && !asked.includes("Екатеринбург|Екатеринбург"));
+  // Пересадка меньше часа — ошибка состыковки.
+  const tight = { ...cheap, out: { ...cheap.out, legs: [cheap.out.legs[0], { ...cheap.out.legs[1], departAt: "2026-12-01T13:30:00+03:00" }, cheap.out.legs[2]] } };
+  assert.match(checkConnections(tight).errors.join("; "), /меньше часа/);
+  // Поезд к рейсу — только накануне выезда, раньше окна: такую цепочку не берём.
+  const early = trains["Екатеринбург|Казань|2026-12-01"];
+  delete trains["Екатеринбург|Казань|2026-12-01"];
+  trains["Екатеринбург|Казань|2026-11-30"] = { ...early, departAt: "2026-11-30T23:00:00+05:00", arriveAt: "2026-12-01T11:30:00+03:00" };
+  const windowed = await planTrip({ from: "Екатеринбург", to: "Ханчжоу", dateFrom: "2026-12-01", stayNights: 6 }, deps);
+  assert.ok(windowed.variants.every((v) => !(v.out.legs ?? []).some((l) => l.departAt < "2026-12-01")), "поездка не начинается раньше окна выезда");
+  // Через узел дороже прямого — узлы не показываем.
+  flights["Казань|Шанхай|2026-12-01"] = plane("kzn_sha", "transport_out", "Казань", "Шанхай", "2026-12-01T20:00:00+03:00", "2026-12-02T09:00:00+08:00", 64000);
+  flights["Шанхай|Казань|2026-12-08"] = plane("sha_kzn", "transport_back", "Шанхай", "Казань", "2026-12-08T13:00:00+08:00", "2026-12-08T20:00:00+03:00", 59000);
+  const plain = await planTrip({ from: "Екатеринбург", to: "Ханчжоу", dateFrom: "2026-12-01", stayNights: 6 }, deps);
+  assert.ok(plain.variants.every((v) => !v.out.legs && !v.back.legs));
 });

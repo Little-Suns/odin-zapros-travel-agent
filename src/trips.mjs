@@ -233,8 +233,15 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   if (l && l.freeCancelBefore === null) risks.push("жильё без бесплатной отмены — при смене планов деньги могут не вернуть");
   const stale = [v.out, v.back].map((o) => daysOld(o?.checkedAt?.slice(0, 10), now)).filter((d) => d !== null && d >= 2);
   if (stale.length > 0) risks.push(`цена билетов из кэша ${Math.max(...stale)} дн. назад — может измениться`);
-  if ([v.out, v.back].some((o) => /^Примерная цена Tutu/.test(o?.note ?? ""))) risks.push("цена поезда примерная — «от» по Tutu без привязки к дате, точная — по ссылке");
-  if ([v.out, v.back].some((o) => /^Поезд и цена — как сегодня/.test(o?.note ?? ""))) risks.push("поезд по Китаю — время и цена как сегодня по trip.com, расписание на вашу дату проверьте по ссылке");
+  const allLegs = [...legsOf(v.out), ...legsOf(v.back)];
+  if (allLegs.some((o) => /^Примерная цена Tutu/.test(o?.note ?? ""))) risks.push("цена поезда примерная — «от» по Tutu без привязки к дате, точная — по ссылке");
+  if (allLegs.some((o) => /^Поезд и цена — как сегодня/.test(o?.note ?? ""))) risks.push("поезд по Китаю — время и цена как сегодня по trip.com, расписание на вашу дату проверьте по ссылке");
+  // Стыковка через узлы (П1): доезд в сумме — это «почему»; отдельные билеты — риск.
+  const via = [...new Set([...(v.out?.via ?? []), ...(v.back?.via ?? [])])];
+  if (via.length > 0) {
+    why.push(`стыковка ${viaText(via)} — доезд до узлов и от них уже в сумме`);
+    risks.push("билеты стыковки отдельные: опоздание на следующую часть перевозчик не покрывает — запас на пересадку смотрите в каждой части");
+  }
   if (v.visa?.text) {
     const longer = noVisa(v.visa) && v.visa.days && v.nights + 1 > v.visa.days;
     if (noVisa(v.visa) && !longer) why.push(`виза: ${v.visa.text}`);
@@ -269,6 +276,197 @@ export function segmentsOf(stays, nights, city, firstNight) {
     used += n;
   }
   return out;
+}
+
+// ---- Стыковки через соседние узлы (правило П1; next-steps, задача 4 — решение автора 2026-10-27: обязательно) ----
+// Поездка автора: Екатеринбург → Ханчжоу прямым ≈ 65 тыс. ₽, а поездом до Казани, рейсом в Шанхай и поездом в Ханчжоу —
+// ≈ 48 тыс. ₽. Узлы вылета — крупные аэропорты России недалеко от города пользователя; узлы прилёта — города с аэропортом
+// рядом с целью (справочник, airportCitiesNear). Сначала — дешёвые запросы кэша билетов по всем парам узлов; наземный
+// доезд (Расписания, поезда Китая и Европы — заходы браузера и лимит ключа) — только к двум самым дешёвым рейсам.
+// Вариант с узлом — такая же пара «туда — обратно», как прямая: самым дешёвым или самым быстрым он станет, только если
+// окажется таким (С2, С3), а доезд до узлов — в сумме (С1).
+// ponytail: узлы вылета — список вручную, по прямой до HUB_KM; добавлять города по мере надобности.
+const HUBS = {
+  Москва: [55.76, 37.62], "Санкт-Петербург": [59.94, 30.31], Казань: [55.79, 49.12], Екатеринбург: [56.84, 60.6],
+  Новосибирск: [55.03, 82.92], Самара: [53.2, 50.15], Уфа: [54.74, 55.97], Тюмень: [57.15, 65.53], Пермь: [58.01, 56.25],
+  "Нижний Новгород": [56.33, 44.0], Челябинск: [55.16, 61.4], "Ростов-на-Дону": [47.23, 39.72], Краснодар: [45.04, 38.98],
+  Сочи: [43.6, 39.73], "Минеральные Воды": [44.21, 43.14], Красноярск: [56.01, 92.87], Иркутск: [52.29, 104.28],
+  Владивосток: [43.12, 131.89], Хабаровск: [48.48, 135.08], Калининград: [54.71, 20.51], Омск: [54.99, 73.37],
+};
+const HUB_KM = 1500;
+const HUB_LIMIT = 6;
+const ARRIVAL_KM = 300;
+const ARRIVAL_LIMIT = 6;
+// ponytail: запас на пересадку согласованным правилом не задан — 3 ч до рейса, 2 ч после; ждать в узле — не дольше суток.
+const BEFORE_FLIGHT_MIN = 180;
+const AFTER_FLIGHT_MIN = 120;
+const MAX_WAIT_MIN = 24 * 60;
+
+const sameCity = (a, b) => String(a ?? "").trim().toLowerCase().replace(/ё/g, "е") === String(b ?? "").trim().toLowerCase().replace(/ё/g, "е");
+const kmBetween = (a, b) => {
+  const r = (x) => (x * Math.PI) / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};
+
+// Названия городов не склоняем («через Самара») — ставим их приложением к «узел», «узлы».
+export const viaText = (via) => (via.length > 1 ? `через узлы ${via.slice(0, -1).join(", ")} и ${via.at(-1)}` : `через узел ${via[0]}`);
+
+/** Части дороги в одну сторону: у стыковки — каждая нога, у прямой — она сама. */
+export const legsOf = (o) => (Array.isArray(o?.legs) ? o.legs : o ? [o] : []);
+
+// Цепочка ног — одно предложение для суммы, времени и проверок; в карточке и заказе — каждая нога отдельно, со своей ссылкой.
+export function chainOffer(legs, component, via) {
+  if (legs.length === 1) return legs[0];
+  const flight = legs.find((l) => l.transport === "plane") ?? legs[0];
+  const waits = legs.slice(1).map((l, i) => hoursOf(Math.round((Date.parse(l.departAt) - Date.parse(legs[i].arriveAt)) / 60_000)));
+  return {
+    id: legs.map((l) => l.id).join("+"),
+    component,
+    title: `${viaText(via)}: ${legs.map((l) => l.title.split(";")[0]).join(" → затем ")}`,
+    route: { from: legs[0].route?.from, to: legs.at(-1).route?.to },
+    transport: flight.transport,
+    departAt: legs[0].departAt,
+    arriveAt: legs.at(-1).arriveAt,
+    price: { amount: legs.reduce((sum, l) => sum + rub(l), 0), currency: "RUB" },
+    priceCovers: { ...flight.priceCovers },
+    sourceUrl: flight.sourceUrl,
+    checkedAt: legs.map((l) => l.checkedAt).filter(Boolean).sort()[0] ?? null,
+    note: `Стыковка ${viaText(via)}, билеты отдельные: опоздание на следующую часть перевозчик не покрывает; запас на пересадку — ${waits.join(", ")}`,
+    via,
+    legs,
+    live: legs.every((l) => l.live),
+    ...(legs.some((l) => l.demo) ? { demo: true } : {}),
+  };
+}
+
+// Самая дешёвая наземная нога в окне: к рейсу — прибыть в [from, to], от рейса — отправиться в [from, to] (мс).
+async function bridge(legs, q, dates, p, { arrive, depart }) {
+  const found = [];
+  for (const date of dates) {
+    const { priced } = await legs({ ...q, date });
+    found.push(
+      ...priced.filter(
+        (o) =>
+          o.transport !== "plane" &&
+          modeOk(o, p.transport) &&
+          (!arrive || (Date.parse(o.arriveAt) >= arrive[0] && Date.parse(o.arriveAt) <= arrive[1])) &&
+          (!depart || (Date.parse(o.departAt) >= depart[0] && Date.parse(o.departAt) <= depart[1])),
+      ),
+    );
+  }
+  return found.sort((a, b) => rub(a) - rub(b))[0] ?? null;
+}
+
+// Самый дешёвый рейс на каждую пару городов: кэш билетов, без Расписаний; по 8 запросов за раз.
+async function hubFlights(deps, cityPairs, date, component, p) {
+  const out = [];
+  for (let i = 0; i < cityPairs.length; i += 8) {
+    const chunk = cityPairs.slice(i, i + 8);
+    const got = await Promise.all(chunk.map(([from, to]) => deps.liveFlights({ from, to, date, component })));
+    got.forEach((r, j) => {
+      const flight = (r?.offers ?? []).filter((o) => rub(o) !== null && baggageOk(o, p.baggage)).sort((a, b) => rub(a) - rub(b))[0];
+      if (flight) out.push({ a: chunk[j][0], b: chunk[j][1], flight });
+    });
+  }
+  return out.sort((x, y) => rub(x.flight) - rub(y.flight));
+}
+
+/**
+ * Пары «туда — обратно», где хотя бы одна сторона — стыковка через узел. direct — уже собранные прямые пары: от них
+ * считается, что такое «дешевле». Неудачи — строками в checked.
+ */
+async function viaHubs(p, deps, { legs, days, party, returnDate, stayNights, noNights, direct, checked }) {
+  if (!p.to || !modeOk({ transport: "plane" }, p.transport) || !deps.findCity) return [];
+  const home = await deps.findCity(p.from);
+  const at = home?.coordinates;
+  const dep =
+    typeof at?.lat === "number"
+      ? Object.entries(HUBS)
+          .filter(([name]) => !sameCity(name, p.from) && !sameCity(name, p.to))
+          .map(([name, [lat, lon]]) => ({ name, km: kmBetween(at, { lat, lon }) }))
+          .filter((h) => h.km <= HUB_KM)
+          .sort((x, y) => x.km - y.km)
+          .slice(0, HUB_LIMIT)
+          .map((h) => h.name)
+      : [];
+  const near = deps.airportCitiesNear ? await deps.airportCitiesNear(p.to, { radiusKm: ARRIVAL_KM, limit: ARRIVAL_LIMIT }) : null;
+  const arr = (near?.cities ?? []).map((c) => c.name).filter((n) => !sameCity(n, p.from) && !dep.some((d) => sameCity(d, n)));
+  if (dep.length === 0 && arr.length === 0) return [];
+
+  // Прямая дорога в одну сторону: у билетов туда-обратно одним заказом — половина пары.
+  const side = (c, s) => (c.back.bundledWith ? (rub(c.out) + rub(c.back)) / 2 : rub(c[s]));
+  const base = (s) => Math.min(Infinity, ...direct.map((c) => side(c, s)));
+  const hours = (iso, h) => Date.parse(iso) + h * 60_000;
+  // Цепочка start → [a] → рейс a → b → [end]: наземный доезд до узла вылета и от узла прилёта.
+  const chainVia = async (start, end, a, b, flight, component) => {
+    const fDay = flight.departAt.slice(0, 10);
+    const aDay = flight.arriveAt.slice(0, 10);
+    const pre = sameCity(a, start)
+      ? null
+      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -BEFORE_FLIGHT_MIN)] });
+    if (!sameCity(a, start) && !pre) return { why: `${start} → ${a}: наземного доезда к рейсу ${flight.departAt.slice(11, 16)} ${dmy(fDay)} с ценой нет` };
+    const post = sameCity(b, end)
+      ? null
+      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, AFTER_FLIGHT_MIN), hours(flight.arriveAt, MAX_WAIT_MIN)] });
+    if (!sameCity(b, end) && !post) return { why: `${b} → ${end}: наземной дороги после прилёта ${flight.arriveAt.slice(11, 16)} ${dmy(aDay)} с ценой нет` };
+    const via = [pre && a, post && b].filter(Boolean);
+    return { offer: chainOffer([pre, flight, post].filter(Boolean).map(party), component, via) };
+  };
+  const pairsOf = (froms, tos, skip) => froms.flatMap((x) => tos.map((y) => [x, y])).filter(([x, y]) => !(sameCity(x, skip[0]) && sameCity(y, skip[1])));
+  // Две самые дешёвые цепочки в одну сторону на день: сначала рейс дешевле прямой дороги, потом доезд.
+  const chains = async (start, end, froms, tos, date, component, limit) => {
+    // Рейс дороже прямой дороги — с доездом тем более не дешевле: такие отсекаем до заходов в Расписания (ревью Codex
+    // 2026-10-27: порога сверх этого П1 не задаёт).
+    const flights = (await hubFlights(deps, pairsOf(froms, tos, [start, end]), date, component, p)).filter((x) => rub(party(x.flight)) < base(component === "transport_out" ? "out" : "back"));
+    const got = [];
+    let fails = 0;
+    // Доезда к рейсу может не быть — пробуем следующий по цене, но не больше вдвое: каждый доезд — Расписания и браузер.
+    // ponytail: рейс подороже с дешёвым поездом за этим пределом не соберётся — расширять, если хватит лимита ключа.
+    for (const { a, b, flight } of flights.slice(0, limit * 2)) {
+      if (got.length >= limit) break;
+      const c = await chainVia(start, end, a, b, flight, component);
+      if (c.offer) got.push(c.offer);
+      // Две строки на сторону хватит: дальше это шум в «Проверено и отсеяно».
+      else if (fails++ < 2) checked.push(`${viaText([a, b].filter((x) => !sameCity(x, start) && !sameCity(x, end)))}: рейс ${a} → ${b} за ${Math.round(rub(party(flight)))} ₽ есть, но ${c.why}`);
+    }
+    return got;
+  };
+
+  const outs = [];
+  for (const date of days.slice(0, 2)) outs.push(...(await chains(p.from, p.to, [p.from, ...dep], [p.to, ...arr], date, "transport_out", 2)));
+  // Поезд к рейсу накануне не должен начинать поездку раньше окна выезда (ревью Codex 2026-10-27).
+  const fitOut = outs.filter((o) => o.departAt.slice(0, 10) >= days[0] && !noNights(o) && inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter));
+
+  // Обратно — прямой дорогой или тоже через узлы; на каждый день возвращения — один поиск.
+  const backsOn = new Map();
+  const backs = (day) => {
+    if (!backsOn.has(day)) {
+      backsOn.set(day, (async () => {
+        const { priced } = await legs({ from: p.to, to: p.from, date: day, component: "transport_back" });
+        const plain = priced.filter((b) => modeOk(b, p.transport) && baggageOk(b, p.baggage)).map(party);
+        return [...plain, ...(await chains(p.to, p.from, [p.to, ...arr], [p.from, ...dep], day, "transport_back", 2))];
+      })());
+    }
+    return backsOn.get(day);
+  };
+  const pick = (out, list, day) => {
+    // Обратно — не раньше дня возвращения: поезд к рейсу накануне сократил бы поездку (ревью Codex 2026-10-27).
+    const ok = list.filter((b) => b.departAt.slice(0, 10) >= day && Date.parse(b.departAt) > Date.parse(out.arriveAt) && inWindow(b.departAt, p.returnDepartNotBefore, p.returnDepartNotAfter));
+    return [...new Set([[...ok].sort((x, y) => rub(x) - rub(y))[0], [...ok].sort((x, y) => minutes(x) - minutes(y))[0]])].filter(Boolean);
+  };
+  const result = [];
+  for (const out of fitOut) {
+    const day = returnDate ?? addDays(out.arriveAt.slice(0, 10), stayNights);
+    for (const back of pick(out, await backs(day), day)) result.push({ city: p.to, out, back });
+  }
+  // Прямо туда, обратно через узел: обратного прямого в этот день может не быть или он в разы дороже.
+  const plainOut = [...direct].filter((c) => !c.back.bundledWith).sort((x, y) => rub(x.out) - rub(y.out))[0];
+  if (plainOut) {
+    const day = returnDate ?? addDays(plainOut.out.arriveAt.slice(0, 10), stayNights);
+    for (const back of pick(plainOut.out, (await backs(day)).filter((b) => b.legs), day)) result.push({ city: p.to, out: plainOut.out, back });
+  }
+  return result.filter((c) => p.maxTransportRub === undefined || rub(c.out) + rub(c.back) <= p.maxTransportRub);
 }
 
 export async function planTrip(p = {}, deps = SOURCES) {
@@ -392,6 +590,9 @@ export async function planTrip(p = {}, deps = SOURCES) {
     }
   }
 
+  // Стыковки через соседние узлы (П1): в тот же список пар — дальше они соревнуются с прямыми на равных.
+  pairs.push(...(await viaHubs(p, deps, { legs, days, party: (o) => forTravelers(o, travelers, childrenAges.length, childrenAges), returnDate, stayNights, noNights, direct: [...pairs], checked })));
+
   // Жильё — только для кандидатов в «самый дешёвый» и «самый быстрый»: каждый поиск жилья — заход браузера.
   const cost = (c) => rub(c.out) + rub(c.back);
   const time = (c) => minutes(c.out) + minutes(c.back);
@@ -462,7 +663,8 @@ export async function planTrip(p = {}, deps = SOURCES) {
     // Несколько отелей: такси «аэропорт — первый отель» и «последний — аэропорт» по одному отелю не посчитать честно.
     if (lodging && moreStays.length > 0) notes.push("доезд при нескольких отелях не посчитан: от аэропорта до первого, между отелями и от последнего до аэропорта");
     if (lodging && moreStays.length === 0) {
-      const [arrival, departure] = await Promise.all([pointOf(deps, c.out, c.city, "arrive"), pointOf(deps, c.back, c.city, "depart")]);
+      // У стыковки такси — от последней ноги туда и к первой ноге обратно.
+      const [arrival, departure] = await Promise.all([pointOf(deps, legsOf(c.out).at(-1), c.city, "arrive"), pointOf(deps, legsOf(c.back)[0], c.city, "depart")]);
       const taxi = arrival && departure ? await deps.liveTaxi({ city: c.city, arrival, departure, lodging }) : { say: "доезд не посчитать: не нашлись координаты" };
       if (taxi.offer) localTransport = taxi.offer;
       else notes.push(taxi.say);
@@ -716,6 +918,14 @@ export function checkConnections(v) {
   const departDay = v.back?.departAt?.slice(0, 10);
   if (!arriveDay || !departDay) return { errors: ["у дороги нет времени прибытия или отъезда — состыковки не проверить"], warnings };
   if (Date.parse(v.back.departAt) <= Date.parse(v.out.arriveAt)) errors.push("обратный выезд не позже прибытия");
+  // Стыковка через узел: следующая часть — не раньше, чем через час после прибытия предыдущей.
+  for (const leg of [v.out, v.back]) {
+    const parts = legsOf(leg);
+    for (let i = 1; i < parts.length; i += 1) {
+      const gap = (Date.parse(parts[i].departAt) - Date.parse(parts[i - 1].arriveAt)) / 60_000;
+      if (!(gap >= 60)) errors.push(`пересадка ${parts[i - 1].route?.to ?? ""} ${parts[i - 1].arriveAt.slice(11, 16)} → ${parts[i].departAt.slice(11, 16)} — меньше часа`);
+    }
+  }
   const l = v.lodging;
   const chain = [l, ...(v.moreStays ?? [])].filter(Boolean);
   const checkIn = l?.priceCovers?.checkIn;
