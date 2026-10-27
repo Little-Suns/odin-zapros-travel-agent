@@ -108,7 +108,10 @@ const deleteOrphanOrderNumsStmt = db.prepare(`
 `);
 // История разговоров тоже: в ней сообщение оформления с именами и датами рождения, и она снова уходит модели (ревью Codex 2026-10-27).
 const deleteAccountSessionsStmt = db.prepare("DELETE FROM sessions WHERE substr(id, 1, length(?) + 1) = ? || '|'");
+// ponytail: в памяти процесса, как и лимиты; при нескольких процессах — колонка в SQLite.
+const forgottenAt = new Map(); // аккаунт → когда сказал «забудь»
 function forgetAccountTrips(accountId) {
+  forgottenAt.set(accountId, Date.now());
   const { changes } = deleteAccountTripsStmt.run(accountId, accountId);
   deleteOrphanOrderNumsStmt.run();
   deleteAccountSessionsStmt.run(accountId, accountId); // и текущий разговор: «забудь» начинает его с чистого листа
@@ -213,6 +216,7 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     };
   }
   busySessions.add(sessionId);
+  const startedAt = Date.now();
   let result;
   let history = [];
   try {
@@ -242,12 +246,17 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
   // Отдельно от хода: runTurn уже отдал done подписчикам, ответ модели оплачен и настоящий.
   // Сбой записи (база занята, диск полон) теряет только историю этого хода — не ответ.
   try {
-    saveSession(sessionId, result.history, result.problems);
-    if (userId && result.forgotten) {
+    // Ход шёл, пока в другом разговоре аккаунта сказали «забудь»: он мог записать заказ и несёт старую историю —
+    // стираем ещё раз и ничего не сохраняем, иначе забытое вернётся (ревью Codex 2026-10-27).
+    const stale = userId && (forgottenAt.get(userId) ?? 0) >= startedAt;
+    if (userId && (result.forgotten || stale)) {
       // Вместе с профилем — заказы, варианты и история всех разговоров аккаунта: в них имена и даты рождения.
       deleteProfileStmt.run(userId);
       forgetAccountTrips(userId);
-    } else if (userId) {
+    } else {
+      saveSession(sessionId, result.history, result.problems);
+    }
+    if (userId && !result.forgotten && !stale) {
       // Только то, что пользователь сказал в этом ходе: старая вкладка не должна вернуть забытое из своей истории.
       // Пересборка дополняет профиль; её прежние условия — из профиля, а не из истории (ревью 2026-10-26).
       // Ход — всё после последнего сообщения пользователя: длинную историю runTurn ужимает, индекс до хода не годится.
@@ -405,11 +414,11 @@ async function handleAuthRequest(req, res, action) {
     if (hits(failKeys[0], 15 * 60_000).length >= LIMITS.loginFails || hits(failKeys[1], 15 * 60_000).length >= LIMITS.ipLoginFails) {
       return sendJson(res, 429, { error: { code: "too_many_requests", message: "слишком много неудачных попыток — подождите 15 минут" } });
     }
+    // Попытка считается до scrypt, иначе пачка одновременных запросов проходит проверку раньше первого ответа (ревью Codex).
+    for (const k of failKeys) hit(k, 15 * 60_000);
     const r = await auth.login(body.login, body.password);
-    if (r.error) {
-      for (const k of failKeys) hit(k, 15 * 60_000);
-      return sendJson(res, 401, r);
-    }
+    if (r.error) return sendJson(res, 401, r);
+    for (const k of failKeys) recent.get(k)?.pop(); // удачный вход неудачей не считается
     setCookie(req, res, r.token, 30 * 24 * 3600);
     return sendJson(res, 200, { login: r.user.login });
   }

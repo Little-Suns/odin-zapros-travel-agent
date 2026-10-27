@@ -465,4 +465,19 @@ test("«забудь» стирает заказы и варианты всех 
   let seen;
   await processMessage(`${me}|текущий`, "привет", async ({ history, userText }) => ((seen = history), { reply: "ок", history: [...history, { role: "user", content: userText }], problems: [] }), me);
   assert.deepEqual(seen, [], "история разговора стёрта вместе с заказами — имена не вернутся модели");
+
+  // Ход другого разговора, начатый до «забудь», после него не возвращает ни заказ, ни историю.
+  let release;
+  const slow = processMessage(`${me}|другой`, "оформи", async ({ history, userText }) => {
+    await new Promise((r) => (release = r));
+    tripStore.set("order:LATEEE-1", { code: "LATEEE-1", sessionId: `${me}|другой`, travelers: [{ name: "Иван Петров" }] });
+    return { reply: "оформлено", history: [...history, { role: "user", content: userText }], problems: [] };
+  }, me);
+  await new Promise((r) => setTimeout(r, 5));
+  await processMessage(`${me}|текущий`, "забудь", async ({ history, userText }) => ({ reply: "ок", history: [...history, { role: "user", content: userText }], problems: [], forgotten: true }), me);
+  release();
+  await slow;
+  assert.equal(tripStore.get("order:LATEEE-1"), undefined, "заказ хода, начатого до «забудь», стёрт");
+  await processMessage(`${me}|другой`, "привет", async ({ history, userText }) => ((seen = history), { reply: "ок", history: [...history, { role: "user", content: userText }], problems: [] }), me);
+  assert.deepEqual(seen, [], "история хода, начатого до «забудь», не сохранилась");
 });
