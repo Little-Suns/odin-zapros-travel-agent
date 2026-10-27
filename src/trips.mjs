@@ -404,7 +404,9 @@ export async function planTrip(p = {}, deps = SOURCES) {
       const style = STAY_STYLES[seg.style] ?? {};
       // «В центре» — тот же предел, что у find_lodging: без него модель теряла условие при переходе к plan_trip (прод 2026-10-27).
       const distance = p.maxDistanceKm !== undefined ? { maxDistanceKm: p.maxDistanceKm } : {};
-      stays.set(key, deps.liveLodging({ city: seg.city, checkIn: seg.checkIn, nights: seg.nights, guests, childrenAges, privateRoomOnly, withPets, freeCancellation, breakfast, ...distance, ...style }));
+      // Квартиру просили — вкладка «Апартаменты и квартиры», как у plan_move (ревью Codex 2026-10-27: иначе приходил отель).
+      const aparts = p.apartments === true ? { apartments: true } : {};
+      stays.set(key, deps.liveLodging({ city: seg.city, checkIn: seg.checkIn, nights: seg.nights, guests, childrenAges, privateRoomOnly, withPets, freeCancellation, breakfast, ...distance, ...style, ...aparts }));
     }
     return stays.get(key);
   };

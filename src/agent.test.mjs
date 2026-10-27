@@ -915,7 +915,7 @@ test("runTurn: book_trip с готовым заказом завершает х�
   let calls = 0;
   const chat = async ({ messages }) => {
     calls += 1;
-    if (calls === 1) return { role: "assistant", content: null, tool_calls: [{ id: "p1", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }) } }] };
+    if (calls === 1) return { role: "assistant", content: null, tool_calls: [{ id: "p1", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2, lodging: "any", when: "dates" }) } }] };
     const code = messages.at(-1).content.match(/\[([A-Z2-9]{6}-1)\]/)[1];
     return { role: "assistant", content: null, tool_calls: [{ id: "b1", type: "function", function: { name: "book_trip", arguments: JSON.stringify({ code, travelers: [{ name: "Иван Петров", birthDate: "1990-03-12" }] }) } }] };
   };
@@ -982,10 +982,10 @@ test("runTurn: блок «Было → стало» пересборки код 
   };
   const call = (args) => ({ role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: JSON.stringify(args) } }] });
   const first = await runTurn({ userText: "в Казань", snapshot: loadSnapshot(), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:lead",
-    chat: async ({ messages }) => (messages.at(-1).role === "user" ? call({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }) : { role: "assistant", content: "Вот варианты." }) });
+    chat: async ({ messages }) => (messages.at(-1).role === "user" ? call({ from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2, lodging: "any", when: "dates" }) : { role: "assistant", content: "Вот варианты." }) });
   const code = first.history.find((m) => m.role === "tool").content.match(/\[([A-Z2-9]{6}-1)\]/)[1];
   const r = await runTurn({ userText: "а на два дня позже?", history: first.history, snapshot: loadSnapshot(), tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:lead",
-    chat: async ({ messages }) => (messages.at(-1).role === "user" ? call({ rebuildOf: code, shiftDays: 2 }) : { role: "assistant", content: "Новый вариант [ABCDEF-1] готов." }) });
+    chat: async ({ messages }) => (messages.at(-1).role === "user" ? call({ rebuildOf: code, shiftDays: 2, lodging: "any", when: "dates" }) : { role: "assistant", content: "Новый вариант [ABCDEF-1] готов." }) });
   assert.match(r.reply, /^Было → стало \(самый дешёвый и самый быстрый\): 5000 ₽ → 5000 ₽ \(без изменений\)[\s\S]*Изменили: выезд: 2026-11-22 → 2026-11-24\.[\s\S]*\n\nНовый вариант готов\.$/);
   assert.doesNotMatch(r.history.at(-2).content, /"lead"/, "в истории модели блок только внутри summary");
 });
@@ -1092,7 +1092,7 @@ test("runTurn: plan_trip, затем ask_user — варианты в текст
   };
   const call = (name, args) => ({ role: "assistant", content: null, tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
   const chat = async ({ messages }) =>
-    messages.at(-1).role === "user" ? call("plan_trip", { from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2 }) : call("ask_user", { question: "Оформить?", options: ["Да", "Нет"] });
+    messages.at(-1).role === "user" ? call("plan_trip", { from: "Москва", to: "Казань", dateFrom: "2026-11-22", stayNights: 2, lodging: "any", when: "dates" }) : call("ask_user", { question: "Оформить?", options: ["Да", "Нет"] });
   const r = await runTurn({ userText: "в Казань", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sources, sessionId: "web:q" });
   assert.match(r.question.text, /^\*\*Самый дешёвый и самый быстрый — [\s\S]*\n\nОформить\?$/);
   assert.match(r.question.text, /\n- Жильё: Хостел — Кровать в общем номере — 900 ₽, бесплатная отмена до 20\.11\.2026, кровать в общем номере\n/);
@@ -1377,37 +1377,6 @@ test("nearestWeekend: во вторник — ближайшие суббота 
   assert.equal(nearestWeekend(Date.parse("2026-10-31T22:00:00Z")), "суббота 2026-11-07 и воскресенье 2026-11-08", "в Москве уже воскресенье");
 });
 
-test("«на выходные» без даты: plan_trip на другой день код возвращает с датой субботы (живой прогон 2026-10-27)", async () => {
-  const { nearestWeekend } = await import("./agent.mjs");
-  const [sat] = nearestWeekend().match(/\d{4}-\d{2}-\d{2}/g);
-  let calls = 0;
-  const chat = async () =>
-    (calls += 1) === 1
-      ? { role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Санкт-Петербург", to: "Москва", dateFrom: "2000-01-05" }) } }] }
-      : { role: "assistant", content: "…" };
-  const r = await runTurn({ userText: "Из Петербурга в Москву на выходные, вдвоём", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
-  assert.match(r.history.find((m) => m.role === "tool").content, new RegExp(`dateFrom ${sat}`));
-  let twoNights = 0;
-  const longChat = async () =>
-    (twoNights += 1) === 1
-      ? { role: "assistant", content: null, tool_calls: [{ id: "p", type: "function", function: { name: "plan_trip", arguments: JSON.stringify({ from: "Санкт-Петербург", to: "Москва", dateFrom: sat, dateTo: "2099-01-01" }) } }] }
-      : { role: "assistant", content: "…" };
-  const long = await runTurn({ userText: "Из Петербурга в Москву на выходные", snapshot: loadSnapshot(), chat: longChat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
-  assert.match(long.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "окно выезда за выходными");
-  calls = 0;
-  const party = await runTurn({ userText: "в Москву на выходные на одну ночь, 2 взрослых, бюджет 10.000 ₽", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
-  assert.match(party.history.find((m) => m.role === "tool").content, new RegExp(`dateFrom ${sat}`), "ночи, число людей и бюджет — не дата");
-  calls = 0;
-  const later = await runTurn({ userText: "лучше завтра", history: [{ role: "user", content: "в Москву на выходные" }, { role: "assistant", content: "Откуда?" }], snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
-  assert.doesNotMatch(later.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "позже «завтра» отменяет «выходные»");
-  calls = 0;
-  const week = await runTurn({ userText: "а теперь в Москву на неделю", history: [{ role: "user", content: "в Москву на выходные" }, { role: "assistant", content: "Готово." }], snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
-  assert.doesNotMatch(week.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "новая поездка на неделю");
-  calls = 0;
-  const wed = await runTurn({ userText: "лучше в среду", history: [{ role: "user", content: "в Москву на выходные" }, { role: "assistant", content: "Готово." }], snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:wk" });
-  assert.doesNotMatch(wed.history.find((m) => m.role === "tool").content, /«На выходные» — это/, "день недели позже");
-});
-
 test("коды вариантов: без суммы рядом — заменяются суммой, с суммой — убираются (репетиция 2026-10-27)", async () => {
   const { withoutCodes, useTripStore } = await import("./agent.mjs");
   const m = new Map([["variant:ABCDEF-1", { totalRub: 57780 }], ["variant:ABCDEF-2", { totalRub: 74567 }]]);
@@ -1421,65 +1390,79 @@ test("коды вариантов: без суммы рядом — заменя
   assert.equal(withoutCodes('Отель — <a href="https://ostrovok.ru/hotel/x/?dates=31.10.2026&guests=2">ссылка</a>'), "Отель — [ссылка](https://ostrovok.ru/hotel/x/?dates=31.10.2026&guests=2)");
 });
 
-test("«отель» в запросе — только отдельный номер, если модель не сказала иначе (решение автора 2026-10-27)", async () => {
-  const seen = [];
-  const run = async (userText, args, history = []) => {
-    let calls = 0;
-    const chat = async () =>
-      (calls += 1) === 1
-        ? { role: "assistant", content: null, tool_calls: [{ id: "l", type: "function", function: { name: "find_lodging", arguments: JSON.stringify(args) } }] }
-        : { role: "assistant", content: "…" };
-    const { SOURCES } = await import("./trips.mjs");
-    const real = SOURCES.liveLodging;
-    SOURCES.liveLodging = async (q) => (seen.push(q), { problem: "заглушка", say: "заглушка" });
-    try {
-      await runTurn({ userText, history, snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:hotel" });
-    } finally {
-      SOURCES.liveLodging = real;
-    }
-    return seen.at(-1);
-  };
-  assert.equal((await run("отель в Сочи на 14 ноября, 2 ночи", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
-  assert.equal((await run("отель в Сочи, койка подойдёт", { city: "Сочи", checkIn: "2026-11-14", nights: 2, privateRoomOnly: false }))?.privateRoomOnly, false);
-  assert.notEqual((await run("жильё в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
-  assert.equal((await run("жильё в центре Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.maxDistanceKm, 3, "«в центре» — 3 км");
-  assert.equal((await run("жильё в центре Сочи, не дальше 1 км", { city: "Сочи", checkIn: "2026-11-14", nights: 2, maxDistanceKm: 1 }))?.maxDistanceKm, 1, "свой предел модели остаётся");
-  assert.equal((await run("жильё в Сочи, центр не важен", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.maxDistanceKm, undefined, "«центр не важен»");
-  assert.notEqual((await run("хотел бы недорого в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true, "«хотел» — не «отель»");
-  const hotel = [{ role: "user", content: "отель в Сочи на 14 ноября" }, { role: "assistant", content: "Вот варианты." }];
+test("withIntent: намерения — полями инструментов, код их исполняет (next-steps, задача 1)", async () => {
+  const { withIntent } = await import("./agent.mjs");
   const q = { city: "Сочи", checkIn: "2026-11-14", nights: 2 };
-  assert.equal((await run("покажи жильё подешевле", q, hotel))?.privateRoomOnly, true, "«жильё подешевле» отель не отменяет");
-  assert.notEqual((await run("ладно, хостел подойдёт", q, hotel))?.privateRoomOnly, true, "согласие на хостел — запрет не ставим");
-  assert.notEqual((await run("а хостел далеко от центра?", q, hotel))?.privateRoomOnly, false, "вопрос про хостел — не согласие");
-  assert.notEqual((await run("отель или хостел, койка подойдёт", q))?.privateRoomOnly, true, "согласие рядом с отелем");
-  assert.notEqual((await run("не нужен отель, хочу хостел", q))?.privateRoomOnly, true, "отказ от отеля");
-  assert.equal((await run("хостел не подходит, нужен отель", q))?.privateRoomOnly, true, "отказ от хостела — отель");
-  assert.equal((await run("хостел не подходит", q, hotel))?.privateRoomOnly, true, "отказ от хостела запрет не снимает");
-  assert.notEqual((await run("в Сочи, номер моего рейса SU 1234", q))?.privateRoomOnly, true, "«номер рейса» — не про жильё");
+  assert.deepEqual(withIntent("find_lodging", { ...q, lodging: "hotel", onlyLodging: false }).args, { ...q, privateRoomOnly: true, apartments: false }, "служебные поля источнику не уходят");
+  assert.equal(withIntent("find_lodging", { ...q, lodging: "bed_ok" }).args.privateRoomOnly, false);
+  assert.equal(withIntent("find_lodging", { ...q, lodging: "any" }).args.privateRoomOnly, undefined, "про жильё не сказано — отдельный номер предложит код");
+  assert.deepEqual(withIntent("find_lodging", { ...q, lodging: "apartment" }).args, { ...q, privateRoomOnly: true, apartments: true });
+  assert.equal(withIntent("plan_trip", { lodging: "apartment" }).args.apartments, true, "квартира — вкладка квартир и в plan_trip");
+  assert.deepEqual(withIntent("plan_move", { lodging: "hotel" }).args, { privateRoomOnly: true, apartments: false }, "переезд в отель — не квартира");
+  assert.deepEqual(withIntent("plan_move", { lodging: "bed_ok" }).args, { privateRoomOnly: false, apartments: false }, "койка при переезде — не вкладка квартир");
+  assert.equal(withIntent("plan_trip", { lodging: "hotel", privateRoomOnly: false }).args.privateRoomOnly, true, "поле важнее старого флага");
+  assert.equal(withIntent("find_lodging", { ...q, nearCenter: true }).args.maxDistanceKm, 3, "«в центре» — 3 км");
+  assert.equal(withIntent("find_lodging", { ...q, nearCenter: true, maxDistanceKm: 1 }).args.maxDistanceKm, 1, "свой предел модели остаётся");
+  assert.equal(withIntent("find_lodging", { ...q, nearCenter: false }).args.maxDistanceKm, undefined);
+  assert.deepEqual(withIntent("suggest_destinations", { from: "Казань", lodging: "hotel" }).args, { from: "Казань", lodging: "hotel" }, "чужие инструменты не трогаем");
 });
 
-test("билеты, потом «а отель?» — код просит plan_trip, а не отдельный поиск жилья (прод 2026-10-27)", async () => {
+test("withIntent: «на выходные» — даты этих выходных считает код, а не модель (живой прогон 2026-10-27)", async () => {
+  const { withIntent } = await import("./agent.mjs");
+  const tue = Date.parse("2026-10-27T09:00:00Z");
+  const trip = { from: "Санкт-Петербург", to: "Москва" };
+  assert.deepEqual(withIntent("plan_trip", { ...trip, when: "weekend", dateFrom: "2026-10-28", dateTo: "2026-10-29" }, tue).args, { ...trip, dateFrom: "2026-10-31", stayNights: 1 }, "среда — нет, суббота и ночь одна");
+  assert.equal(withIntent("plan_trip", { ...trip, when: "weekend", dateFrom: "2026-10-30", stayNights: 2 }, tue).args.dateFrom, "2026-10-30", "пятница этих выходных остаётся");
+  assert.equal(withIntent("plan_trip", { ...trip, when: "weekend", dateFrom: "2026-10-30" }, Date.parse("2026-10-31T09:00:00Z")).args.dateFrom, "2026-10-31", "пятница уже прошла");
+  assert.equal(withIntent("plan_trip", { ...trip, when: "weekend", returnDate: "2026-11-01" }, tue).args.returnDate, "2026-11-01", "возврат в эти выходные остаётся");
+  assert.deepEqual(withIntent("plan_trip", { ...trip, when: "weekend", returnDate: "2026-11-08" }, tue).args, { ...trip, dateFrom: "2026-10-31", stayNights: 1 }, "возврат из других выходных — не эта поездка");
+  assert.equal(withIntent("plan_trip", { ...trip, when: "dates", dateFrom: "2026-10-28" }, tue).args.dateFrom, "2026-10-28", "«лучше в среду» — dates");
+  assert.equal(withIntent("plan_trip", { rebuildOf: "ABCDEF-1", shiftDays: 2, when: "weekend" }, tue).args.dateFrom, undefined, "пересборка дат не трогает");
+  assert.equal(withIntent("plan_trip", { rebuildOf: "ABCDEF-1", dateFrom: "2026-11-04", when: "weekend" }, tue).args.dateFrom, "2026-10-31", "«а на выходные?» в пересборке — суббота");
+  assert.equal(withIntent("plan_move", { ...trip, when: "weekend", dateFrom: "2026-11-20", nights: 30 }, tue).args.dateFrom, "2026-10-31");
+});
+
+test("билеты, потом «а отель?» — код просит plan_trip; «только отель» — поле onlyLodging (прод 2026-10-27)", async () => {
   const tickets = [
     { role: "user", content: "из Казани в Ташкент самые дешёвые билеты на неделю в конце декабря" },
     { role: "assistant", content: null, tool_calls: [{ id: "t", type: "function", function: { name: "find_tickets", arguments: JSON.stringify({ from: "Казань", to: "Ташкент" }) } }] },
     { role: "tool", tool_call_id: "t", name: "find_tickets", content: JSON.stringify({ status: "ok", summary: "Туда: рейс N4 1515" }) },
     { role: "assistant", content: "Самый дешёвый вариант…" },
   ];
-  const ask = async (userText, city = "Ташкент") => {
+  const ask = async (city = "Ташкент", onlyLodging = false) => {
     let calls = 0;
+    const args = { city, checkIn: "2026-12-25", nights: 7, lodging: "any", onlyLodging };
     const chat = async () =>
       (calls += 1) === 1
-        ? { role: "assistant", content: null, tool_calls: [{ id: "l", type: "function", function: { name: "find_lodging", arguments: JSON.stringify({ city, checkIn: "2026-12-25", nights: 7 }) } }] }
+        ? { role: "assistant", content: null, tool_calls: [{ id: "l", type: "function", function: { name: "find_lodging", arguments: JSON.stringify(args) } }] }
         : { role: "assistant", content: "…" };
-    const r = await runTurn({ userText, history: tickets, snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:half" });
+    const r = await runTurn({ userText: "а отель?", history: tickets, snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:half" });
     return r.history.findLast((m) => m.role === "tool").content;
   };
-  assert.match(await ask("а отель?"), /поездка целиком/);
-  assert.match(await ask("а отель только в центре?"), /поездка целиком/, "«только в центре» — условие, а не «только отель»");
-  assert.doesNotMatch(await ask("а отель в Сочи на те же даты?", "Сочи"), /поездка целиком/, "другой город — другая поездка");
-  assert.doesNotMatch(await ask("а жильё в Подмосковье?", "Московская область"), /поездка целиком/, "область — не город из билетов");
-  assert.doesNotMatch(await ask("только отель, билеты уже есть"), /поездка целиком/);
-  assert.doesNotMatch(await ask("а квартиру? я переезжаю, обратный билет не нужен"), /поездка целиком/, "переезд — plan_trip не годится");
+  assert.match(await ask(), /поездка целиком/);
+  assert.doesNotMatch(await ask("Сочи"), /поездка целиком/, "другой город — другая поездка");
+  assert.doesNotMatch(await ask("Московская область"), /поездка целиком/, "область — не город из билетов");
+  assert.doesNotMatch(await ask("Ташкент", true), /поездка целиком/, "«только отель», «билеты уже есть», переезд");
+});
+
+test("runTurn: поля намерений доходят до источника, а что добавил код — видно в applied", async () => {
+  const { SOURCES } = await import("./trips.mjs");
+  const real = SOURCES.liveLodging;
+  const seen = [];
+  SOURCES.liveLodging = async (q) => (seen.push(q), { problem: "заглушка", say: "заглушка" });
+  let calls = 0;
+  const args = { city: "Сочи", checkIn: "2026-11-14", nights: 2, lodging: "hotel", nearCenter: true, onlyLodging: false };
+  const chat = async () =>
+    (calls += 1) === 1
+      ? { role: "assistant", content: null, tool_calls: [{ id: "l", type: "function", function: { name: "find_lodging", arguments: JSON.stringify(args) } }] }
+      : { role: "assistant", content: "…" };
+  try {
+    const r = await runTurn({ userText: "отель в центре Сочи на 14 ноября, 2 ночи", snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:intent" });
+    assert.deepEqual(seen[0], { city: "Сочи", checkIn: "2026-11-14", nights: 2, privateRoomOnly: true, apartments: false, maxDistanceKm: 3 });
+    assert.deepEqual(JSON.parse(r.history.find((m) => m.role === "tool").content).applied, { privateRoomOnly: true, apartments: false, maxDistanceKm: 3 });
+  } finally {
+    SOURCES.liveLodging = real;
+  }
 });
 
 test("partnered: ссылки брендов в ответе и карточке — партнёрские, остальные как есть; сбой API — как было (решение автора 2026-10-27)", async () => {

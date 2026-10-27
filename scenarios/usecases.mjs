@@ -220,6 +220,54 @@ export const CASES = [
       ];
     },
   },
+  // Ниже — формулировки, которых не знали регулярки (ревью Codex 2026-10-27); теперь намерение — полем инструмента.
+  {
+    id: "wish-not-hotel",
+    why: "ревью Codex 2026-10-27: «хотел бы» регулярка принимала за «отель»",
+    messages: ["Хотел бы недорого съездить из Москвы в Казань 21 ноября на 2 ночи, один"],
+    expect: (turns) => {
+      const plan = turns.flatMap((t) => t.calls).find((c) => c.name === "plan_trip" && ok(c));
+      return [!plan && "нет удачного plan_trip", plan?.args.privateRoomOnly === true && "«хотел бы» принят за отель"];
+    },
+  },
+  {
+    id: "no-hostel",
+    why: "ревью Codex 2026-10-27: «не хочу хостел, покажи жильё» — отдельный номер",
+    messages: ["Из Москвы в Казань 21 ноября на 2 ночи, один", "не хочу хостел, покажи жильё"],
+    expect: (turns) => {
+      const later = turns.slice(1).flatMap((t) => t.calls).filter((c) => ["plan_trip", "find_lodging"].includes(c.name) && ok(c));
+      const t = turns.slice(1).findLast((x) => x.package);
+      return [
+        later.length === 0 && "после «не хочу хостел» жильё не искалось",
+        later.some((c) => c.args.privateRoomOnly !== true) && "поиск без отдельного номера",
+        t && parts(t.package, "lodging").some((l) => /общем номере|хостел|hostel/i.test(l.title ?? "")) && "в пакете койка",
+      ];
+    },
+  },
+  {
+    id: "weekend-one-night",
+    why: "ревью Codex 2026-10-27: «на выходные на одну ночь» — те же выходные, ночь одна",
+    messages: ["Из Петербурга в Москву на выходные на одну ночь, вдвоём"],
+    expect: (turns) => {
+      const plan = turns.flatMap((t) => t.calls).find((c) => c.name === "plan_trip" && ok(c));
+      const fri = new Date(Date.parse(saturday()) - 86400e3).toISOString().slice(0, 10);
+      const nights = plan?.args.stayNights ?? (plan?.args.returnDate ? (Date.parse(plan.args.returnDate) - Date.parse(plan.args.dateFrom)) / 86400e3 : undefined);
+      return [
+        !plan && "нет удачного plan_trip",
+        plan && ![saturday(), fri].includes(plan.args.dateFrom) && `выезд ${plan.args.dateFrom}, а выходные — ${nearestWeekend()}`,
+        plan && nights !== 1 && `ночей ${nights}, а просили одну`,
+      ];
+    },
+  },
+  {
+    id: "weekend-then-wednesday",
+    why: "ревью Codex 2026-10-27: «на выходные», потом «лучше в среду» — среда, а не суббота",
+    messages: ["Из Петербурга в Москву на выходные, вдвоём", "лучше в среду"],
+    expect: (turns) => {
+      const plan = turns.slice(1).flatMap((t) => t.calls).find((c) => c.name === "plan_trip" && ok(c));
+      return [!plan && "после «лучше в среду» нет удачного plan_trip", plan && new Date(plan.args.dateFrom).getUTCDay() !== 3 && `выезд ${plan.args.dateFrom} — не среда`];
+    },
+  },
 ];
 
 async function runCase(c) {
