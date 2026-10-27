@@ -1420,3 +1420,26 @@ test("коды вариантов: без суммы рядом — заменя
   assert.match(withoutCodes("Самый дешёвый — 50 000 ₽, быстрый [ABCDEF-2]?"), /быстрый 74\s?567 ₽\?$/, "чужая сумма рядом — не своя");
   assert.equal(withoutCodes('Отель — <a href="https://ostrovok.ru/hotel/x/?dates=31.10.2026&guests=2">ссылка</a>'), "Отель — [ссылка](https://ostrovok.ru/hotel/x/?dates=31.10.2026&guests=2)");
 });
+
+test("«отель» в запросе — только отдельный номер, если модель не сказала иначе (решение автора 2026-10-27)", async () => {
+  const seen = [];
+  const run = async (userText, args) => {
+    let calls = 0;
+    const chat = async () =>
+      (calls += 1) === 1
+        ? { role: "assistant", content: null, tool_calls: [{ id: "l", type: "function", function: { name: "find_lodging", arguments: JSON.stringify(args) } }] }
+        : { role: "assistant", content: "…" };
+    const { SOURCES } = await import("./trips.mjs");
+    const real = SOURCES.liveLodging;
+    SOURCES.liveLodging = async (q) => (seen.push(q), { problem: "заглушка", say: "заглушка" });
+    try {
+      await runTurn({ userText, snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:hotel" });
+    } finally {
+      SOURCES.liveLodging = real;
+    }
+    return seen.at(-1);
+  };
+  assert.equal((await run("отель в Сочи на 14 ноября, 2 ночи", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
+  assert.equal((await run("отель в Сочи, койка подойдёт", { city: "Сочи", checkIn: "2026-11-14", nights: 2, privateRoomOnly: false }))?.privateRoomOnly, false);
+  assert.notEqual((await run("жильё в Сочи на 14 ноября", { city: "Сочи", checkIn: "2026-11-14", nights: 2 }))?.privateRoomOnly, true);
+});

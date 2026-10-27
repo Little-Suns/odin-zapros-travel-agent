@@ -77,6 +77,8 @@
   /* Вход — в заставке, теми же полями и кнопкой, что поиск Ostrovok (решение автора 2026-10-26: чат только после входа). */
   .login{display:flex; flex-wrap:wrap; gap:8px; max-width:720px;}
   .login input{flex:1 1 180px; min-width:0; height:56px; padding:0 16px; border-radius:var(--radius); border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit;}
+  /* Значок Caps Lock от Safari тянется на всю высоту поля, а macOS и так показывает свой под курсором */
+  .login input::-webkit-caps-lock-indicator{content:none; display:none;}
   .login button{height:56px; padding:0 22px; border-radius:var(--radius); border:none; font:inherit; font-weight:500; cursor:pointer;}
   .login .primary{background:var(--accent); color:var(--accent-ink);}
   .login .secondary{background:rgba(255,255,255,.6); color:var(--ink);}
