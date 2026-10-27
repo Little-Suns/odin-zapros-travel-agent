@@ -471,3 +471,16 @@ test("северное сияние: только Мурманск и Киров
   const none = await suggestDestinations({ from: "Москва", departure: "2026-11-28", stayNights: 3, goal: "aurora" }, { ...deps, cheapDestinations: async () => ({ destinations: [dest("MSQ", "Минск", 7529)] }) });
   assert.match(none.checked[0], /под северное сияние/);
 });
+
+test("planTrip: с датой возвращения позже выезда вариант с приездом в день возвращения не предлагается (демо 2026-10-27)", async () => {
+  const { deps } = fakeSources();
+  const schedule = deps.liveSchedule;
+  deps.liveSchedule = async (q) =>
+    q.from === "Ташкент" && q.to === "Шымкент"
+      ? { offers: [leg("slow_out", "transport_out", "Ташкент", "Шымкент", "2026-09-15T19:45:00+05:00", "2026-09-17T12:00:00+05:00", 500)] }
+      : schedule(q);
+  const r = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", returnDate: "2026-09-17" }, deps);
+  assert.ok(r.variants?.length > 0, JSON.stringify(r).slice(0, 300));
+  assert.ok(r.variants.every((v) => v.out.id !== "slow_out" && v.nights > 0), "дешёвый поезд без ночи отброшен");
+  assert.match(r.checked.join("; "), /приезжают в день возвращения 2026-09-17 — ночевать некогда/);
+});
