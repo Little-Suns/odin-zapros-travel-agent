@@ -2358,8 +2358,9 @@ function halfTrip(name, args, convo) {
   const sameDates = (a) => {
     const t = tickets(a), l = stay(a);
     // Ночной рейс прилетает назавтра — заезд на день позже последнего дня вылета та же поездка.
+    if (!l.checkIn || !ISO_DAY_RE.test(t.dateFrom ?? "") || !ISO_DAY_RE.test(t.dateTo ?? t.dateFrom)) return true;
     const until = t.returnDate ?? new Date(Date.parse(t.dateTo ?? t.dateFrom) + 86400e3).toISOString().slice(0, 10);
-    return !l.checkIn || !t.dateFrom || !ISO_DAY_RE.test(t.dateFrom) || (l.checkIn >= t.dateFrom && l.checkIn <= until);
+    return l.checkIn >= t.dateFrom && l.checkIn <= until;
   };
   const first = convo.findIndex((m) => done.includes(m.tool_call_id));
   const prev = before
