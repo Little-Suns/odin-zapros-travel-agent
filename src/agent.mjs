@@ -2345,14 +2345,21 @@ function halfTrip(name, args, convo) {
   if (!other) return undefined;
   const last = convo.findLastIndex((m) => m.role === "user");
   const text = String(convo[last]?.content ?? "").toLowerCase();
-  if (/только|отдельно|без (билет|дорог|жиль|отел)|уже (есть|куплен)|есть билет|купил/.test(text)) return undefined;
+  if (/только (отел|жиль|номер|квартир|билет|дорог|перел)|отдельно|без (билет|дорог|жиль|отел)|уже (есть|куплен)|есть билет|купил/.test(text)) return undefined;
   // В одну сторону и переезд plan_trip не собирает — он всегда с обратной дорогой (Telegram 2026-10-27, Белград).
   const said = convo.filter((m) => m.role === "user").map((m) => String(m.content ?? "").toLowerCase()).join(" ");
   if (/в одну сторону|без обратн|обратн[а-яё]* (билет[а-яё]* )?не (нужен|надо)|переезж|переезд|остат[ья]ся/.test(said)) return undefined;
   const ok = (m, tool) => m.role === "tool" && String(m.name ?? "").split("<|")[0] === tool && /"status":"ok"/.test(String(m.content ?? ""));
   const before = convo.slice(0, last);
   const lastPlan = before.findLastIndex((m) => ok(m, "plan_trip"));
-  if (!before.slice(lastPlan + 1).some((m) => ok(m, other))) return undefined;
+  const done = before.slice(lastPlan + 1).filter((m) => ok(m, other)).map((m) => m.tool_call_id);
+  // Тот же город, что у прошлого поиска: билеты в Казань и жильё в Сочи — разные поездки (ревью Codex 2026-10-27).
+  const cityOf = (n, a) => String((n === "find_lodging" ? a?.city : a?.to) ?? "").toLowerCase().replace(/ё/g, "е").slice(0, 4);
+  const prev = before
+    .flatMap((m) => m.tool_calls ?? [])
+    .filter((c) => done.includes(c.id))
+    .map((c) => { try { return JSON.parse(c.function?.arguments ?? "{}"); } catch { return {}; } });
+  if (!prev.some((a) => cityOf(other, a) && cityOf(other, a) === cityOf(name, args))) return undefined;
   return {
     status: "error",
     summary: `Пользователь уже смотрел ${other === "find_tickets" ? "билеты" : "жильё"}, теперь спрашивает ${name === "find_lodging" ? "жильё" : "билеты"} — это поездка целиком`,

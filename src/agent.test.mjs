@@ -1458,20 +1458,22 @@ test("«отель» в запросе — только отдельный но�
 test("билеты, потом «а отель?» — код просит plan_trip, а не отдельный поиск жилья (прод 2026-10-27)", async () => {
   const tickets = [
     { role: "user", content: "из Казани в Ташкент самые дешёвые билеты на неделю в конце декабря" },
-    { role: "assistant", content: null, tool_calls: [{ id: "t", type: "function", function: { name: "find_tickets", arguments: "{}" } }] },
+    { role: "assistant", content: null, tool_calls: [{ id: "t", type: "function", function: { name: "find_tickets", arguments: JSON.stringify({ from: "Казань", to: "Ташкент" }) } }] },
     { role: "tool", tool_call_id: "t", name: "find_tickets", content: JSON.stringify({ status: "ok", summary: "Туда: рейс N4 1515" }) },
     { role: "assistant", content: "Самый дешёвый вариант…" },
   ];
-  const ask = async (userText) => {
+  const ask = async (userText, city = "Ташкент") => {
     let calls = 0;
     const chat = async () =>
       (calls += 1) === 1
-        ? { role: "assistant", content: null, tool_calls: [{ id: "l", type: "function", function: { name: "find_lodging", arguments: JSON.stringify({ city: "Ташкент", checkIn: "2026-12-25", nights: 7 }) } }] }
+        ? { role: "assistant", content: null, tool_calls: [{ id: "l", type: "function", function: { name: "find_lodging", arguments: JSON.stringify({ city, checkIn: "2026-12-25", nights: 7 }) } }] }
         : { role: "assistant", content: "…" };
     const r = await runTurn({ userText, history: tickets, snapshot: loadSnapshot(), chat, tools: TASK_TOOLS, systemPrompt: TASK_PROMPT, sessionId: "web:half" });
     return r.history.findLast((m) => m.role === "tool").content;
   };
   assert.match(await ask("а отель?"), /поездка целиком/);
+  assert.match(await ask("а отель только в центре?"), /поездка целиком/, "«только в центре» — условие, а не «только отель»");
+  assert.doesNotMatch(await ask("а отель в Сочи на те же даты?", "Сочи"), /поездка целиком/, "другой город — другая поездка");
   assert.doesNotMatch(await ask("только отель, билеты уже есть"), /поездка целиком/);
   assert.doesNotMatch(await ask("а квартиру? я переезжаю, обратный билет не нужен"), /поездка целиком/, "переезд — plan_trip не годится");
 });
