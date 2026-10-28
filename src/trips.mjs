@@ -243,7 +243,7 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   // Стыковка через узлы (П1): доезд в сумме — это «почему»; отдельные билеты — риск.
   const via = [...new Set([...(v.out?.via ?? []), ...(v.back?.via ?? [])])];
   if (via.length > 0) {
-    why.push(`стыковка ${viaText(via)} — доезд до узлов и от них уже в сумме`);
+    why.push(`стыковка ${viaText(via)} — доезд до узлов и от них ${bare.length > 0 ? "в сумме, кроме частей без цены (см. риски)" : "уже в сумме"}`);
     risks.push("билеты стыковки отдельные: опоздание на следующую часть перевозчик не покрывает — запас на пересадку смотрите в каждой части");
   }
   if (v.visa?.text) {
@@ -653,13 +653,12 @@ export async function planTrip(p = {}, deps = SOURCES) {
 
   // Стыковки через соседние узлы (П1): в тот же список пар — дальше они соревнуются с прямыми на равных.
   pairs.push(...(await viaHubs(p, deps, { legs, days, party: (o) => forTravelers(o, travelers, childrenAges.length, childrenAges), returnDate, stayNights, noNights, direct: [...pairs], checked })));
-  // Пара с частью без цены (автобус до курорта) — только когда полностью посчитанных нет: иначе неполная сумма
-  // обошла бы честную в «самом дешёвом» (ревью Codex 2026-10-28).
+  // Пара с частью без цены (автобус до курорта) — после полностью посчитанных: неполная сумма не обходит честную
+  // в «самом дешёвом», но и не отсеивается до жилья — у честной жилья может не найтись (ревью Codex 2026-10-28).
   const whole = (c) => ![...legsOf(c.out), ...legsOf(c.back)].some((o) => o?.price === null);
-  if (pairs.some(whole)) pairs.splice(0, pairs.length, ...pairs.filter(whole));
 
   // Жильё — только для кандидатов в «самый дешёвый» и «самый быстрый»: каждый поиск жилья — заход браузера.
-  const cost = (c) => rub(c.out) + rub(c.back);
+  const cost = (c) => rub(c.out) + rub(c.back) + (whole(c) ? 0 : 1e9);
   const time = (c) => minutes(c.out) + minutes(c.back);
   const shortlist = [...new Set([...[...pairs].sort((a, b) => cost(a) - cost(b)).slice(0, 3), [...pairs].sort((a, b) => time(a) - time(b))[0]])].filter(Boolean);
   const stays = new Map();
@@ -763,7 +762,8 @@ export async function planTrip(p = {}, deps = SOURCES) {
   if (full.length === 0) return { variants: [], checked: [...new Set(checked)], days, rentals: !stayFound && noStayAt ? rentalLinks(noStayAt) : [], ...(lodgingDown ? { lodgingDown, lodgingPartial: stayFound } : {}), ...(privateRoomBlocked ? { privateRoomBlocked } : {}) };
 
   // Варианты (С2): самый дешёвый и самый быстрый; совпали — один. Приоритет решает, какой первым.
-  const cheapest = [...full].sort((a, b) => a.totalRub - b.totalRub || a.travelMinutes - b.travelMinutes)[0];
+  const fullPrice = (v) => (whole(v) ? 0 : 1); // вариант с частью без цены — дешёвым только если других нет
+  const cheapest = [...full].sort((a, b) => fullPrice(a) - fullPrice(b) || a.totalRub - b.totalRub || a.travelMinutes - b.travelMinutes)[0];
   const fastest = [...full].sort((a, b) => a.travelMinutes - b.travelMinutes || a.totalRub - b.totalRub)[0];
   const variants =
     cheapest === fastest
