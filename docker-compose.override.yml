@@ -1,0 +1,25 @@
+# Для локального запуска: docker compose подхватывает этот файл сам.
+# Код с диска поверх образа — правка src/ или web/ видна после docker compose restart app, без пересборки.
+# Логи — с ротацией, чтобы не забить диск. На проде свой файл (COMPOSE_FILE в .env сервера), этот там не читается.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+services:
+  app:
+    logging: *logging
+    volumes:
+      - ./src:/app/src:ro
+      - ./web:/app/web:ro
+      - ./demo:/app/demo:ro
+  live:
+    logging: *logging
+    volumes:
+      - ./src/sources.mjs:/app/src/sources.mjs:ro
+      - ./services/live/live.mjs:/app/services/live/live.mjs:ro
+      - ./services/live/server.mjs:/app/services/live/server.mjs:ro
+  bot:
+    logging: *logging
+    volumes:
+      - ./src:/app/src:ro
