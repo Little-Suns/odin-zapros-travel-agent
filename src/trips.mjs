@@ -210,10 +210,13 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   const risks = [];
   const rubDiff = other ? Math.round(Math.abs(v.totalRub - other.totalRub)) : 0;
   const minDiff = other ? Math.abs(v.travelMinutes - other.travelMinutes) : 0;
+  // У одного из вариантов часть без цены (автобус до курорта) — разница только по известным ценам (ревью Codex).
+  const partial = [v, other].some((x) => x && [...legsOf(x.out), ...legsOf(x.back)].some((o) => o?.price === null));
+  const known = partial ? " по известным ценам" : "";
   if (v.label.includes("дешёвый")) why.push(`самый дешёвый из ${checkedCount} проверенных вариантов с жильём`);
   if (v.label.includes("быстрый")) why.push(`самый быстрый: в дороге ${hoursOf(v.travelMinutes)} туда и обратно`);
-  if (other && v.totalRub < other.totalRub) why.push(`дешевле другого варианта на ${rubDiff} ₽`), sacrifices.push(`дольше в дороге на ${hoursOf(minDiff)}`);
-  if (other && v.travelMinutes < other.travelMinutes) why.push(`быстрее другого варианта на ${hoursOf(minDiff)}`), sacrifices.push(`дороже на ${rubDiff} ₽`);
+  if (other && v.totalRub < other.totalRub) why.push(`дешевле другого варианта на ${rubDiff} ₽${known}`), sacrifices.push(`дольше в дороге на ${hoursOf(minDiff)}`);
+  if (other && v.travelMinutes < other.travelMinutes) why.push(`быстрее другого варианта на ${hoursOf(minDiff)}`), sacrifices.push(`дороже на ${rubDiff} ₽${known}`);
   const asked = [p.breakfast && v.lodging?.breakfast && "с завтраком", p.freeCancellation && v.lodging?.freeCancelBefore && "с бесплатной отменой", p.withPets && v.lodging?.petsAllowed && "можно с животными"].filter(Boolean);
   if (asked.length > 0) why.push(`жильё ${asked.join(", ")}, как просили`);
 
