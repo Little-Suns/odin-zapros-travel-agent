@@ -74,3 +74,13 @@ test("демо: месяц на исходе не уходит в следующ
   const r = await liveLodging({ city: "Сочи", checkIn: "2026-11-10", nights: 2 });
   for (const o of r.offers) assert.doesNotMatch(o.title, /[`<>\u0000-\u001f]/);
 });
+
+test("демо: «в горы» и «на лыжи» — Сочи по рельефу, а не «гор рядом нет» (ревью 2026-10-28)", async () => {
+  const { suggestDestinations } = await import("./trips.mjs");
+  const demo = await import("./demo.mjs");
+  const weatherFor = async ({ points, only }) => ({ results: points.map(() => (only === "sea" ? { sea: { c: 12, basis: "архив" } } : { air: { maxC: 10, rainyDays: 1, days: 6, basis: "архив" } })) });
+  for (const q of [{ mountains: true }, { ski: true }, { mountains: true, sea: true }]) {
+    const r = await suggestDestinations({ from: "Москва", departure: "2026-12", stayNights: 5, ...q }, { ...demo, weatherFor });
+    assert.deepEqual(r.destinations.map((d) => d.city), ["Сочи"], JSON.stringify(q));
+  }
+});

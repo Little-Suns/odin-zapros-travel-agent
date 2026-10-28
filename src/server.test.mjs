@@ -250,7 +250,7 @@ await test("статика: GET / отдаёт web/index.html", async () => {
 await test("GET /health — 200 и {status: ok} без входа: по нему Docker проверяет готовность", async () => {
   const res = await fetch(`${base}/health`);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { status: "ok" });
+  assert.deepEqual(await res.json(), { status: "ok", mode: "demo" });
 });
 
 await test("статика: несуществующий файл — 404, не падение сервера", async () => {

@@ -467,6 +467,21 @@ test("weatherFor: больше 150 точек — пачками по 150, от�
   assert.deepEqual(r.results.map((x) => x.sea.c), points.map((pt) => Math.round(pt.lat)));
 });
 
+test("weatherFor: море по архиву — прошлый год и не больше 14 дней (лимит Open-Meteo); сбой пачки — только у её точек (ревью 2026-10-28)", async () => {
+  let n = 0;
+  const calls = stubFetch((url) => {
+    const lats = new URL(url).searchParams.get("latitude").split(",");
+    if (n++ === 1) return okJson(429, { reason: "Minutely API request limit exceeded" });
+    return okJson(200, lats.map((lat) => ({ daily: { time: ["2025-11-02"], sea_surface_temperature_max: [Number(lat)] } })));
+  });
+  const points = Array.from({ length: 200 }, (_, i) => ({ lat: i + 0.5, lon: 1 }));
+  const r = await weatherFor({ points, dateFrom: "2026-11-01", dateTo: "2026-11-30", only: "sea" }, { today: "2026-10-26" });
+  const q = new URL(calls[0].url).searchParams;
+  assert.deepEqual([q.get("start_date"), q.get("end_date")], ["2025-11-01", "2025-11-14"]);
+  assert.equal(r.results[0].sea.c, 1);
+  assert.ok(r.results[150].sea.problem, "вторая пачка упала — у её точек причина, первая пачка цела");
+});
+
 test("valuesInWindow: только дни поездки по месяцу-дню, null пропускается, окно через Новый год", () => {
   const daily = { time: ["2024-12-30", "2025-01-02", "2025-01-10", "2025-06-01"], t: [1, null, 3, 4] };
   assert.deepEqual(valuesInWindow(daily, "t", ["12-28", "01-04"]), [1]);
@@ -497,7 +512,7 @@ test("weatherFor: одна пачка на все точки; пустой пр�
   const [antalya, moscow] = r.results;
   assert.deepEqual(antalya.air, { maxC: 25, rainyDays: 1, days: 2, basis: "прогноз" });
   assert.equal(antalya.sea.c, 25, "декабрьские 10 °C в среднее не попали");
-  assert.match(antalya.sea.basis, /среднее/);
+  assert.match(antalya.sea.basis, /по прошлому году/);
   assert.deepEqual(moscow.sea, { c: null, basis: antalya.sea.basis }, "суша — c: null без problem");
   assert.equal(moscow.air.rainyDays, 2);
   assert.equal(calls.length, 3, "воздух прогнозом, море прогнозом и архивом — по одному запросу на всех");
