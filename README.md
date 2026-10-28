@@ -4,7 +4,7 @@
 
 - Работающий агент: **https://odinzapros.littlesuns.ru** — живой режим (настоящие билеты, поезда и отели Ostrovok); вход для жюри — `jury` / `12345678` (или свой аккаунт на главной)
 - Telegram-бот: [@ostrovok_littlesuns_bot](https://t.me/ostrovok_littlesuns_bot) — тот же агент на том же сервере
-- Видео-скринкаст: _ссылка появится до сдачи_
+- Видео-скринкаст: **https://drive.google.com/file/d/1dnyiajgZxlp8YCuBSb69AGz559fwv89n/view?usp=sharing**
 
 ## Быстрый старт
 
