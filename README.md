@@ -28,6 +28,8 @@ docker compose up --build
 
 **Контейнеры.** `app` — агент и веб-чат на 8080; `live` — сервис живых источников с Google Chrome, наружу не открыт, поднимается только в живом режиме; `bot` — Telegram-бот, только по запросу: `docker compose --profile telegram up --build` (или `COMPOSE_PROFILES=live,telegram` в `.env`). Все — `linux/amd64`, без root, с проверкой готовности; сессии SQLite — в томе `app-data`. Базы данных и кэша отдельно нет: SQLite встроен в Node 24. Ресурсы: 2 ядра и 2 ГБ памяти хватает с запасом. Демо собирается без Chrome — около минуты; первая сборка живого режима дольше: образ `live` скачивает Chrome.
 
+**Make и локальная разработка.** `make up`, `make down`, `make logs`, `make seed` — обёртки над `docker compose`. `docker-compose.override.yml` Compose подхватывает сам: код из `src/` и `web/` монтируется поверх образа только для чтения (правка видна после `docker compose restart app`), логи — с ротацией по 10 МБ.
+
 **Данные и сидирование.** Ничего загружать не нужно: демо-база `demo/sochi.json` лежит в репозитории, таблицы SQLite создаются при старте.
 
 **Переменные окружения** — в `.env`, шаблон с пояснениями — [`.env.example`](.env.example):
@@ -115,7 +117,7 @@ node --env-file=.env services/live/server.mjs              # сервис на 1
 DATA_MODE=live node --env-file=.env src/server.mjs         # агент берёт данные у сервиса
 ```
 
-Пересобрать демо-базу: `node --env-file=.env demo/collect.mjs` (нужны ключи и Chrome).
+Пересобрать демо-базу: `make seed` (в контейнере `live`, нужны ключи живого режима) или без Docker — `node --env-file=.env demo/collect.mjs` (нужны ключи и Chrome).
 
 ## Модель
 
