@@ -363,7 +363,8 @@ async function bridge(legs, q, dates, p, { arrive, depart, bare: allowBare = fal
   for (const date of dates) {
     const { priced, unpriced = [] } = await legs({ ...q, date });
     found.push(...priced.filter(fits));
-    bare.push(...unpriced.filter((o) => o.price === null && fits(o))); // цена не в рублях — не «без цены»: её не берём
+    // Только автобус без цены (решение автора — про автобус); поезд без цены — сбой страницы цен, цена не в рублях — не «без цены».
+    bare.push(...unpriced.filter((o) => o.transport === "bus" && o.price === null && fits(o)));
   }
   if (found.length > 0) return found.sort((a, b) => rub(a) - rub(b))[0];
   if (!allowBare) return null;
@@ -444,7 +445,12 @@ async function viaHubs(p, deps, { legs, days, party, returnDate, stayNights, noN
     const bare =
       p.maxTransportRub === undefined &&
       p.maxTotalRub === undefined &&
-      !(await legs({ from: start, to: end, date: fDay, component })).priced.some((o) => modeOk(o, p.transport) && baggageOk(o, p.baggage));
+      !(await legs({ from: start, to: end, date: fDay, component })).priced.some(
+        (o) =>
+          modeOk(o, p.transport) &&
+          baggageOk(o, p.baggage) &&
+          (component === "transport_out" ? inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter) : inWindow(o.departAt, p.returnDepartNotBefore, p.returnDepartNotAfter)),
+      );
     const kind = (await international(a, b)) ? "international" : "domestic";
     const before = sameCity(a, start) ? 0 : CHECK_IN_MIN[kind] + (await transfer(a, flight.departureAirport, true));
     const pre = sameCity(a, start)
