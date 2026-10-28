@@ -13,6 +13,7 @@ import {
   parseTaxiTariff,
   trainTariffsFrom,
   cheapDestinations,
+  resortNamed,
   liveRoundTrips,
   liveChinaTrains,
   liveEuropeTrains,
@@ -648,6 +649,7 @@ test("cheapDestinations: месяц — каждый день выезда, а �
 
   // Текущий месяц — с завтрашнего дня, без прошедших.
   asked = [];
+  Date.now = () => Date.parse("2026-10-27T12:00:00Z");
   await cheapDestinations({ from: "Москва", departure: "2026-10", stayNights: 3 });
   assert.deepEqual(asked.sort(), ["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"]);
 
@@ -709,6 +711,16 @@ test("findCity: подсказка Travelpayouts — только при сов�
   const down = async (url) => (String(url).includes("geocoding") ? new Response("сбой", { status: 503 }) : new Response(JSON.stringify(tp["Тверь"]), { status: 200 }));
   globalThis.fetch = down;
   assert.match((await findCity("Тверь")).problem, /поиск города/, "геокодер упал — не Тель-Авив, а сбой");
+});
+
+test("findCity: горнолыжный курорт из geo/resorts.json — его точка, а не похожий город (прод 2026-10-27: «Домбай» → Дубай)", async () => {
+  const list = [{ name: "Эльбрус", aka: ["Приэльбрусье"], countryCode: "RU", coordinates: { lat: 43.26, lon: 42.48 } }];
+  assert.deepEqual(resortNamed("приэльбрусье", list), { code: null, name: "Эльбрус", countryCode: "RU", coordinates: { lat: 43.26, lon: 42.48 }, noAirport: true, resort: true });
+  assert.equal(resortNamed("Нальчик", list), null);
+  process.env.TRAVELPAYOUTS_TOKEN = "тест";
+  globalThis.fetch = async () => new Response(JSON.stringify([{ code: "DXB", name: "Дубай", country_code: "AE", coordinates: { lat: 25.2, lon: 55.3 } }]), { status: 200 });
+  const dombay = await findCity("Домбай");
+  assert.deepEqual([dombay.name, dombay.code, dombay.countryCode], ["Домбай", null, "RU"], "Домбай — из списка курортов в репозитории");
 });
 
 test("liveTaxi: у города нет своего тарифа — тариф столицы с пометкой (решение автора 2026-10-27)", async () => {

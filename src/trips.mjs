@@ -827,6 +827,21 @@ const RELIEF = (() => {
     return null;
   }
 })();
+// Горнолыжные курорты (2026-10-28): до Шерегеша и Домбая 150–200 км от аэропорта — по рельефу у города их не видно.
+// Список ручной, подъёмники (OpenStreetMap), аэропорты-узлы и доезд (OSRM) собраны заранее: geo/collect-resorts.mjs.
+// Нет файла — подбор работает по одному рельефу. «В горы» — только курорты с горами от 900 м в 8 км (topM, ETOPO1 занижает
+// вершины: Нисеко 963 м): Хвалынск и Красное Озеро — лыжи, но не горы (живьём 2026-10-28 пришли на «горы из Екатеринбурга»).
+const RESORT_MOUNTAINS_M = 900;
+// Узел курорта — не дальше 5 ч по дороге и не больше чем в полтора раза (+30 мин) дольше лучшего: иначе из Петербурга
+// Игора шла через Петрозаводск (7 ч), а без билетов в Минводы Домбай — через Сочи (590 км; ревью 2026-10-28).
+const RESORT_ROAD_MAX_MIN = 300;
+const RESORTS = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL("../geo/resorts.json", import.meta.url), "utf8")).resorts ?? [];
+  } catch {
+    return [];
+  }
+})();
 // Горы — в 50 км от 1000 м и на 600 м выше города, либо в 100 км от 2000 м. Так Екатеринбург (499 м), Стамбул (836 м в 50 км,
 // 1793 м в 99 км) и Дубай — не горы, а Сочи, Тбилиси, Алматы, Анталья, Кировск — горы (сверено по файлу 2026-10-27).
 const MOUNTAINS_NEAR_M = 1000;
@@ -845,6 +860,18 @@ export function reliefOf(d, relief = RELIEF) {
   const [top, km] = closeBy ? [near, nearKm] : [far, farKm];
   return { center, top, km, mountains: closeBy || far >= MOUNTAINS_FAR_M };
 }
+// Билеты — до узла, а место, погода и виза — курорта; code убираем, чтобы память моря не смешала курорт с городом-узлом.
+function asResort(d) {
+  const [best, ...others] = d.resorts;
+  const { code, relief, resorts, ...rest } = d;
+  return {
+    ...rest,
+    city: best.name,
+    countryCode: best.countryCode,
+    coordinates: best.coordinates,
+    resort: { lifts: best.lifts, topM: best.topM, hub: d.city, hubCode: code, roadKm: best.hub.roadKm, roadMin: best.hub.roadMin, border: best.hub.countryCode !== best.countryCode, others: others.map((r) => r.name) },
+  };
+}
 const plusDays = (day, n) => new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 function windowOf(departure, stayNights) {
   if (departure.length === 10) return [departure, plusDays(departure, stayNights)];
@@ -857,7 +884,7 @@ const listOf = (ds) => `${ds.slice(0, 5).map((d) => d.city).join(", ")}${ds.leng
 function whyOf(d, { limitH, wantSea }) {
   const why = [
     `${dmy(d.departAt)} — ${dmy(d.returnAt)}, ночей ${d.nights}`,
-    `билеты туда-обратно от ${Math.round(d.priceRub)} ₽ (кэш Aviasales${d.checkedAt ? ` от ${dmy(d.checkedAt)}` : ""})`,
+    `билеты туда-обратно${d.resort ? ` до ${d.resort.hub}` : ""} от ${Math.round(d.priceRub)} ₽ (кэш Aviasales${d.checkedAt ? ` от ${dmy(d.checkedAt)}` : ""})`,
   ];
   if (Number.isFinite(d.minutesTo)) {
     // Пересадки — в каждую сторону: «прямой» у Аланьи 2026-10-26 был только туда, обратно — через Стамбул.
@@ -874,7 +901,19 @@ function whyOf(d, { limitH, wantSea }) {
     const where = d.relief.km === 0 ? "сам город в горах" : `в ${d.relief.km} км от города`;
     why.push(`горы: до ${d.relief.top} м ${where} (по карте высот, вершины на ней ниже настоящих)`);
   }
-  if (d.ski) why.push("для лыж — горы выше 1100 м в сезон; есть ли курорт, снег и подъёмники — не проверяли");
+  if (d.resorts?.length > 0) why.push(`горнолыжные курорты рядом: ${d.resorts.map((r) => `${r.name} (${r.hub.roadKm} км)`).join(", ")}`);
+  if (d.resort) {
+    const r = d.resort;
+    why.push(
+      `горнолыжный курорт, подъёмников в OpenStreetMap — ${r.lifts}${r.topM >= RESORT_MOUNTAINS_M ? `, горы до ${r.topM} м` : ", равнинный"}${
+        // Аэропорт у самого курорта (Вейл, Белокуриха) — «0 км по дороге» не пишем.
+        r.roadKm < 15 ? `; аэропорт рядом — ${r.hub}` : `; от ${r.hub} ${r.roadKm} км по дороге, около ${hoursOf(r.roadMin)}${r.border ? ", через границу" : ""} — доезд в цену не входит`
+      }`,
+    );
+    if (r.others.length > 0) why.push(`рядом ещё: ${r.others.join(", ")}`);
+    why.push("снег и работу подъёмников на эти даты не проверяли");
+  }
+  if (d.ski && !d.resort) why.push("для лыж — горы выше 1100 м в сезон; есть ли курорт, снег и подъёмники — не проверяли");
   if (sea?.problem) why.push("температуру моря узнать не удалось");
   else if (typeof sea?.c === "number") why.push(`море ${sea.c} °C (${sea.basis})${wantSea && sea.c < WARM_SEA_C ? ` — прохладное, ниже ${WARM_SEA_C} °C` : ""}`);
   return why;
@@ -953,14 +992,36 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
   // Горы и лыжи — по рельефу у всего пула сразу: он посчитан заранее, сеть не нужна.
   const wantSki = p.ski === true;
   if (p.mountains === true || wantSki) {
-    if (!(deps.relief ?? RELIEF)) return { problem: "нет geo/relief.json", say: "Горы сейчас определить не могу — назови город, соберу поездку туда." };
-    pool = pool.map((d) => ({ ...d, relief: reliefOf(d, deps.relief ?? RELIEF) }));
-    pool = drop(pool, (d) => d.relief?.mountains === true, "гор рядом нет");
-    if (wantSki) {
-      const month = Number((p.departure ?? "").slice(5, 7));
-      pool = drop(pool, (d) => d.relief.top >= SKI_M && skiSeason(month, d.coordinates?.lat ?? 0), "для лыж горы ниже 1100 м или не сезон");
-      pool = pool.map((d) => ({ ...d, ski: true }));
+    const relief = deps.relief ?? RELIEF;
+    const resorts = deps.resorts ?? RESORTS;
+    if (!relief && resorts.length === 0) return { problem: "нет geo/relief.json и geo/resorts.json", say: "Горы сейчас определить не могу — назови город, соберу поездку туда." };
+    const month = Number((p.departure ?? "").slice(5, 7));
+    // Курорт — к узлу с билетами в кэше: сначала узел в стране курорта (иначе «по России» приходил Гудаури через Владикавказ),
+    // затем ближайший по дороге; у узла курорты — по числу подъёмников. Курорт рядом с городом вылета — не перелёт, его не берём.
+    const codes = new Set(pool.map((d) => d.code));
+    const origin = offers.origin ?? null;
+    const byHub = new Map();
+    for (const r of resorts) {
+      if (wantSki ? !skiSeason(month, r.coordinates.lat) : !(r.topM >= RESORT_MOUNTAINS_M)) continue;
+      if (country && r.countryCode !== country) continue;
+      if (p.abroadOnly === true && origin?.countryCode && r.countryCode === origin.countryCode) continue;
+      const reach = Math.min(RESORT_ROAD_MAX_MIN, (r.hubs[0]?.roadMin ?? 0) * 1.5 + 30);
+      const hubs = r.hubs.filter((h) => h.roadMin <= reach);
+      if (origin?.code && hubs.some((h) => h.code === origin.code)) continue;
+      const [hub] = hubs.filter((h) => codes.has(h.code)).sort((a, b) => (a.countryCode !== r.countryCode) - (b.countryCode !== r.countryCode));
+      if (hub) byHub.set(hub.code, [...(byHub.get(hub.code) ?? []), { ...r, hub }]);
     }
+    for (const list of byHub.values()) list.sort((a, b) => b.lifts - a.lifts);
+    pool = pool.map((d) => ({ ...d, relief: reliefOf(d, relief), resorts: byHub.get(d.code) ?? [] }));
+    pool = drop(pool, (d) => d.resorts.length > 0 || d.relief?.mountains === true, "гор рядом нет");
+    if (wantSki) pool = drop(pool, (d) => d.resorts.length > 0 || (d.relief.top >= SKI_M && skiSeason(month, d.coordinates?.lat ?? 0)), "для лыж горы ниже 1100 м или не сезон");
+    // На лыжи и когда сам город не в горах (Новокузнецк) — вместо узла показываем курорт; горный город (Сочи) — сам, с курортами в «почему».
+    // С морем — тоже город: курорт в горах проверился бы на море по своей точке и выпал (Роза Хутор вместо Сочи; ревью 2026-10-28).
+    const withSea = p.warmSea === true || p.sea === true;
+    pool = pool.map((d) => (d.resorts.length > 0 && !withSea && (wantSki || !d.relief?.mountains) ? asResort(d) : { ...d, ski: wantSki }));
+    // На лыжи: горный курорт, затем равнинный (Игора, Губаха), затем город, где горы просто высокие; внутри — порядок цены.
+    const skiRank = (d) => (!d.resort ? 2 : d.resort.topM >= RESORT_MOUNTAINS_M ? 0 : 1);
+    if (wantSki) pool.sort((a, b) => skiRank(a) - skiRank(b));
     if (pool.length === 0) return { destinations: [], checked };
   }
 

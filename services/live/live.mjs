@@ -1,6 +1,7 @@
 // Живые источники — предложения под произвольный запрос, которых нет в снимке эталонов
 // (решение автора 2026-10-25: агент ищет варианты, а не летает по 10 шаблонам).
 // Билеты — кэш поисков Aviasales через Travelpayouts Data API. Ошибки — данными: { problem, say }.
+import { readFileSync } from "node:fs";
 import { clean, DAY_MS, isIsoDate, routeCost } from "../../src/sources.mjs";
 
 const TIMEOUT_MS = 25_000;
@@ -64,6 +65,10 @@ async function resolveCity(name) {
   // деревня в Пермском крае (проверено 2026-10-27).
   let found = tp;
   if (!tp || !sameName(tp.name, name)) {
+    // Курорт из списка geo/resorts.json — его точка: на «Домбай» подсказка давала Дубай, а у посёлка в 405 жителей
+    // геокодер не перебивал подсказку (порог крупного города). Рейсы к курорту — через узлы, как к городу без аэропорта.
+    const resort = resortNamed(name);
+    if (resort) return resort;
     const geo = await geocode(name);
     // Сверить не с чем — подсказку с чужим названием не берём: иначе при сбое геокодера Тверь снова стала бы Тель-Авивом.
     if (geo.problem) return { problem: `поиск города: ${r.problem ?? geo.problem}` };
@@ -80,6 +85,18 @@ async function resolveCity(name) {
   return found ?? (r.problem ? { problem: `поиск города: ${r.problem}` } : { problem: `город «${name}» не найден`, notFound: true });
 }
 
+// Горнолыжные курорты (geo/collect-resorts.mjs): название и другие названия → точка курорта. Нет файла — поиск как раньше.
+const RESORTS = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL("../../geo/resorts.json", import.meta.url), "utf8")).resorts ?? [];
+  } catch {
+    return [];
+  }
+})();
+export function resortNamed(name, resorts = RESORTS) {
+  const r = resorts.find((x) => [x.name, ...(x.aka ?? [])].some((n) => sameName(n, name)));
+  return r ? { code: null, name: r.name, countryCode: r.countryCode, coordinates: r.coordinates, noAirport: true, resort: true } : null;
+}
 // «Кортина д’Ампеццо» и «Кортина-д'Ампеццо» — одно название: регистр, ё, дефис, пробел и апостроф не различаем.
 const nameKey = (s) => String(s ?? "").trim().toLowerCase().replace(/ё/g, "е").replace(/[’ʼ`´]/g, "'").replace(/[\s-]+/g, " ");
 const sameName = (a, b) => nameKey(a) === nameKey(b);
@@ -369,7 +386,7 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   }
   if (!Number.isInteger(stayNights) || stayNights < 1) return { problem: "stayNights — целое от 1", say: "Не понял, на сколько поездка." };
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date(Date.now()).toISOString().slice(0, 10);
   const tomorrow = new Date(Date.parse(today) + DAY_MS).toISOString().slice(0, 10);
   // Текущий месяц после 22-го: выборка пуста, но завтра ещё можно уехать (ревью 2026-10-26).
   // «Любые даты до 1 января» — выборка по всем месяцам от departure до departureUntil (Telegram 2026-10-26).

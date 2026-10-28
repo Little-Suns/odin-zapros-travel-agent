@@ -1,0 +1,3193 @@
+{
+ "source": "список — вручную; подъёмники — OpenStreetMap (Overpass); узлы — справочник Travelpayouts; доезд — OSRM; высота — ETOPO1",
+ "collectedAt": "2026-10-28",
+ "resorts": [
+  {
+   "name": "Шерегеш",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 52.925,
+    "lon": 87.985
+   },
+   "lifts": 20,
+   "topM": 1438,
+   "hubs": [
+    {
+     "code": "NOZ",
+     "city": "Новокузнецк",
+     "countryCode": "RU",
+     "roadKm": 162,
+     "roadMin": 159
+    },
+    {
+     "code": "RGK",
+     "city": "Горно-Алтайск",
+     "countryCode": "RU",
+     "roadKm": 260,
+     "roadMin": 306
+    }
+   ]
+  },
+  {
+   "name": "Роза Хутор",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 43.672,
+    "lon": 40.297
+   },
+   "lifts": 62,
+   "topM": 2239,
+   "hubs": [
+    {
+     "code": "AER",
+     "city": "Сочи",
+     "countryCode": "RU",
+     "roadKm": 56,
+     "roadMin": 59
+    },
+    {
+     "code": "SUI",
+     "city": "Сухум",
+     "countryCode": "AB",
+     "roadKm": 190,
+     "roadMin": 187
+    },
+    {
+     "code": "GDZ",
+     "city": "Геленджик",
+     "countryCode": "RU",
+     "roadKm": 325,
+     "roadMin": 311
+    }
+   ]
+  },
+  {
+   "name": "Горки Город",
+   "aka": [
+    "курорт Красная Поляна"
+   ],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 43.684,
+    "lon": 40.265
+   },
+   "lifts": 58,
+   "topM": 2196,
+   "hubs": [
+    {
+     "code": "AER",
+     "city": "Сочи",
+     "countryCode": "RU",
+     "roadKm": 48,
+     "roadMin": 49
+    },
+    {
+     "code": "SUI",
+     "city": "Сухум",
+     "countryCode": "AB",
+     "roadKm": 181,
+     "roadMin": 177
+    },
+    {
+     "code": "GDZ",
+     "city": "Геленджик",
+     "countryCode": "RU",
+     "roadKm": 317,
+     "roadMin": 301
+    }
+   ]
+  },
+  {
+   "name": "Газпром Поляна",
+   "aka": [
+    "Газпром Лаура",
+    "Альпика"
+   ],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 43.688,
+    "lon": 40.315
+   },
+   "lifts": 59,
+   "topM": 2477,
+   "hubs": [
+    {
+     "code": "AER",
+     "city": "Сочи",
+     "countryCode": "RU",
+     "roadKm": 65,
+     "roadMin": 72
+    },
+    {
+     "code": "SUI",
+     "city": "Сухум",
+     "countryCode": "AB",
+     "roadKm": 198,
+     "roadMin": 200
+    },
+    {
+     "code": "GDZ",
+     "city": "Геленджик",
+     "countryCode": "RU",
+     "roadKm": 334,
+     "roadMin": 324
+    }
+   ]
+  },
+  {
+   "name": "Домбай",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 43.29,
+    "lon": 41.625
+   },
+   "lifts": 14,
+   "topM": 3364,
+   "hubs": [
+    {
+     "code": "MRV",
+     "city": "Минеральные Воды",
+     "countryCode": "RU",
+     "roadKm": 204,
+     "roadMin": 210
+    },
+    {
+     "code": "NAL",
+     "city": "Нальчик",
+     "countryCode": "RU",
+     "roadKm": 279,
+     "roadMin": 280
+    },
+    {
+     "code": "AER",
+     "city": "Сочи",
+     "countryCode": "RU",
+     "roadKm": 590,
+     "roadMin": 569
+    }
+   ]
+  },
+  {
+   "name": "Архыз",
+   "aka": [
+    "Романтик"
+   ],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 43.53,
+    "lon": 41.17
+   },
+   "lifts": 12,
+   "topM": 2982,
+   "hubs": [
+    {
+     "code": "STW",
+     "city": "Ставрополь",
+     "countryCode": "RU",
+     "roadKm": 222,
+     "roadMin": 235
+    },
+    {
+     "code": "MRV",
+     "city": "Минеральные Воды",
+     "countryCode": "RU",
+     "roadKm": 227,
+     "roadMin": 237
+    },
+    {
+     "code": "NAL",
+     "city": "Нальчик",
+     "countryCode": "RU",
+     "roadKm": 315,
+     "roadMin": 312
+    }
+   ]
+  },
+  {
+   "name": "Эльбрус",
+   "aka": [
+    "Азау",
+    "Приэльбрусье",
+    "Терскол"
+   ],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 43.265,
+    "lon": 42.48
+   },
+   "lifts": 12,
+   "topM": 4760,
+   "hubs": [
+    {
+     "code": "NAL",
+     "city": "Нальчик",
+     "countryCode": "RU",
+     "roadKm": 128,
+     "roadMin": 122
+    },
+    {
+     "code": "MRV",
+     "city": "Минеральные Воды",
+     "countryCode": "RU",
+     "roadKm": 184,
+     "roadMin": 166
+    },
+    {
+     "code": "IGT",
+     "city": "Магас",
+     "countryCode": "RU",
+     "roadKm": 240,
+     "roadMin": 208
+    }
+   ]
+  },
+  {
+   "name": "Чегет",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 43.245,
+    "lon": 42.51
+   },
+   "lifts": 12,
+   "topM": 4105,
+   "hubs": [
+    {
+     "code": "NAL",
+     "city": "Нальчик",
+     "countryCode": "RU",
+     "roadKm": 124,
+     "roadMin": 119
+    },
+    {
+     "code": "MRV",
+     "city": "Минеральные Воды",
+     "countryCode": "RU",
+     "roadKm": 180,
+     "roadMin": 163
+    },
+    {
+     "code": "IGT",
+     "city": "Магас",
+     "countryCode": "RU",
+     "roadKm": 237,
+     "roadMin": 205
+    }
+   ]
+  },
+  {
+   "name": "Ведучи",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 42.685,
+    "lon": 45.585
+   },
+   "lifts": 1,
+   "topM": 3301,
+   "hubs": [
+    {
+     "code": "GRV",
+     "city": "Грозный",
+     "countryCode": "RU",
+     "roadKm": 87,
+     "roadMin": 113
+    },
+    {
+     "code": "IGT",
+     "city": "Магас",
+     "countryCode": "RU",
+     "roadKm": 158,
+     "roadMin": 158
+    },
+    {
+     "code": "OGZ",
+     "city": "Владикавказ",
+     "countryCode": "RU",
+     "roadKm": 182,
+     "roadMin": 180
+    }
+   ]
+  },
+  {
+   "name": "Цей",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 42.79,
+    "lon": 43.91
+   },
+   "lifts": 1,
+   "topM": 3854,
+   "hubs": [
+    {
+     "code": "OGZ",
+     "city": "Владикавказ",
+     "countryCode": "RU",
+     "roadKm": 86,
+     "roadMin": 100
+    },
+    {
+     "code": "IGT",
+     "city": "Магас",
+     "countryCode": "RU",
+     "roadKm": 112,
+     "roadMin": 125
+    },
+    {
+     "code": "NAL",
+     "city": "Нальчик",
+     "countryCode": "RU",
+     "roadKm": 144,
+     "roadMin": 148
+    }
+   ]
+  },
+  {
+   "name": "Мамисон",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 42.7,
+    "lon": 43.79
+   },
+   "lifts": 2,
+   "topM": 4096,
+   "hubs": [
+    {
+     "code": "OGZ",
+     "city": "Владикавказ",
+     "countryCode": "RU",
+     "roadKm": 111,
+     "roadMin": 120
+    },
+    {
+     "code": "IGT",
+     "city": "Магас",
+     "countryCode": "RU",
+     "roadKm": 137,
+     "roadMin": 145
+    },
+    {
+     "code": "NAL",
+     "city": "Нальчик",
+     "countryCode": "RU",
+     "roadKm": 169,
+     "roadMin": 168
+    }
+   ]
+  },
+  {
+   "name": "Хибины",
+   "aka": [
+    "Большой Вудъявр"
+   ],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 67.65,
+    "lon": 33.66
+   },
+   "lifts": 12,
+   "topM": 1058,
+   "hubs": [
+    {
+     "code": "KVK",
+     "city": "Кировск (Апатиты)",
+     "countryCode": "RU",
+     "roadKm": 7,
+     "roadMin": 13
+    },
+    {
+     "code": "MMK",
+     "city": "Мурманск",
+     "countryCode": "RU",
+     "roadKm": 221,
+     "roadMin": 209
+    },
+    {
+     "code": "KKN",
+     "city": "Киркенес",
+     "countryCode": "NO",
+     "roadKm": 427,
+     "roadMin": 391
+    }
+   ]
+  },
+  {
+   "name": "Абзаково",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 53.815,
+    "lon": 58.615
+   },
+   "lifts": 8,
+   "topM": 887,
+   "hubs": [
+    {
+     "code": "MQF",
+     "city": "Магнитогорск",
+     "countryCode": "RU",
+     "roadKm": 69,
+     "roadMin": 68
+    },
+    {
+     "code": "UFA",
+     "city": "Уфа",
+     "countryCode": "RU",
+     "roadKm": 279,
+     "roadMin": 256
+    },
+    {
+     "code": "CEK",
+     "city": "Челябинск",
+     "countryCode": "RU",
+     "roadKm": 303,
+     "roadMin": 282
+    }
+   ]
+  },
+  {
+   "name": "Банное",
+   "aka": [
+    "Металлург-Магнитогорск"
+   ],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 53.585,
+    "lon": 58.62
+   },
+   "lifts": 2,
+   "topM": 1004,
+   "hubs": [
+    {
+     "code": "MQF",
+     "city": "Магнитогорск",
+     "countryCode": "RU",
+     "roadKm": 53,
+     "roadMin": 56
+    },
+    {
+     "code": "CEK",
+     "city": "Челябинск",
+     "countryCode": "RU",
+     "roadKm": 327,
+     "roadMin": 293
+    },
+    {
+     "code": "UFA",
+     "city": "Уфа",
+     "countryCode": "RU",
+     "roadKm": 317,
+     "roadMin": 295
+    }
+   ]
+  },
+  {
+   "name": "Завьялиха",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 54.774,
+    "lon": 58.525
+   },
+   "lifts": 5,
+   "topM": 779,
+   "hubs": [
+    {
+     "code": "UFA",
+     "city": "Уфа",
+     "countryCode": "RU",
+     "roadKm": 204,
+     "roadMin": 217
+    },
+    {
+     "code": "CEK",
+     "city": "Челябинск",
+     "countryCode": "RU",
+     "roadKm": 242,
+     "roadMin": 244
+    },
+    {
+     "code": "MQF",
+     "city": "Магнитогорск",
+     "countryCode": "RU",
+     "roadKm": 372,
+     "roadMin": 355
+    }
+   ]
+  },
+  {
+   "name": "Солнечная долина",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 55.09,
+    "lon": 60.17
+   },
+   "lifts": 3,
+   "topM": 658,
+   "hubs": [
+    {
+     "code": "CEK",
+     "city": "Челябинск",
+     "countryCode": "RU",
+     "roadKm": 113,
+     "roadMin": 127
+    },
+    {
+     "code": "SVX",
+     "city": "Екатеринбург",
+     "countryCode": "RU",
+     "roadKm": 233,
+     "roadMin": 226
+    },
+    {
+     "code": "MQF",
+     "city": "Магнитогорск",
+     "countryCode": "RU",
+     "roadKm": 255,
+     "roadMin": 241
+    }
+   ]
+  },
+  {
+   "name": "Гора Белая",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 57.66,
+    "lon": 59.701
+   },
+   "lifts": 4,
+   "topM": 678,
+   "hubs": [
+    {
+     "code": "SVX",
+     "city": "Екатеринбург",
+     "countryCode": "RU",
+     "roadKm": 162,
+     "roadMin": 156
+    },
+    {
+     "code": "CEK",
+     "city": "Челябинск",
+     "countryCode": "RU",
+     "roadKm": 373,
+     "roadMin": 334
+    },
+    {
+     "code": "PEE",
+     "city": "Пермь",
+     "countryCode": "RU",
+     "roadKm": 380,
+     "roadMin": 336
+    }
+   ]
+  },
+  {
+   "name": "Губаха",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 58.86,
+    "lon": 57.58
+   },
+   "lifts": 9,
+   "topM": 478,
+   "hubs": [
+    {
+     "code": "PEE",
+     "city": "Пермь",
+     "countryCode": "RU",
+     "roadKm": 207,
+     "roadMin": 213
+    },
+    {
+     "code": "SVX",
+     "city": "Екатеринбург",
+     "countryCode": "RU",
+     "roadKm": 408,
+     "roadMin": 380
+    },
+    {
+     "code": "IJK",
+     "city": "Ижевск",
+     "countryCode": "RU",
+     "roadKm": 480,
+     "roadMin": 456
+    }
+   ]
+  },
+  {
+   "name": "Белокуриха",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 51.99,
+    "lon": 84.99
+   },
+   "lifts": 8,
+   "topM": 968,
+   "hubs": [
+    {
+     "code": "RGK",
+     "city": "Горно-Алтайск",
+     "countryCode": "RU",
+     "roadKm": 124,
+     "roadMin": 133
+    },
+    {
+     "code": "BAX",
+     "city": "Барнаул",
+     "countryCode": "RU",
+     "roadKm": 225,
+     "roadMin": 202
+    }
+   ]
+  },
+  {
+   "name": "Манжерок",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 51.83,
+    "lon": 85.79
+   },
+   "lifts": 13,
+   "topM": 1055,
+   "hubs": [
+    {
+     "code": "RGK",
+     "city": "Горно-Алтайск",
+     "countryCode": "RU",
+     "roadKm": 37,
+     "roadMin": 34
+    },
+    {
+     "code": "BAX",
+     "city": "Барнаул",
+     "countryCode": "RU",
+     "roadKm": 277,
+     "roadMin": 241
+    }
+   ]
+  },
+  {
+   "name": "Бобровый лог",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 55.975,
+    "lon": 92.79
+   },
+   "lifts": 7,
+   "topM": 626,
+   "hubs": [
+    {
+     "code": "KJA",
+     "city": "Красноярск",
+     "countryCode": "RU",
+     "roadKm": 42,
+     "roadMin": 44
+    },
+    {
+     "code": "ABA",
+     "city": "Абакан",
+     "countryCode": "RU",
+     "roadKm": 402,
+     "roadMin": 340
+    }
+   ]
+  },
+  {
+   "name": "Соболиная",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 51.5,
+    "lon": 104.13
+   },
+   "lifts": 6,
+   "topM": 1697,
+   "hubs": [
+    {
+     "code": "IKT",
+     "city": "Иркутск",
+     "countryCode": "RU",
+     "roadKm": 146,
+     "roadMin": 142
+    },
+    {
+     "code": "UUD",
+     "city": "Улан-Удэ",
+     "countryCode": "RU",
+     "roadKm": 309,
+     "roadMin": 273
+    }
+   ]
+  },
+  {
+   "name": "Горный воздух",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 46.97,
+    "lon": 142.77
+   },
+   "lifts": 7,
+   "topM": 789,
+   "hubs": [
+    {
+     "code": "UUS",
+     "city": "Южно-Сахалинск",
+     "countryCode": "RU",
+     "roadKm": 3,
+     "roadMin": 5
+    },
+    {
+     "code": "EKS",
+     "city": "Шахтёрск",
+     "countryCode": "RU",
+     "roadKm": 305,
+     "roadMin": 316
+    }
+   ]
+  },
+  {
+   "name": "Игора",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 60.515,
+    "lon": 30.21
+   },
+   "lifts": 8,
+   "topM": 181,
+   "hubs": [
+    {
+     "code": "LED",
+     "city": "Санкт-Петербург",
+     "countryCode": "RU",
+     "roadKm": 77,
+     "roadMin": 72
+    },
+    {
+     "code": "PES",
+     "city": "Петрозаводск",
+     "countryCode": "RU",
+     "roadKm": 433,
+     "roadMin": 404
+    },
+    {
+     "code": "HEL",
+     "city": "Хельсинки",
+     "countryCode": "FI",
+     "roadKm": 807,
+     "roadMin": 748
+    }
+   ]
+  },
+  {
+   "name": "Хвалынск",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 52.48,
+    "lon": 48.06
+   },
+   "lifts": 2,
+   "topM": 356,
+   "hubs": [
+    {
+     "code": "RTW",
+     "city": "Саратов",
+     "countryCode": "RU",
+     "roadKm": 220,
+     "roadMin": 208
+    },
+    {
+     "code": "ULY",
+     "city": "Ульяновск",
+     "countryCode": "RU",
+     "roadKm": 235,
+     "roadMin": 231
+    },
+    {
+     "code": "KUF",
+     "city": "Самара",
+     "countryCode": "RU",
+     "roadKm": 265,
+     "roadMin": 259
+    }
+   ]
+  },
+  {
+   "name": "Красное Озеро",
+   "aka": [],
+   "countryCode": "RU",
+   "coordinates": {
+    "lat": 60.536,
+    "lon": 29.745
+   },
+   "lifts": 19,
+   "topM": 118,
+   "hubs": [
+    {
+     "code": "LED",
+     "city": "Санкт-Петербург",
+     "countryCode": "RU",
+     "roadKm": 103,
+     "roadMin": 103
+    },
+    {
+     "code": "PES",
+     "city": "Петрозаводск",
+     "countryCode": "RU",
+     "roadKm": 445,
+     "roadMin": 426
+    },
+    {
+     "code": "HEL",
+     "city": "Хельсинки",
+     "countryCode": "FI",
+     "roadKm": 825,
+     "roadMin": 778
+    }
+   ]
+  },
+  {
+   "name": "Гудаури",
+   "aka": [],
+   "countryCode": "GE",
+   "coordinates": {
+    "lat": 42.475,
+    "lon": 44.48
+   },
+   "lifts": 13,
+   "topM": 3351,
+   "hubs": [
+    {
+     "code": "OGZ",
+     "city": "Владикавказ",
+     "countryCode": "RU",
+     "roadKm": 78,
+     "roadMin": 68
+    },
+    {
+     "code": "IGT",
+     "city": "Магас",
+     "countryCode": "RU",
+     "roadKm": 106,
+     "roadMin": 94
+    },
+    {
+     "code": "TBS",
+     "city": "Тбилиси",
+     "countryCode": "GE",
+     "roadKm": 122,
+     "roadMin": 126
+    }
+   ]
+  },
+  {
+   "name": "Бакуриани",
+   "aka": [],
+   "countryCode": "GE",
+   "coordinates": {
+    "lat": 41.75,
+    "lon": 43.53
+   },
+   "lifts": 23,
+   "topM": 2559,
+   "hubs": [
+    {
+     "code": "KUT",
+     "city": "Кутаиси",
+     "countryCode": "GE",
+     "roadKm": 146,
+     "roadMin": 143
+    },
+    {
+     "code": "TBS",
+     "city": "Тбилиси",
+     "countryCode": "GE",
+     "roadKm": 185,
+     "roadMin": 164
+    },
+    {
+     "code": "LWN",
+     "city": "Гюмри",
+     "countryCode": "AM",
+     "roadKm": 151,
+     "roadMin": 195
+    }
+   ]
+  },
+  {
+   "name": "Тетнулди",
+   "aka": [],
+   "countryCode": "GE",
+   "coordinates": {
+    "lat": 43.02,
+    "lon": 42.81
+   },
+   "lifts": 5,
+   "topM": 3433,
+   "hubs": [
+    {
+     "code": "KUT",
+     "city": "Кутаиси",
+     "countryCode": "GE",
+     "roadKm": 236,
+     "roadMin": 375
+    },
+    {
+     "code": "OGZ",
+     "city": "Владикавказ",
+     "countryCode": "RU",
+     "roadKm": 611,
+     "roadMin": 672
+    },
+    {
+     "code": "IGT",
+     "city": "Магас",
+     "countryCode": "RU",
+     "roadKm": 640,
+     "roadMin": 698
+    }
+   ]
+  },
+  {
+   "name": "Годердзи",
+   "aka": [],
+   "countryCode": "GE",
+   "coordinates": {
+    "lat": 41.635,
+    "lon": 42.5
+   },
+   "lifts": 2,
+   "topM": 2413,
+   "hubs": [
+    {
+     "code": "BUS",
+     "city": "Батуми",
+     "countryCode": "GE",
+     "roadKm": 107,
+     "roadMin": 121
+    },
+    {
+     "code": "KUT",
+     "city": "Кутаиси",
+     "countryCode": "GE",
+     "roadKm": 141,
+     "roadMin": 192
+    },
+    {
+     "code": "KSY",
+     "city": "Карс",
+     "countryCode": "TR",
+     "roadKm": 209,
+     "roadMin": 201
+    }
+   ]
+  },
+  {
+   "name": "Цахкадзор",
+   "aka": [],
+   "countryCode": "AM",
+   "coordinates": {
+    "lat": 40.53,
+    "lon": 44.7
+   },
+   "lifts": 6,
+   "topM": 2677,
+   "hubs": [
+    {
+     "code": "EVN",
+     "city": "Ереван",
+     "countryCode": "AM",
+     "roadKm": 59,
+     "roadMin": 61
+    },
+    {
+     "code": "LWN",
+     "city": "Гюмри",
+     "countryCode": "AM",
+     "roadKm": 142,
+     "roadMin": 147
+    },
+    {
+     "code": "TBS",
+     "city": "Тбилиси",
+     "countryCode": "GE",
+     "roadKm": 249,
+     "roadMin": 266
+    }
+   ]
+  },
+  {
+   "name": "Шахдаг",
+   "aka": [],
+   "countryCode": "AZ",
+   "coordinates": {
+    "lat": 41.32,
+    "lon": 48.12
+   },
+   "lifts": 12,
+   "topM": 3954,
+   "hubs": [
+    {
+     "code": "BAK",
+     "city": "Баку",
+     "countryCode": "AZ",
+     "roadKm": 213,
+     "roadMin": 189
+    },
+    {
+     "code": "GBB",
+     "city": "Габала",
+     "countryCode": "AZ",
+     "roadKm": 381,
+     "roadMin": 314
+    },
+    {
+     "code": "GNJ",
+     "city": "Гянджа",
+     "countryCode": "AZ",
+     "roadKm": 518,
+     "roadMin": 405
+    }
+   ]
+  },
+  {
+   "name": "Туфандаг",
+   "aka": [],
+   "countryCode": "AZ",
+   "coordinates": {
+    "lat": 41.03,
+    "lon": 47.86
+   },
+   "lifts": 5,
+   "topM": 2548,
+   "hubs": [
+    {
+     "code": "GBB",
+     "city": "Габала",
+     "countryCode": "AZ",
+     "roadKm": 10,
+     "roadMin": 21
+    },
+    {
+     "code": "GNJ",
+     "city": "Гянджа",
+     "countryCode": "AZ",
+     "roadKm": 172,
+     "roadMin": 151
+    },
+    {
+     "code": "BAK",
+     "city": "Баку",
+     "countryCode": "AZ",
+     "roadKm": 221,
+     "roadMin": 181
+    }
+   ]
+  },
+  {
+   "name": "Шымбулак",
+   "aka": [
+    "Чимбулак"
+   ],
+   "countryCode": "KZ",
+   "coordinates": {
+    "lat": 43.13,
+    "lon": 77.08
+   },
+   "lifts": 7,
+   "topM": 3978,
+   "hubs": [
+    {
+     "code": "ALA",
+     "city": "Алматы",
+     "countryCode": "KZ",
+     "roadKm": 27,
+     "roadMin": 43
+    },
+    {
+     "code": "TDK",
+     "city": "Талдыкорган",
+     "countryCode": "KZ",
+     "roadKm": 278,
+     "roadMin": 225
+    },
+    {
+     "code": "BSZ",
+     "city": "Бишкек",
+     "countryCode": "KG",
+     "roadKm": 263,
+     "roadMin": 230
+    }
+   ]
+  },
+  {
+   "name": "Ак-Булак",
+   "aka": [],
+   "countryCode": "KZ",
+   "coordinates": {
+    "lat": 43.267,
+    "lon": 77.371
+   },
+   "lifts": 4,
+   "topM": 3580,
+   "hubs": [
+    {
+     "code": "ALA",
+     "city": "Алматы",
+     "countryCode": "KZ",
+     "roadKm": 51,
+     "roadMin": 57
+    },
+    {
+     "code": "TDK",
+     "city": "Талдыкорган",
+     "countryCode": "KZ",
+     "roadKm": 280,
+     "roadMin": 208
+    },
+    {
+     "code": "BSZ",
+     "city": "Бишкек",
+     "countryCode": "KG",
+     "roadKm": 281,
+     "roadMin": 238
+    }
+   ]
+  },
+  {
+   "name": "Амирсой",
+   "aka": [],
+   "countryCode": "UZ",
+   "coordinates": {
+    "lat": 41.49,
+    "lon": 70.1
+   },
+   "lifts": 3,
+   "topM": 2939,
+   "hubs": [
+    {
+     "code": "TAS",
+     "city": "Ташкент",
+     "countryCode": "UZ",
+     "roadKm": 110,
+     "roadMin": 117
+    },
+    {
+     "code": "CIT",
+     "city": "Шымкент",
+     "countryCode": "KZ",
+     "roadKm": 198,
+     "roadMin": 174
+    },
+    {
+     "code": "LBD",
+     "city": "Худжанд",
+     "countryCode": "TJ",
+     "roadKm": 253,
+     "roadMin": 232
+    }
+   ]
+  },
+  {
+   "name": "Чимган",
+   "aka": [
+    "Бельдерсай"
+   ],
+   "countryCode": "UZ",
+   "coordinates": {
+    "lat": 41.55,
+    "lon": 70.02
+   },
+   "lifts": 8,
+   "topM": 2939,
+   "hubs": [
+    {
+     "code": "TAS",
+     "city": "Ташкент",
+     "countryCode": "UZ",
+     "roadKm": 99,
+     "roadMin": 97
+    },
+    {
+     "code": "CIT",
+     "city": "Шымкент",
+     "countryCode": "KZ",
+     "roadKm": 188,
+     "roadMin": 154
+    },
+    {
+     "code": "LBD",
+     "city": "Худжанд",
+     "countryCode": "TJ",
+     "roadKm": 243,
+     "roadMin": 212
+    }
+   ]
+  },
+  {
+   "name": "Каракол",
+   "aka": [],
+   "countryCode": "KG",
+   "coordinates": {
+    "lat": 42.44,
+    "lon": 78.44
+   },
+   "lifts": 4,
+   "topM": 3488,
+   "hubs": [
+    {
+     "code": "IKG",
+     "city": "Каракол",
+     "countryCode": "KG",
+     "roadKm": 8,
+     "roadMin": 15
+    },
+    {
+     "code": "IKU",
+     "city": "Иссык-Куль",
+     "countryCode": "KG",
+     "roadKm": 186,
+     "roadMin": 205
+    },
+    {
+     "code": "ALA",
+     "city": "Алматы",
+     "countryCode": "KZ",
+     "roadKm": 402,
+     "roadMin": 380
+    }
+   ]
+  },
+  {
+   "name": "Сафед-Дара",
+   "aka": [],
+   "countryCode": "TJ",
+   "coordinates": {
+    "lat": 38.854,
+    "lon": 69.003
+   },
+   "lifts": 2,
+   "topM": 3838,
+   "hubs": [
+    {
+     "code": "DYU",
+     "city": "Душанбе",
+     "countryCode": "TJ",
+     "roadKm": 59,
+     "roadMin": 68
+    },
+    {
+     "code": "KQT",
+     "city": "Бохтар (Курган-Тюбе)",
+     "countryCode": "TJ",
+     "roadKm": 152,
+     "roadMin": 143
+    },
+    {
+     "code": "IYO",
+     "city": "Сариасия",
+     "countryCode": "UZ",
+     "roadKm": 134,
+     "roadMin": 154
+    }
+   ]
+  },
+  {
+   "name": "Шамони",
+   "aka": [],
+   "countryCode": "FR",
+   "coordinates": {
+    "lat": 45.925,
+    "lon": 6.87
+   },
+   "lifts": 38,
+   "topM": 3914,
+   "hubs": [
+    {
+     "code": "GVA",
+     "city": "Женева",
+     "countryCode": "CH",
+     "roadKm": 82,
+     "roadMin": 63
+    },
+    {
+     "code": "SIR",
+     "city": "Сьон",
+     "countryCode": "CH",
+     "roadKm": 74,
+     "roadMin": 73
+    },
+    {
+     "code": "CMF",
+     "city": "Шамбери",
+     "countryCode": "FR",
+     "roadKm": 140,
+     "roadMin": 98
+    }
+   ]
+  },
+  {
+   "name": "Куршевель",
+   "aka": [],
+   "countryCode": "FR",
+   "coordinates": {
+    "lat": 45.415,
+    "lon": 6.635
+   },
+   "lifts": 82,
+   "topM": 2738,
+   "hubs": [
+    {
+     "code": "CMF",
+     "city": "Шамбери",
+     "countryCode": "FR",
+     "roadKm": 109,
+     "roadMin": 86
+    },
+    {
+     "code": "GVA",
+     "city": "Женева",
+     "countryCode": "CH",
+     "roadKm": 140,
+     "roadMin": 137
+    },
+    {
+     "code": "LYS",
+     "city": "Лион",
+     "countryCode": "FR",
+     "roadKm": 201,
+     "roadMin": 153
+    }
+   ]
+  },
+  {
+   "name": "Валь-д'Изер",
+   "aka": [],
+   "countryCode": "FR",
+   "coordinates": {
+    "lat": 45.45,
+    "lon": 6.98
+   },
+   "lifts": 51,
+   "topM": 3326,
+   "hubs": [
+    {
+     "code": "CMF",
+     "city": "Шамбери",
+     "countryCode": "FR",
+     "roadKm": 144,
+     "roadMin": 129
+    },
+    {
+     "code": "TRN",
+     "city": "Турин",
+     "countryCode": "IT",
+     "roadKm": 141,
+     "roadMin": 142
+    },
+    {
+     "code": "GVA",
+     "city": "Женева",
+     "countryCode": "CH",
+     "roadKm": 167,
+     "roadMin": 179
+    }
+   ]
+  },
+  {
+   "name": "Валь-Торанс",
+   "aka": [],
+   "countryCode": "FR",
+   "coordinates": {
+    "lat": 45.3,
+    "lon": 6.58
+   },
+   "lifts": 54,
+   "topM": 3195,
+   "hubs": [
+    {
+     "code": "CMF",
+     "city": "Шамбери",
+     "countryCode": "FR",
+     "roadKm": 123,
+     "roadMin": 100
+    },
+    {
+     "code": "GVA",
+     "city": "Женева",
+     "countryCode": "CH",
+     "roadKm": 154,
+     "roadMin": 151
+    },
+    {
+     "code": "LYS",
+     "city": "Лион",
+     "countryCode": "FR",
+     "roadKm": 214,
+     "roadMin": 167
+    }
+   ]
+  },
+  {
+   "name": "Альп-д'Юэз",
+   "aka": [],
+   "countryCode": "FR",
+   "coordinates": {
+    "lat": 45.09,
+    "lon": 6.07
+   },
+   "lifts": 60,
+   "topM": 3134,
+   "hubs": [
+    {
+     "code": "CMF",
+     "city": "Шамбери",
+     "countryCode": "FR",
+     "roadKm": 131,
+     "roadMin": 113
+    },
+    {
+     "code": "LYS",
+     "city": "Лион",
+     "countryCode": "FR",
+     "roadKm": 167,
+     "roadMin": 143
+    },
+    {
+     "code": "GVA",
+     "city": "Женева",
+     "countryCode": "CH",
+     "roadKm": 207,
+     "roadMin": 166
+    }
+   ]
+  },
+  {
+   "name": "Церматт",
+   "aka": [],
+   "countryCode": "CH",
+   "coordinates": {
+    "lat": 46.02,
+    "lon": 7.75
+   },
+   "lifts": 26,
+   "topM": 3779,
+   "hubs": [
+    {
+     "code": "SIR",
+     "city": "Сьон",
+     "countryCode": "CH",
+     "roadKm": 86,
+     "roadMin": 82
+    },
+    {
+     "code": "BRN",
+     "city": "Берн",
+     "countryCode": "CH",
+     "roadKm": 231,
+     "roadMin": 176
+    },
+    {
+     "code": "GVA",
+     "city": "Женева",
+     "countryCode": "CH",
+     "roadKm": 238,
+     "roadMin": 180
+    }
+   ]
+  },
+  {
+   "name": "Вербье",
+   "aka": [],
+   "countryCode": "CH",
+   "coordinates": {
+    "lat": 46.1,
+    "lon": 7.23
+   },
+   "lifts": 40,
+   "topM": 3017,
+   "hubs": [
+    {
+     "code": "SIR",
+     "city": "Сьон",
+     "countryCode": "CH",
+     "roadKm": 58,
+     "roadMin": 56
+    },
+    {
+     "code": "BRN",
+     "city": "Берн",
+     "countryCode": "CH",
+     "roadKm": 157,
+     "roadMin": 119
+    },
+    {
+     "code": "GVA",
+     "city": "Женева",
+     "countryCode": "CH",
+     "roadKm": 164,
+     "roadMin": 123
+    }
+   ]
+  },
+  {
+   "name": "Санкт-Мориц",
+   "aka": [],
+   "countryCode": "CH",
+   "coordinates": {
+    "lat": 46.5,
+    "lon": 9.84
+   },
+   "lifts": 26,
+   "topM": 2920,
+   "hubs": [
+    {
+     "code": "ACH",
+     "city": "Санкт-Галлен",
+     "countryCode": "CH",
+     "roadKm": 172,
+     "roadMin": 139
+    },
+    {
+     "code": "LUG",
+     "city": "Лугано",
+     "countryCode": "CH",
+     "roadKm": 127,
+     "roadMin": 162
+    },
+    {
+     "code": "ZRH",
+     "city": "Цюрих",
+     "countryCode": "CH",
+     "roadKm": 205,
+     "roadMin": 167
+    }
+   ]
+  },
+  {
+   "name": "Давос",
+   "aka": [],
+   "countryCode": "CH",
+   "coordinates": {
+    "lat": 46.8,
+    "lon": 9.84
+   },
+   "lifts": 38,
+   "topM": 2737,
+   "hubs": [
+    {
+     "code": "ACH",
+     "city": "Санкт-Галлен",
+     "countryCode": "CH",
+     "roadKm": 116,
+     "roadMin": 93
+    },
+    {
+     "code": "ZRH",
+     "city": "Цюрих",
+     "countryCode": "CH",
+     "roadKm": 150,
+     "roadMin": 120
+    },
+    {
+     "code": "FDH",
+     "city": "Фридрихсхафен",
+     "countryCode": "DE",
+     "roadKm": 153,
+     "roadMin": 122
+    }
+   ]
+  },
+  {
+   "name": "Санкт-Антон",
+   "aka": [
+    "Сент-Антон"
+   ],
+   "countryCode": "AT",
+   "coordinates": {
+    "lat": 47.13,
+    "lon": 10.27
+   },
+   "lifts": 35,
+   "topM": 2711,
+   "hubs": [
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 98,
+     "roadMin": 73
+    },
+    {
+     "code": "ACH",
+     "city": "Санкт-Галлен",
+     "countryCode": "CH",
+     "roadKm": 98,
+     "roadMin": 80
+    },
+    {
+     "code": "FDH",
+     "city": "Фридрихсхафен",
+     "countryCode": "DE",
+     "roadKm": 129,
+     "roadMin": 100
+    }
+   ]
+  },
+  {
+   "name": "Ишгль",
+   "aka": [],
+   "countryCode": "AT",
+   "coordinates": {
+    "lat": 47.01,
+    "lon": 10.29
+   },
+   "lifts": 38,
+   "topM": 2723,
+   "hubs": [
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 103,
+     "roadMin": 86
+    },
+    {
+     "code": "ACH",
+     "city": "Санкт-Галлен",
+     "countryCode": "CH",
+     "roadKm": 136,
+     "roadMin": 118
+    },
+    {
+     "code": "FDH",
+     "city": "Фридрихсхафен",
+     "countryCode": "DE",
+     "roadKm": 167,
+     "roadMin": 138
+    }
+   ]
+  },
+  {
+   "name": "Майрхофен",
+   "aka": [
+    "Циллерталь"
+   ],
+   "countryCode": "AT",
+   "coordinates": {
+    "lat": 47.17,
+    "lon": 11.86
+   },
+   "lifts": 37,
+   "topM": 2632,
+   "hubs": [
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 68,
+     "roadMin": 62
+    },
+    {
+     "code": "MUC",
+     "city": "Мюнхен",
+     "countryCode": "DE",
+     "roadKm": 157,
+     "roadMin": 119
+    },
+    {
+     "code": "SZG",
+     "city": "Зальцбург",
+     "countryCode": "AT",
+     "roadKm": 179,
+     "roadMin": 132
+    }
+   ]
+  },
+  {
+   "name": "Кицбюэль",
+   "aka": [],
+   "countryCode": "AT",
+   "coordinates": {
+    "lat": 47.45,
+    "lon": 12.39
+   },
+   "lifts": 37,
+   "topM": 1828,
+   "hubs": [
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 92,
+     "roadMin": 83
+    },
+    {
+     "code": "SZG",
+     "city": "Зальцбург",
+     "countryCode": "AT",
+     "roadKm": 81,
+     "roadMin": 85
+    },
+    {
+     "code": "MUC",
+     "city": "Мюнхен",
+     "countryCode": "DE",
+     "roadKm": 125,
+     "roadMin": 99
+    }
+   ]
+  },
+  {
+   "name": "Зёльден",
+   "aka": [],
+   "countryCode": "AT",
+   "coordinates": {
+    "lat": 46.97,
+    "lon": 11.01
+   },
+   "lifts": 29,
+   "topM": 3081,
+   "hubs": [
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 86,
+     "roadMin": 73
+    },
+    {
+     "code": "BZO",
+     "city": "Больцано",
+     "countryCode": "IT",
+     "roadKm": 106,
+     "roadMin": 101
+    },
+    {
+     "code": "ACH",
+     "city": "Санкт-Галлен",
+     "countryCode": "CH",
+     "roadKm": 180,
+     "roadMin": 149
+    }
+   ]
+  },
+  {
+   "name": "Червиния",
+   "aka": [],
+   "countryCode": "IT",
+   "coordinates": {
+    "lat": 45.935,
+    "lon": 7.63
+   },
+   "lifts": 22,
+   "topM": 3739,
+   "hubs": [
+    {
+     "code": "TRN",
+     "city": "Турин",
+     "countryCode": "IT",
+     "roadKm": 118,
+     "roadMin": 102
+    },
+    {
+     "code": "MIL",
+     "city": "Милан",
+     "countryCode": "IT",
+     "roadKm": 187,
+     "roadMin": 146
+    },
+    {
+     "code": "GVA",
+     "city": "Женева",
+     "countryCode": "CH",
+     "roadKm": 187,
+     "roadMin": 160
+    }
+   ]
+  },
+  {
+   "name": "Кортина-д'Ампеццо",
+   "aka": [],
+   "countryCode": "IT",
+   "coordinates": {
+    "lat": 46.54,
+    "lon": 12.14
+   },
+   "lifts": 23,
+   "topM": 2653,
+   "hubs": [
+    {
+     "code": "BZO",
+     "city": "Больцано",
+     "countryCode": "IT",
+     "roadKm": 101,
+     "roadMin": 114
+    },
+    {
+     "code": "VCE",
+     "city": "Венеция",
+     "countryCode": "IT",
+     "roadKm": 157,
+     "roadMin": 124
+    },
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 162,
+     "roadMin": 147
+    }
+   ]
+  },
+  {
+   "name": "Валь-Гардена",
+   "aka": [
+    "Сельва"
+   ],
+   "countryCode": "IT",
+   "coordinates": {
+    "lat": 46.555,
+    "lon": 11.76
+   },
+   "lifts": 58,
+   "topM": 2839,
+   "hubs": [
+    {
+     "code": "BZO",
+     "city": "Больцано",
+     "countryCode": "IT",
+     "roadKm": 44,
+     "roadMin": 49
+    },
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 118,
+     "roadMin": 103
+    },
+    {
+     "code": "VRN",
+     "city": "Верона",
+     "countryCode": "IT",
+     "roadKm": 195,
+     "roadMin": 140
+    }
+   ]
+  },
+  {
+   "name": "Ливиньо",
+   "aka": [],
+   "countryCode": "IT",
+   "coordinates": {
+    "lat": 46.54,
+    "lon": 10.13
+   },
+   "lifts": 31,
+   "topM": 2832,
+   "hubs": [
+    {
+     "code": "BZO",
+     "city": "Больцано",
+     "countryCode": "IT",
+     "roadKm": 140,
+     "roadMin": 155
+    },
+    {
+     "code": "ACH",
+     "city": "Санкт-Галлен",
+     "countryCode": "CH",
+     "roadKm": 176,
+     "roadMin": 161
+    },
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 185,
+     "roadMin": 170
+    }
+   ]
+  },
+  {
+   "name": "Гармиш-Партенкирхен",
+   "aka": [],
+   "countryCode": "DE",
+   "coordinates": {
+    "lat": 47.49,
+    "lon": 11.1
+   },
+   "lifts": 24,
+   "topM": 2355,
+   "hubs": [
+    {
+     "code": "INN",
+     "city": "Инсбрук",
+     "countryCode": "AT",
+     "roadKm": 56,
+     "roadMin": 56
+    },
+    {
+     "code": "MUC",
+     "city": "Мюнхен",
+     "countryCode": "DE",
+     "roadKm": 91,
+     "roadMin": 69
+    },
+    {
+     "code": "AGB",
+     "city": "Аугсбург",
+     "countryCode": "DE",
+     "roadKm": 120,
+     "roadMin": 102
+    }
+   ]
+  },
+  {
+   "name": "Грандвалира",
+   "aka": [
+    "Пас-де-ла-Каса"
+   ],
+   "countryCode": "AD",
+   "coordinates": {
+    "lat": 42.54,
+    "lon": 1.73
+   },
+   "lifts": 58,
+   "topM": 2722,
+   "hubs": [
+    {
+     "code": "LEU",
+     "city": "Сео-де-Уржель",
+     "countryCode": "ES",
+     "roadKm": 42,
+     "roadMin": 53
+    },
+    {
+     "code": "PGF",
+     "city": "Перпиньян",
+     "countryCode": "FR",
+     "roadKm": 136,
+     "roadMin": 135
+    },
+    {
+     "code": "TLS",
+     "city": "Тулуза",
+     "countryCode": "FR",
+     "roadKm": 162,
+     "roadMin": 137
+    }
+   ]
+  },
+  {
+   "name": "Сьерра-Невада",
+   "aka": [],
+   "countryCode": "ES",
+   "coordinates": {
+    "lat": 37.095,
+    "lon": -3.395
+   },
+   "lifts": 17,
+   "topM": 3167,
+   "hubs": [
+    {
+     "code": "GRX",
+     "city": "Гранада",
+     "countryCode": "ES",
+     "roadKm": 39,
+     "roadMin": 45
+    },
+    {
+     "code": "AGP",
+     "city": "Малага",
+     "countryCode": "ES",
+     "roadKm": 164,
+     "roadMin": 137
+    },
+    {
+     "code": "MLN",
+     "city": "Мелилья",
+     "countryCode": "ES",
+     "roadKm": 170,
+     "roadMin": 137
+    }
+   ]
+  },
+  {
+   "name": "Банско",
+   "aka": [],
+   "countryCode": "BG",
+   "coordinates": {
+    "lat": 41.83,
+    "lon": 23.48
+   },
+   "lifts": 17,
+   "topM": 2591,
+   "hubs": [
+    {
+     "code": "SOF",
+     "city": "София",
+     "countryCode": "BG",
+     "roadKm": 156,
+     "roadMin": 120
+    },
+    {
+     "code": "PDV",
+     "city": "Пловдив",
+     "countryCode": "BG",
+     "roadKm": 160,
+     "roadMin": 157
+    },
+    {
+     "code": "KVA",
+     "city": "Кавала",
+     "countryCode": "GR",
+     "roadKm": 157,
+     "roadMin": 176
+    }
+   ]
+  },
+  {
+   "name": "Боровец",
+   "aka": [],
+   "countryCode": "BG",
+   "coordinates": {
+    "lat": 42.27,
+    "lon": 23.6
+   },
+   "lifts": 11,
+   "topM": 2539,
+   "hubs": [
+    {
+     "code": "SOF",
+     "city": "София",
+     "countryCode": "BG",
+     "roadKm": 114,
+     "roadMin": 98
+    },
+    {
+     "code": "PDV",
+     "city": "Пловдив",
+     "countryCode": "BG",
+     "roadKm": 126,
+     "roadMin": 116
+    },
+    {
+     "code": "INI",
+     "city": "Ниш",
+     "countryCode": "RS",
+     "roadKm": 261,
+     "roadMin": 199
+    }
+   ]
+  },
+  {
+   "name": "Пампорово",
+   "aka": [],
+   "countryCode": "BG",
+   "coordinates": {
+    "lat": 41.65,
+    "lon": 24.7
+   },
+   "lifts": 13,
+   "topM": 1877,
+   "hubs": [
+    {
+     "code": "PDV",
+     "city": "Пловдив",
+     "countryCode": "BG",
+     "roadKm": 81,
+     "roadMin": 95
+    },
+    {
+     "code": "KVA",
+     "city": "Кавала",
+     "countryCode": "GR",
+     "roadKm": 169,
+     "roadMin": 186
+    },
+    {
+     "code": "SOF",
+     "city": "София",
+     "countryCode": "BG",
+     "roadKm": 225,
+     "roadMin": 186
+    }
+   ]
+  },
+  {
+   "name": "Ясна",
+   "aka": [],
+   "countryCode": "SK",
+   "coordinates": {
+    "lat": 48.96,
+    "lon": 19.58
+   },
+   "lifts": 19,
+   "topM": 1789,
+   "hubs": [
+    {
+     "code": "TAT",
+     "city": "Попрад",
+     "countryCode": "SK",
+     "roadKm": 70,
+     "roadMin": 59
+    },
+    {
+     "code": "KSC",
+     "city": "Кошице",
+     "countryCode": "SK",
+     "roadKm": 180,
+     "roadMin": 128
+    },
+    {
+     "code": "OSR",
+     "city": "Острава",
+     "countryCode": "CZ",
+     "roadKm": 204,
+     "roadMin": 173
+    }
+   ]
+  },
+  {
+   "name": "Закопане",
+   "aka": [],
+   "countryCode": "PL",
+   "coordinates": {
+    "lat": 49.29,
+    "lon": 19.95
+   },
+   "lifts": 37,
+   "topM": 1964,
+   "hubs": [
+    {
+     "code": "TAT",
+     "city": "Попрад",
+     "countryCode": "SK",
+     "roadKm": 68,
+     "roadMin": 82
+    },
+    {
+     "code": "KRK",
+     "city": "Краков",
+     "countryCode": "PL",
+     "roadKm": 107,
+     "roadMin": 102
+    },
+    {
+     "code": "KTW",
+     "city": "Катовице",
+     "countryCode": "PL",
+     "roadKm": 179,
+     "roadMin": 139
+    }
+   ]
+  },
+  {
+   "name": "Яхорина",
+   "aka": [],
+   "countryCode": "BA",
+   "coordinates": {
+    "lat": 43.74,
+    "lon": 18.57
+   },
+   "lifts": 17,
+   "topM": 1805,
+   "hubs": [
+    {
+     "code": "SJJ",
+     "city": "Сараево",
+     "countryCode": "BA",
+     "roadKm": 28,
+     "roadMin": 31
+    },
+    {
+     "code": "OMO",
+     "city": "Мостар",
+     "countryCode": "BA",
+     "roadKm": 150,
+     "roadMin": 160
+    },
+    {
+     "code": "TZL",
+     "city": "Тузла",
+     "countryCode": "BA",
+     "roadKm": 146,
+     "roadMin": 166
+    }
+   ]
+  },
+  {
+   "name": "Копаоник",
+   "aka": [],
+   "countryCode": "RS",
+   "coordinates": {
+    "lat": 43.285,
+    "lon": 20.82
+   },
+   "lifts": 25,
+   "topM": 1786,
+   "hubs": [
+    {
+     "code": "KVO",
+     "city": "Кралево",
+     "countryCode": "RS",
+     "roadKm": 100,
+     "roadMin": 124
+    },
+    {
+     "code": "PRN",
+     "city": "Приштина",
+     "countryCode": "XK",
+     "roadKm": 134,
+     "roadMin": 163
+    },
+    {
+     "code": "INI",
+     "city": "Ниш",
+     "countryCode": "RS",
+     "roadKm": 120,
+     "roadMin": 166
+    }
+   ]
+  },
+  {
+   "name": "Колашин",
+   "aka": [],
+   "countryCode": "ME",
+   "coordinates": {
+    "lat": 42.85,
+    "lon": 19.58
+   },
+   "lifts": 15,
+   "topM": 1958,
+   "hubs": [
+    {
+     "code": "TGD",
+     "city": "Подгорица",
+     "countryCode": "ME",
+     "roadKm": 71,
+     "roadMin": 89
+    },
+    {
+     "code": "TIV",
+     "city": "Тиват",
+     "countryCode": "ME",
+     "roadKm": 148,
+     "roadMin": 186
+    },
+    {
+     "code": "DBV",
+     "city": "Дубровник",
+     "countryCode": "HR",
+     "roadKm": 200,
+     "roadMin": 262
+    }
+   ]
+  },
+  {
+   "name": "Попова Шапка",
+   "aka": [],
+   "countryCode": "MK",
+   "coordinates": {
+    "lat": 42.01,
+    "lon": 20.88
+   },
+   "lifts": 8,
+   "topM": 2430,
+   "hubs": [
+    {
+     "code": "SKP",
+     "city": "Скопье",
+     "countryCode": "MK",
+     "roadKm": 65,
+     "roadMin": 75
+    },
+    {
+     "code": "PRN",
+     "city": "Приштина",
+     "countryCode": "XK",
+     "roadKm": 122,
+     "roadMin": 142
+    },
+    {
+     "code": "OHD",
+     "city": "Охрид",
+     "countryCode": "MK",
+     "roadKm": 148,
+     "roadMin": 176
+    }
+   ]
+  },
+  {
+   "name": "Оре",
+   "aka": [],
+   "countryCode": "SE",
+   "coordinates": {
+    "lat": 63.4,
+    "lon": 13.08
+   },
+   "lifts": 39,
+   "topM": 1281,
+   "hubs": [
+    {
+     "code": "OSD",
+     "city": "Эстерсунд",
+     "countryCode": "SE",
+     "roadKm": 87,
+     "roadMin": 83
+    },
+    {
+     "code": "TRD",
+     "city": "Тронхейм",
+     "countryCode": "NO",
+     "roadKm": 165,
+     "roadMin": 165
+    },
+    {
+     "code": "OSY",
+     "city": "Намсус",
+     "countryCode": "NO",
+     "roadKm": 212,
+     "roadMin": 214
+    }
+   ]
+  },
+  {
+   "name": "Леви",
+   "aka": [],
+   "countryCode": "FI",
+   "coordinates": {
+    "lat": 67.8,
+    "lon": 24.81
+   },
+   "lifts": 23,
+   "topM": 415,
+   "hubs": [
+    {
+     "code": "KTT",
+     "city": "Киттиля",
+     "countryCode": "FI",
+     "roadKm": 14,
+     "roadMin": 17
+    },
+    {
+     "code": "PJA",
+     "city": "Паяла",
+     "countryCode": "SE",
+     "roadKm": 129,
+     "roadMin": 122
+    },
+    {
+     "code": "RVN",
+     "city": "Рованиеми",
+     "countryCode": "FI",
+     "roadKm": 172,
+     "roadMin": 144
+    }
+   ]
+  },
+  {
+   "name": "Рука",
+   "aka": [],
+   "countryCode": "FI",
+   "coordinates": {
+    "lat": 66.17,
+    "lon": 29.15
+   },
+   "lifts": 18,
+   "topM": 426,
+   "hubs": [
+    {
+     "code": "KAO",
+     "city": "Куусамо",
+     "countryCode": "FI",
+     "roadKm": 33,
+     "roadMin": 50
+    },
+    {
+     "code": "RVN",
+     "city": "Рованиеми",
+     "countryCode": "FI",
+     "roadKm": 204,
+     "roadMin": 182
+    },
+    {
+     "code": "OUL",
+     "city": "Оулу",
+     "countryCode": "FI",
+     "roadKm": 245,
+     "roadMin": 227
+    }
+   ]
+  },
+  {
+   "name": "Паландёкен",
+   "aka": [],
+   "countryCode": "TR",
+   "coordinates": {
+    "lat": 39.86,
+    "lon": 41.27
+   },
+   "lifts": 14,
+   "topM": 3002,
+   "hubs": [
+    {
+     "code": "ERZ",
+     "city": "Эрзурум",
+     "countryCode": "TR",
+     "roadKm": 5,
+     "roadMin": 6
+    },
+    {
+     "code": "BGG",
+     "city": "Бингёль",
+     "countryCode": "TR",
+     "roadKm": 182,
+     "roadMin": 135
+    },
+    {
+     "code": "ERC",
+     "city": "Эрзинджан",
+     "countryCode": "TR",
+     "roadKm": 193,
+     "roadMin": 140
+    }
+   ]
+  },
+  {
+   "name": "Улудаг",
+   "aka": [],
+   "countryCode": "TR",
+   "coordinates": {
+    "lat": 40.1,
+    "lon": 29.12
+   },
+   "lifts": 28,
+   "topM": 2358,
+   "hubs": [
+    {
+     "code": "YEI",
+     "city": "Бурса",
+     "countryCode": "TR",
+     "roadKm": 33,
+     "roadMin": 43
+    },
+    {
+     "code": "KCO",
+     "city": "Измит",
+     "countryCode": "TR",
+     "roadKm": 161,
+     "roadMin": 129
+    },
+    {
+     "code": "IST",
+     "city": "Стамбул",
+     "countryCode": "TR",
+     "roadKm": 190,
+     "roadMin": 150
+    }
+   ]
+  },
+  {
+   "name": "Эрджиес",
+   "aka": [],
+   "countryCode": "TR",
+   "coordinates": {
+    "lat": 38.55,
+    "lon": 35.5
+   },
+   "lifts": 15,
+   "topM": 3505,
+   "hubs": [
+    {
+     "code": "ASR",
+     "city": "Кайсери",
+     "countryCode": "TR",
+     "roadKm": 24,
+     "roadMin": 35
+    },
+    {
+     "code": "NAV",
+     "city": "Невшехир",
+     "countryCode": "TR",
+     "roadKm": 110,
+     "roadMin": 99
+    },
+    {
+     "code": "VAS",
+     "city": "Сивас",
+     "countryCode": "TR",
+     "roadKm": 221,
+     "roadMin": 174
+    }
+   ]
+  },
+  {
+   "name": "Сарыкамыш",
+   "aka": [],
+   "countryCode": "TR",
+   "coordinates": {
+    "lat": 40.33,
+    "lon": 42.57
+   },
+   "lifts": 5,
+   "topM": 2605,
+   "hubs": [
+    {
+     "code": "KSY",
+     "city": "Карс",
+     "countryCode": "TR",
+     "roadKm": 60,
+     "roadMin": 51
+    },
+    {
+     "code": "ERZ",
+     "city": "Эрзурум",
+     "countryCode": "TR",
+     "roadKm": 159,
+     "roadMin": 128
+    },
+    {
+     "code": "AJI",
+     "city": "Агры",
+     "countryCode": "TR",
+     "roadKm": 169,
+     "roadMin": 135
+    }
+   ]
+  },
+  {
+   "name": "Мзаар Фарая",
+   "aka": [
+    "Фарая"
+   ],
+   "countryCode": "LB",
+   "coordinates": {
+    "lat": 34.01,
+    "lon": 35.85
+   },
+   "lifts": 22,
+   "topM": 2508,
+   "hubs": [
+    {
+     "code": "BEY",
+     "city": "Бейрут",
+     "countryCode": "LB",
+     "roadKm": 47,
+     "roadMin": 39
+    },
+    {
+     "code": "DAM",
+     "city": "Дамаск",
+     "countryCode": "SY",
+     "roadKm": 111,
+     "roadMin": 100
+    },
+    {
+     "code": "AMM",
+     "city": "Амман",
+     "countryCode": "JO",
+     "roadKm": 311,
+     "roadMin": 242
+    }
+   ]
+  },
+  {
+   "name": "Дизин",
+   "aka": [],
+   "countryCode": "IR",
+   "coordinates": {
+    "lat": 36.06,
+    "lon": 51.4
+   },
+   "lifts": 21,
+   "topM": 3854,
+   "hubs": [
+    {
+     "code": "THR",
+     "city": "Тегеран",
+     "countryCode": "IR",
+     "roadKm": 78,
+     "roadMin": 93
+    },
+    {
+     "code": "NSH",
+     "city": "Ноушехр",
+     "countryCode": "IR",
+     "roadKm": 107,
+     "roadMin": 172
+    },
+    {
+     "code": "SRY",
+     "city": "Сари",
+     "countryCode": "IR",
+     "roadKm": 256,
+     "roadMin": 266
+    }
+   ]
+  },
+  {
+   "name": "Укаймеден",
+   "aka": [],
+   "countryCode": "MA",
+   "coordinates": {
+    "lat": 31.2,
+    "lon": -7.86
+   },
+   "lifts": 6,
+   "topM": 3561,
+   "hubs": [
+    {
+     "code": "RAK",
+     "city": "Марракеш",
+     "countryCode": "MA",
+     "roadKm": 79,
+     "roadMin": 102
+    },
+    {
+     "code": "ESU",
+     "city": "Эс-Сувейра",
+     "countryCode": "MA",
+     "roadKm": 258,
+     "roadMin": 251
+    },
+    {
+     "code": "CMN",
+     "city": "Касабланка",
+     "countryCode": "MA",
+     "roadKm": 310,
+     "roadMin": 257
+    }
+   ]
+  },
+  {
+   "name": "Нисеко",
+   "aka": [],
+   "countryCode": "JP",
+   "coordinates": {
+    "lat": 42.86,
+    "lon": 140.69
+   },
+   "lifts": 32,
+   "topM": 963,
+   "hubs": [
+    {
+     "code": "SPK",
+     "city": "Саппоро",
+     "countryCode": "JP",
+     "roadKm": 101,
+     "roadMin": 88
+    },
+    {
+     "code": "HKD",
+     "city": "Хакодате",
+     "countryCode": "JP",
+     "roadKm": 176,
+     "roadMin": 145
+    },
+    {
+     "code": "AKJ",
+     "city": "Асахикава",
+     "countryCode": "JP",
+     "roadKm": 221,
+     "roadMin": 193
+    }
+   ]
+  },
+  {
+   "name": "Хакуба",
+   "aka": [],
+   "countryCode": "JP",
+   "coordinates": {
+    "lat": 36.7,
+    "lon": 137.85
+   },
+   "lifts": 57,
+   "topM": 2501,
+   "hubs": [
+    {
+     "code": "MMJ",
+     "city": "Мацумото",
+     "countryCode": "JP",
+     "roadKm": 63,
+     "roadMin": 63
+    },
+    {
+     "code": "TOY",
+     "city": "Тояма",
+     "countryCode": "JP",
+     "roadKm": 124,
+     "roadMin": 105
+    },
+    {
+     "code": "KIJ",
+     "city": "Ниигата",
+     "countryCode": "JP",
+     "roadKm": 213,
+     "roadMin": 163
+    }
+   ]
+  },
+  {
+   "name": "Ёнпхён",
+   "aka": [],
+   "countryCode": "KR",
+   "coordinates": {
+    "lat": 37.64,
+    "lon": 128.68
+   },
+   "lifts": 15,
+   "topM": 1202,
+   "hubs": [
+    {
+     "code": "WJU",
+     "city": "Вонджу",
+     "countryCode": "KR",
+     "roadKm": 99,
+     "roadMin": 91
+    },
+    {
+     "code": "YNY",
+     "city": "Янъян",
+     "countryCode": "KR",
+     "roadKm": 126,
+     "roadMin": 106
+    },
+    {
+     "code": "SEL",
+     "city": "Сеул",
+     "countryCode": "KR",
+     "roadKm": 195,
+     "roadMin": 162
+    }
+   ]
+  },
+  {
+   "name": "Ябули",
+   "aka": [],
+   "countryCode": "CN",
+   "coordinates": {
+    "lat": 44.78,
+    "lon": 128.46
+   },
+   "lifts": 13,
+   "topM": 1056,
+   "hubs": [
+    {
+     "code": "MDG",
+     "city": "Муданьцзян",
+     "countryCode": "CN",
+     "roadKm": 135,
+     "roadMin": 96
+    },
+    {
+     "code": "HRB",
+     "city": "Харбин",
+     "countryCode": "CN",
+     "roadKm": 237,
+     "roadMin": 161
+    },
+    {
+     "code": "HSF",
+     "city": "Суйфыньхэ",
+     "countryCode": "CN",
+     "roadKm": 288,
+     "roadMin": 199
+    }
+   ]
+  },
+  {
+   "name": "Ваньлун",
+   "aka": [
+    "Чунли"
+   ],
+   "countryCode": "CN",
+   "coordinates": {
+    "lat": 40.96,
+    "lon": 115.4
+   },
+   "lifts": 19,
+   "topM": 2040,
+   "hubs": [
+    {
+     "code": "ZQZ",
+     "city": "Чжанцзякоу",
+     "countryCode": "CN",
+     "roadKm": 73,
+     "roadMin": 75
+    },
+    {
+     "code": "BJS",
+     "city": "Пекин",
+     "countryCode": "CN",
+     "roadKm": 201,
+     "roadMin": 159
+    },
+    {
+     "code": "DAT",
+     "city": "Датун",
+     "countryCode": "CN",
+     "roadKm": 262,
+     "roadMin": 215
+    }
+   ]
+  },
+  {
+   "name": "Гульмарг",
+   "aka": [],
+   "countryCode": "IN",
+   "coordinates": {
+    "lat": 34.05,
+    "lon": 74.38
+   },
+   "lifts": 5,
+   "topM": 4023,
+   "hubs": [
+    {
+     "code": "SXR",
+     "city": "Сринагар",
+     "countryCode": "IN",
+     "roadKm": 59,
+     "roadMin": 66
+    },
+    {
+     "code": "IXJ",
+     "city": "Джамму",
+     "countryCode": "IN",
+     "roadKm": 292,
+     "roadMin": 287
+    },
+    {
+     "code": "SKT",
+     "city": "Сиалкот",
+     "countryCode": "PK",
+     "roadKm": 625,
+     "roadMin": 569
+    }
+   ]
+  },
+  {
+   "name": "Уистлер",
+   "aka": [
+    "Вистлер"
+   ],
+   "countryCode": "CA",
+   "coordinates": {
+    "lat": 50.11,
+    "lon": -122.95
+   },
+   "lifts": 27,
+   "topM": 2234,
+   "hubs": [
+    {
+     "code": "YVR",
+     "city": "Ванкувер",
+     "countryCode": "CA",
+     "roadKm": 123,
+     "roadMin": 126
+    },
+    {
+     "code": "YXX",
+     "city": "Абботсфорд",
+     "countryCode": "CA",
+     "roadKm": 193,
+     "roadMin": 182
+    },
+    {
+     "code": "BLI",
+     "city": "Беллингхем",
+     "countryCode": "US",
+     "roadKm": 207,
+     "roadMin": 201
+    }
+   ]
+  },
+  {
+   "name": "Вейл",
+   "aka": [],
+   "countryCode": "US",
+   "coordinates": {
+    "lat": 39.64,
+    "lon": -106.37
+   },
+   "lifts": 24,
+   "topM": 3701,
+   "hubs": [
+    {
+     "code": "EGE",
+     "city": "Вейл",
+     "countryCode": "US",
+     "roadKm": 0,
+     "roadMin": 1
+    },
+    {
+     "code": "ASE",
+     "city": "Аспен",
+     "countryCode": "US",
+     "roadKm": 160,
+     "roadMin": 122
+    },
+    {
+     "code": "DEN",
+     "city": "Денвер",
+     "countryCode": "US",
+     "roadKm": 157,
+     "roadMin": 122
+    }
+   ]
+  },
+  {
+   "name": "Аспен",
+   "aka": [],
+   "countryCode": "US",
+   "coordinates": {
+    "lat": 39.19,
+    "lon": -106.82
+   },
+   "lifts": 18,
+   "topM": 3569,
+   "hubs": [
+    {
+     "code": "ASE",
+     "city": "Аспен",
+     "countryCode": "US",
+     "roadKm": 6,
+     "roadMin": 8
+    },
+    {
+     "code": "EGE",
+     "city": "Вейл",
+     "countryCode": "US",
+     "roadKm": 165,
+     "roadMin": 129
+    },
+    {
+     "code": "GJT",
+     "city": "Гранд-Джанкшен",
+     "countryCode": "US",
+     "roadKm": 205,
+     "roadMin": 155
+    }
+   ]
+  },
+  {
+   "name": "Парк-Сити",
+   "aka": [],
+   "countryCode": "US",
+   "coordinates": {
+    "lat": 40.65,
+    "lon": -111.51
+   },
+   "lifts": 74,
+   "topM": 3096,
+   "hubs": [
+    {
+     "code": "SLC",
+     "city": "Солт-Лейк-Сити",
+     "countryCode": "US",
+     "roadKm": 49,
+     "roadMin": 45
+    },
+    {
+     "code": "PVU",
+     "city": "Прово",
+     "countryCode": "US",
+     "roadKm": 72,
+     "roadMin": 59
+    },
+    {
+     "code": "OGD",
+     "city": "Огден",
+     "countryCode": "US",
+     "roadKm": 109,
+     "roadMin": 80
+    }
+   ]
+  },
+  {
+   "name": "Портильо",
+   "aka": [],
+   "countryCode": "CL",
+   "coordinates": {
+    "lat": -32.84,
+    "lon": -70.13
+   },
+   "lifts": 15,
+   "topM": 4727,
+   "hubs": [
+    {
+     "code": "SCL",
+     "city": "Сантьяго",
+     "countryCode": "CL",
+     "roadKm": 139,
+     "roadMin": 120
+    },
+    {
+     "code": "KNA",
+     "city": "Винья-дель-Мар",
+     "countryCode": "CL",
+     "roadKm": 191,
+     "roadMin": 154
+    },
+    {
+     "code": "MDZ",
+     "city": "Мендоса",
+     "countryCode": "AR",
+     "roadKm": 214,
+     "roadMin": 189
+    }
+   ]
+  },
+  {
+   "name": "Валье-Невадо",
+   "aka": [],
+   "countryCode": "CL",
+   "coordinates": {
+    "lat": -33.355,
+    "lon": -70.25
+   },
+   "lifts": 47,
+   "topM": 4017,
+   "hubs": [
+    {
+     "code": "SCL",
+     "city": "Сантьяго",
+     "countryCode": "CL",
+     "roadKm": 68,
+     "roadMin": 87
+    },
+    {
+     "code": "KNA",
+     "city": "Винья-дель-Мар",
+     "countryCode": "CL",
+     "roadKm": 186,
+     "roadMin": 176
+    },
+    {
+     "code": "MDZ",
+     "city": "Мендоса",
+     "countryCode": "AR",
+     "roadKm": 406,
+     "roadMin": 381
+    }
+   ]
+  },
+  {
+   "name": "Серро-Катедраль",
+   "aka": [],
+   "countryCode": "AR",
+   "coordinates": {
+    "lat": -41.17,
+    "lon": -71.44
+   },
+   "lifts": 29,
+   "topM": 2012,
+   "hubs": [
+    {
+     "code": "BRC",
+     "city": "Сан-Карлос-де-Барилоче",
+     "countryCode": "AR",
+     "roadKm": 19,
+     "roadMin": 24
+    },
+    {
+     "code": "EQS",
+     "city": "Эскель",
+     "countryCode": "AR",
+     "roadKm": 276,
+     "roadMin": 216
+    },
+    {
+     "code": "CPC",
+     "city": "Сан-Мартин-де-лос-Андес",
+     "countryCode": "AR",
+     "roadKm": 258,
+     "roadMin": 227
+    }
+   ]
+  },
+  {
+   "name": "Коронет-Пик",
+   "aka": [],
+   "countryCode": "NZ",
+   "coordinates": {
+    "lat": -45,
+    "lon": 168.73
+   },
+   "lifts": 1,
+   "topM": 1902,
+   "hubs": [
+    {
+     "code": "ZQN",
+     "city": "Куинстаун",
+     "countryCode": "NZ",
+     "roadKm": 3,
+     "roadMin": 7
+    },
+    {
+     "code": "IVC",
+     "city": "Инверкаргилл",
+     "countryCode": "NZ",
+     "roadKm": 185,
+     "roadMin": 153
+    },
+    {
+     "code": "DUD",
+     "city": "Данидин",
+     "countryCode": "NZ",
+     "roadKm": 271,
+     "roadMin": 221
+    }
+   ]
+  },
+  {
+   "name": "Тредбо",
+   "aka": [],
+   "countryCode": "AU",
+   "coordinates": {
+    "lat": -36.5,
+    "lon": 148.31
+   },
+   "lifts": 15,
+   "topM": 2105,
+   "hubs": [
+    {
+     "code": "OOM",
+     "city": "Кума",
+     "countryCode": "AU",
+     "roadKm": 84,
+     "roadMin": 74
+    },
+    {
+     "code": "MIM",
+     "city": "Меримбула",
+     "countryCode": "AU",
+     "roadKm": 206,
+     "roadMin": 175
+    },
+    {
+     "code": "CBR",
+     "city": "Канберра",
+     "countryCode": "AU",
+     "roadKm": 212,
+     "roadMin": 177
+    }
+   ]
+  }
+ ]
+}
