@@ -652,6 +652,10 @@ export async function planTrip(p = {}, deps = SOURCES) {
   // Жильё не нашлось ни у одного кандидата — ссылки на аренду для первой такой части (её город и даты; решение автора 2026-10-27).
   let noStayAt = null;
   let stayFound = false;
+  // Источник жилья не ответил (sourceDown) — это сбой, а не «не уложились»: без пометки модель советовала поднять бюджет
+  // (Telegram 2026-10-28). Повтора нет: выдача и так ждёт до 150 с, второй заход удвоил бы ход. Пустая выдача и ошибки
+  // параметров — не сбой: там ослабить условия как раз нужно (ревью 2026-10-28).
+  let lodgingDown = null;
   for (const c of shortlist) {
     const notes = [];
     const { firstNight, nights, ask } = stayFor(c.out, c.back, p.nightBefore, c.city);
@@ -683,6 +687,7 @@ export async function planTrip(p = {}, deps = SOURCES) {
           const why = [found.say, found.dropped?.length ? `отсеяно ${found.dropped.join(", ")}` : null].filter(Boolean).join("; ");
           checked.push(`${seg.city}: жильё на ${seg.nights} ноч. с ${seg.checkIn}${limit}${wants.length ? ` ${wants.join(", ")}` : ""} не нашлось${why ? ` — ${why}` : ""}`);
           noStayAt ??= { city: seg.city, countryCode: found.region?.countryCode, checkIn: seg.checkIn, nights: seg.nights, guests };
+          if (found.sourceDown) lodgingDown ??= found.say ?? found.problem;
           failed = true;
           break;
         }
@@ -718,7 +723,7 @@ export async function planTrip(p = {}, deps = SOURCES) {
     }
     full.push({ city: c.city, totalRub, travelMinutes: time(c), nights, travelers, out: c.out, back: c.back, lodging, moreStays, privateAlt, localTransport, dayPlan: null, notes });
   }
-  if (full.length === 0) return { variants: [], checked: [...new Set(checked)], days, rentals: !stayFound && noStayAt ? rentalLinks(noStayAt) : [] };
+  if (full.length === 0) return { variants: [], checked: [...new Set(checked)], days, rentals: !stayFound && noStayAt ? rentalLinks(noStayAt) : [], ...(lodgingDown ? { lodgingDown } : {}) };
 
   // Варианты (С2): самый дешёвый и самый быстрый; совпали — один. Приоритет решает, какой первым.
   const cheapest = [...full].sort((a, b) => a.totalRub - b.totalRub || a.travelMinutes - b.travelMinutes)[0];

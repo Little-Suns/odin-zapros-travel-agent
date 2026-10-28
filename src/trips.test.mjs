@@ -724,3 +724,15 @@ test("planTrip: жильё не нашлось ни у одного вариан
     else process.env.RENTALS = env;
   }
 });
+
+test("planTrip: источник жилья не ответил — пометка сбоя, а не «ослабь бюджет»; пустая выдача и ошибки параметров — не сбой (Telegram 2026-10-28)", async () => {
+  const { deps } = fakeSources();
+  let calls = 0;
+  const down = async () => (calls++, { problem: "таймаут", say: "Не получилось загрузить выдачу жилья Ostrovok.", sourceDown: true });
+  const r = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2, maxTotalRub: 50000 }, { ...deps, liveLodging: down });
+  assert.deepEqual([r.variants.length, r.lodgingDown, calls], [0, "Не получилось загрузить выдачу жилья Ostrovok.", 1], "без повтора: выдача и так ждёт до 150 с");
+  const empty = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2 }, { ...deps, liveLodging: async () => ({ problem: "выдача Ostrovok пуста дважды", say: "Ostrovok не показал ни одного отеля" }) });
+  assert.equal(empty.lodgingDown, undefined, "пустая выдача — ослабить условия как раз нужно");
+  const invalid = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2 }, { ...deps, liveLodging: async () => ({ problem: "nights — целое от 1 до 30", say: "Не понял, на сколько ночей нужно жильё." }) });
+  assert.equal(invalid.lodgingDown, undefined);
+});

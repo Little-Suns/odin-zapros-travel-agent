@@ -961,7 +961,8 @@ export async function liveLodging(
 
   const region = await ostrovokRegion(city);
   if (region.problem) {
-    return { problem: region.problem, say: region.notFound ? `Не нашёл город «${city}» на Ostrovok.` : "Ostrovok сейчас не ответил — повтори чуть позже." };
+    // sourceDown — источник не ответил: это сбой, а не «жилья нет», условия ослаблять незачем (Telegram 2026-10-28).
+    return { problem: region.problem, say: region.notFound ? `Не нашёл город «${city}» на Ostrovok.` : "Ostrovok сейчас не ответил — повтори чуть позже.", ...(region.notFound ? {} : { sourceDown: true }) };
   }
   const checkOut = new Date(Date.parse(checkIn) + nights * DAY_MS).toISOString().slice(0, 10);
   // Решение автора 2026-10-26: с детьми — только отдельный номер.
@@ -984,7 +985,7 @@ export async function liveLodging(
   // Пустая выдача бывает сбоем: в живом прогоне 2026-10-26 Казань разово дала 0 отелей, через минуту — 20. Один повтор.
   let got = await serp(searchUrl);
   if (!got.problem && !got.serp?.hotels?.length) got = await serp(searchUrl);
-  if (got.problem) return { problem: got.problem, say: "Не получилось загрузить выдачу жилья Ostrovok." };
+  if (got.problem) return { problem: got.problem, say: "Не получилось загрузить выдачу жилья Ostrovok.", sourceDown: true };
   if (!got.serp?.hotels?.length) {
     // region — и при пустой выдаче: по стране агент решает, куда дать ссылку на аренду (Сербия, Турция 2026-10-27: Ostrovok
     // сам пишет «нет свободных отелей»).

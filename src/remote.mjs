@@ -11,7 +11,7 @@ const TIMEOUT_MS = 150_000;
 
 export function remoteSources(base = "http://127.0.0.1:3100", { fetchImpl = fetch } = {}) {
   const fail = (name, problem) =>
-    NULL_ON_FAIL.has(name) ? null : { problem, say: "Живые источники сейчас недоступны — повтори позже или переключи DATA_MODE=demo." };
+    NULL_ON_FAIL.has(name) ? null : { problem, say: "Живые источники сейчас недоступны — повтори позже или переключи DATA_MODE=demo.", sourceDown: true };
   return Object.fromEntries(
     REMOTE_NAMES.map((name) => [
       name,

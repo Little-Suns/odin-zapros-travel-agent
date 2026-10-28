@@ -778,6 +778,12 @@ test("plan_trip: текст для модели и карточка первог
   assert.doesNotMatch(r.lead, /\[[A-Z2-9]{6}-\d\]/, "код варианта пользователю не показывается");
   assert.equal(r.package.totalRub, 5366);
   assert.deepEqual(r.package.breakdown.map((b) => b.component).sort(), ["lodging", "transport_back", "transport_out"]);
+
+  // Ostrovok не ответил — модели говорим, что это сбой, а не условия (Telegram 2026-10-28: советовала поднять бюджет).
+  const down = await planTripTool({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 1, maxTotalRub: 50000 }, { ...deps, liveLodging: async () => ({ problem: "таймаут", say: "Не получилось загрузить выдачу жилья Ostrovok.", sourceDown: true }) });
+  assert.equal(down.status, "warning");
+  assert.match(down.next, /источник не ответил.*не предлагай ослаблять бюджет/);
+  assert.doesNotMatch(down.next, /аренды/, "ссылок аренды нет — не обещаем");
 });
 
 test("живой билет находится по id в расчёте пакета и в карточке", async () => {
