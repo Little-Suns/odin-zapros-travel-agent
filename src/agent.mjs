@@ -949,22 +949,32 @@ const signed = (n, fmt) => (n === 0 ? "без изменений" : `${n > 0 ? "
 
 // Варианты для пользователя — построчно, из тех же полей, что видит модель; длинные названия укорочены, полные — в карточке.
 function variantsText(variants, diff) {
+  const dm = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : null);
   const one1 = (o) => `${o.title.split(";")[0]} — ${rubText(o.price.amount)}`;
-  // Стыковка через узлы — сумма и каждая часть по порядку.
-  const leg = (o) => (o.legs ? `${viaText(o.via)}, вместе ${rubText(o.price.amount)}: ${o.legs.map(one1).join("; затем ")}` : one1(o));
+  // Стыковка через узлы — сумма и каждая часть по порядку; у части, что едет в другой день, — её дата.
+  const leg = (o) =>
+    o.legs
+      ? `${viaText(o.via)}, вместе ${rubText(o.price.amount)}: ${o.legs.map((x, i) => `${i > 0 && dm(x.departAt) !== dm(o.legs[i - 1].departAt) ? `${dm(x.departAt)}: ` : ""}${one1(x)}`).join("; затем ")}`
+      : one1(o);
   // «Отель, адрес, город — номер» → «Отель — номер»; без адреса заголовок уже «Отель — номер». Условия — как у модели.
   const stay = (l) => {
     const [head, ...room] = l.title.split(" — ");
     return lodgingText(l, [head.split(", ")[0], ...room].join(" — "));
   };
+  // Даты — у каждой дороги и у поездки целиком: без них «23:01 → 12:29 (+1)» не говорил, в какой день ехать (Telegram 2026-10-28).
+  const startOf = (o) => dm(legsOf(o)[0]?.departAt);
+  // Время прилёта бывает неизвестно (пояс назначения) — тогда день выезда обратно.
+  const endOf = (o) => dm(legsOf(o).at(-1)?.arriveAt ?? legsOf(o).at(-1)?.departAt);
+  const dates = (v) => (startOf(v.out) && endOf(v.back) ? `${startOf(v.out)}–${endOf(v.back)} · ` : "");
+  const on = (o) => (startOf(o) ? ` ${startOf(o)}` : "");
   // Заголовок жирным, части поездки списком, объяснение — отдельными строками (отзыв автора 2026-10-27: в Telegram первый
   // ответ — полотно текста). **жирный** и «- » понимают и веб-чат, и бот.
   const one = (v) =>
     [
       `**${v.label[0].toUpperCase()}${v.label.slice(1)} — ${rubText(v.totalRub)}${v.travelers > 1 ? ` на ${v.travelers} чел.` : ""}**`,
-      `${v.city} · ночей ${v.nights} · в дороге туда и обратно ${hoursText(v.travelMinutes)}`,
-      `- Туда: ${leg(v.out)}`,
-      `- Обратно: ${leg(v.back)}`,
+      `${v.city} · ${dates(v)}ночей ${v.nights} · в дороге туда и обратно ${hoursText(v.travelMinutes)}`,
+      `- Туда${on(v.out)}: ${leg(v.out)}`,
+      `- Обратно${on(v.back)}: ${leg(v.back)}`,
       // Несколько отелей — каждый с датами заезда (просьба автора 2026-10-26: разное жильё под части поездки).
       ...(v.lodging ? (v.moreStays?.length ? [v.lodging, ...v.moreStays].map((l) => `- Жильё с ${ruDay(l.priceCovers.checkIn)}, ночей ${l.priceCovers.nights}: ${stay(l)}`) : [`- Жильё: ${stay(v.lodging)}`]) : []),
       v.localTransport && `- Такси: ${rubText(v.localTransport.price.amount)}, ориентировочно`,
@@ -979,7 +989,8 @@ function variantsText(variants, diff) {
   const tail = demo
     ? "Это демо-данные: рейсы и поезда — по ценам кэша на неделю сбора, отели настоящие, их цены и условия смоделированы. Ссылки в карточке ведут к источникам."
     : "Цены живые и примерные — перед покупкой проверьте по ссылкам в карточке.";
-  return [...variants.map(one), diff, tail].filter(Boolean).join("\n\n");
+  // «Екатеринбург 22:25 → Казань 22:05» без пояснения читается как ошибка (Telegram 2026-10-28).
+  return [...variants.map(one), diff, `Время везде местное. ${tail}`].filter(Boolean).join("\n\n");
 }
 
 // Блок «Было → стало» считает код: модель путает знаки и часы, а разница — то, ради чего пересборку и просят.
@@ -1354,7 +1365,7 @@ export async function planMoveTool(args, deps) {
   return {
     status: r.lodging ? "ok" : "warning",
     summary:
-      `Переезд в одну сторону, обратного билета нет. Туда: ${line(r.out)}` +
+      `Переезд в одну сторону, обратного билета нет, время везде местное. Туда${r.out.departAt ? ` ${ruDay(r.out.departAt)}` : ""}: ${line(r.out)}` +
       (r.fastest && r.fastest.id !== r.out.id ? `; быстрее — ${line(r.fastest)}` : "") +
       `.${stay}${budget} Итого ${r.lodging ? "дорога туда и жильё" : "дорога туда"}: ${rubText(r.totalRub)}.` +
       (r.notes.length ? ` Важно: ${r.notes.join("; ")}.` : "") +
