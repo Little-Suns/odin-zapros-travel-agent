@@ -351,7 +351,7 @@ export function chainOffer(legs, component, via) {
 // Самая дешёвая наземная нога в окне: к рейсу — прибыть в [from, to], от рейса — отправиться в [from, to] (мс).
 // С ценой нет, а по расписанию есть (автобус Новокузнецк → Шерегеш: Расписания цену не дают) — берём ближайший к рейсу
 // без цены: в итог он не входит, это сказано в рисках (решение автора 2026-10-28). Иначе курорт за 160 км не собрать.
-// Только когда прямой дороги с ценой нет (bare): иначе цепочка без части цены выглядела бы «дешевле прямого».
+// Только если разрешил вызывающий (bare): условия — в chainVia.
 async function bridge(legs, q, dates, p, { arrive, depart, bare: allowBare = false }) {
   const found = [];
   const bare = [];
@@ -439,17 +439,23 @@ async function viaHubs(p, deps, { legs, days, party, returnDate, stayNights, noN
   const chainVia = async (start, end, a, b, flight, component) => {
     const fDay = flight.departAt.slice(0, 10);
     const aDay = flight.arriveAt.slice(0, 10);
+    // Часть без цены (автобус до курорта) — только без жёсткого бюджета (неизвестная цена его не проходит, С-бюджет) и когда
+    // прямой дороги с ценой в эту сторону в этот день нет: иначе цепочка без части цены выглядела бы дешевле (ревью Codex).
+    const bare =
+      p.maxTransportRub === undefined &&
+      p.maxTotalRub === undefined &&
+      !(await legs({ from: start, to: end, date: fDay, component })).priced.some((o) => modeOk(o, p.transport));
     const kind = (await international(a, b)) ? "international" : "domestic";
     const before = sameCity(a, start) ? 0 : CHECK_IN_MIN[kind] + (await transfer(a, flight.departureAirport, true));
     const pre = sameCity(a, start)
       ? null
-      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -before)], bare: direct.length === 0 });
+      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -before)], bare });
     if (!sameCity(a, start) && !pre) return { why: `${start} → ${a}: наземного доезда к рейсу ${flight.departAt.slice(11, 16)} ${dmy(fDay)} с ценой нет` };
     // После прилёта — только если доезд к рейсу нашёлся: иначе OSRM спрашивать незачем.
     const after = sameCity(b, end) ? 0 : AFTER_LANDING_MIN[kind] + (await transfer(b, flight.arrivalAirport, false));
     const post = sameCity(b, end)
       ? null
-      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, after), hours(flight.arriveAt, MAX_WAIT_MIN)], bare: direct.length === 0 });
+      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, after), hours(flight.arriveAt, MAX_WAIT_MIN)], bare });
     if (!sameCity(b, end) && !post) return { why: `${b} → ${end}: наземной дороги после прилёта ${flight.arriveAt.slice(11, 16)} ${dmy(aDay)} с ценой нет` };
     const via = [pre && a, post && b].filter(Boolean);
     const offer = chainOffer([pre, flight, post].filter(Boolean).map(party), component, via);
