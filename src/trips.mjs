@@ -516,7 +516,9 @@ export async function planTrip(p = {}, deps = SOURCES) {
     return { ask: "Сколько лет ребёнку? От возраста зависят билеты и место в номере.", problem: "children без childrenAges" };
   }
   const travelers = guests + childrenAges.length;
-  const privateRoomOnly = p.privateRoomOnly === true; // с детьми отдельный номер требует сам liveLodging
+  // Отдельный номер по умолчанию (решение 2026-10-28: на новогодние предлагалась кровать в общем номере на 12 человек);
+  // кровать — только если согласились (privateRoomOnly: false, поле lodging: bed_ok). С детьми отдельный требует и liveLodging.
+  const privateRoomOnly = p.privateRoomOnly !== false;
   if (returnDate !== undefined ? !ISO_DAY.test(returnDate) || returnDate < p.dateFrom : !Number.isInteger(stayNights) || stayNights < 0 || stayNights > 14) {
     return { problem: "нужен stayNights (целое 0–14) или returnDate (YYYY-MM-DD, не раньше выезда)", say: "Не понял, на сколько поездка." };
   }
@@ -683,7 +685,7 @@ export async function planTrip(p = {}, deps = SOURCES) {
         }
         if (!pick) {
           const limit = p.maxLodgingPerNightRub !== undefined ? ` до ${p.maxLodgingPerNightRub} ₽ за ночь` : "";
-          const wants = [withPets && "с животными", freeCancellation && "с бесплатной отменой", breakfast && "с завтраком", seg.style === "resort" && "курорт у моря"].filter(Boolean);
+          const wants = [privateRoomOnly && "отдельный номер", withPets && "с животными", freeCancellation && "с бесплатной отменой", breakfast && "с завтраком", seg.style === "resort" && "курорт у моря"].filter(Boolean);
           const why = [found.say, found.dropped?.length ? `отсеяно ${found.dropped.join(", ")}` : null].filter(Boolean).join("; ");
           checked.push(`${seg.city}: жильё на ${seg.nights} ноч. с ${seg.checkIn}${limit}${wants.length ? ` ${wants.join(", ")}` : ""} не нашлось${why ? ` — ${why}` : ""}`);
           noStayAt ??= { city: seg.city, countryCode: found.region?.countryCode, checkIn: seg.checkIn, nights: seg.nights, guests };
@@ -694,7 +696,8 @@ export async function planTrip(p = {}, deps = SOURCES) {
         stayFound = true;
         if (i === 0) {
           lodging = pick;
-          // Решение автора 2026-10-26: самое дешёвое остаётся, даже если это кровать в общем номере, но рядом — отдельный номер.
+          // Согласились на кровать в общем номере (bed_ok) — самое дешёвое, а рядом цена отдельного номера. Без согласия кроватей
+          // в выдаче нет (решение 2026-10-28; прежнее 2026-10-26 «самое дешёвое, даже кровать» отменено).
           if (!pick.privateRoom) privateAlt = (found.offers ?? []).find((o) => fits(o) && o.privateRoom) ?? null;
         } else moreStays.push(pick);
         if (!pick.privateRoom) notes.push(i === 0 && privateAlt ? `это кровать в общем номере; отдельный номер — ${privateAlt.title}, ${Math.round(rub(privateAlt))} ₽` : `${seg.city}, ${dmy(seg.checkIn)}: кровать в общем номере`);
@@ -1171,7 +1174,7 @@ export async function planMove(p = {}, deps = SOURCES) {
   const early = Number(out.arriveAt.slice(11, 13)) < 6;
   const checkIn = early && p.nightBefore === true ? new Date(Date.parse(arrival) - DAY_MS).toISOString().slice(0, 10) : arrival;
   const found = await deps.liveLodging({
-    city: p.to, checkIn, nights, guests: p.guests ?? 1, childrenAges: p.childrenAges ?? [], privateRoomOnly: p.privateRoomOnly === true,
+    city: p.to, checkIn, nights, guests: p.guests ?? 1, childrenAges: p.childrenAges ?? [], privateRoomOnly: p.privateRoomOnly !== false,
     withPets: p.withPets === true, freeCancellation: p.freeCancellation === true, breakfast: p.breakfast === true,
     // Переезд — квартиры и апартаменты, а не отели, если пользователь сам не попросил отель (2026-10-27).
     apartments: p.apartments !== false,
@@ -1196,7 +1199,7 @@ export async function planMove(p = {}, deps = SOURCES) {
         ? `${p.to}: на Ostrovok жилья на ${nights} ноч. с ${dmy(checkIn)} нет — ${found.say}`
         : cheapest
           ? `${p.to}: самое дешёвое жильё на ${nights} ноч. — ${Math.round(rub(cheapest))} ₽, дороже бюджета ${budget.rub} ₽`
-          : `${p.to}: жилья на ${nights} ноч. с ${dmy(checkIn)} по условиям нет${found.dropped?.length ? ` — отсеяно ${found.dropped.join(", ")}` : ""}`,
+          : `${p.to}: жилья на ${nights} ноч. с ${dmy(checkIn)} по условиям${p.privateRoomOnly !== false ? " (отдельный номер)" : ""} нет${found.dropped?.length ? ` — отсеяно ${found.dropped.join(", ")}` : ""}`,
     );
   } else if (!lodging.privateRoom) notes.push("это кровать в общем номере");
   if (nights === 30) notes.push("жильё на 30 ночей — дольше выдача Ostrovok не ищет; дальше — продлевать на месте или искать аренду");

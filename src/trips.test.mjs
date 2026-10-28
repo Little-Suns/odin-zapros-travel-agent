@@ -736,3 +736,14 @@ test("planTrip: источник жилья не ответил — пометк
   const invalid = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2 }, { ...deps, liveLodging: async () => ({ problem: "nights — целое от 1 до 30", say: "Не понял, на сколько ночей нужно жильё." }) });
   assert.equal(invalid.lodgingDown, undefined);
 });
+
+test("planTrip: отдельный номер по умолчанию, кровать в общем номере — только по согласию (решение 2026-10-28: койка на 12 на новогодние)", async () => {
+  const { deps } = fakeSources();
+  const asked = [];
+  const spy = async (a) => (asked.push(a.privateRoomOnly), deps.liveLodging(a));
+  await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2 }, { ...deps, liveLodging: spy });
+  await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2, privateRoomOnly: false }, { ...deps, liveLodging: spy });
+  assert.deepEqual([...new Set(asked)], [true, false]);
+  const empty = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2 }, { ...deps, liveLodging: async () => ({ offers: [] }) });
+  assert.match(empty.checked.join("; "), /отдельный номер не нашлось/, "модель видит, что фильтр включил код, и может спросить про кровать");
+});
