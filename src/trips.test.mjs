@@ -185,6 +185,7 @@ test("suggestDestinations: горы — по рельефу, горы у мор�
   const relief = { UFA: [162, 267, 48, 758, 99], AER: [7, 2300, 46, 3090, 94], TBS: [626, 1938, 38, 3635, 99], MRV: [310, 1050, 46, 1080, 97], ALA: [867, 900, 30, 2100, 90], IST: [1, 836, 50, 1793, 99] };
   const deps = {
     relief,
+    resorts: [],
     cheapDestinations: async () => ({ destinations: [d("UFA", 54.1, 7000), d("AER", 43.6, 9000), d("TBS", 41.7, 15000), d("MRV", 44.2, 8000), d("ALA", 43.2, 20000), d("NOREL", 50.1, 5000), d("IST", 41.0, 6000)] }),
     // Море — у Сочи (AER) и у «Уфы» для проверки, что без гор она всё равно не пройдёт.
     weatherFor: async ({ points, only }) => ({
@@ -211,6 +212,57 @@ test("suggestDestinations: горы — по рельефу, горы у мор�
 
   const noFile = await suggestDestinations({ ...q, mountains: true }, { ...deps, relief: undefined });
   assert.ok(noFile.destinations, "без deps.relief — файл из репозитория или причина, но не исключение");
+});
+
+test("suggestDestinations: курорты — через узел с билетами; на лыжи курорт вместо узла, в горы — горный город сам (2026-10-28: Шерегеш не виден)", async () => {
+  const d = (code, lat, priceRub) => ({ code, city: code, countryCode: "RU", coordinates: { lat, lon: 2 }, priceRub, minutesTo: 240, minutesBack: 240, transfers: 0, transfersBack: 0, departAt: "2027-01-10T08:00:00+03:00", returnAt: "2027-01-17T20:00:00+03:00", nights: 7 });
+  const relief = { NOZ: [203, 627, 39, 1397, 96], AER: [7, 2300, 46, 3090, 94], TBS: [626, 1938, 38, 3635, 99], OVB: [150, 200, 40, 300, 90] };
+  const resort = (name, countryCode, lat, lifts, hubs, topM = 2000) => ({ name, aka: [], countryCode, coordinates: { lat, lon: 3 }, lifts, topM, hubs });
+  const resorts = [
+    // У Шерегеша ближайший узел — Горно-Алтайск без билетов в кэше: берём следующий, Новокузнецк.
+    resort("Шерегеш", "RU", 52.9, 24, [{ code: "RGK", city: "Горно-Алтайск", countryCode: "RU", roadKm: 120, roadMin: 100 }, { code: "NOZ", city: "Новокузнецк", countryCode: "RU", roadKm: 150, roadMin: 130 }]),
+    resort("Газпром Поляна", "RU", 43.69, 20, [{ code: "AER", city: "AER", countryCode: "RU", roadKm: 50, roadMin: 60 }]),
+    resort("Роза Хутор", "RU", 43.67, 30, [{ code: "AER", city: "AER", countryCode: "RU", roadKm: 45, roadMin: 55 }]),
+    resort("Гудаури", "GE", 42.47, 15, [{ code: "OVB", city: "OVB", countryCode: "RU", roadKm: 78, roadMin: 80 }]),
+    // Узел за 7 ч при лучшем в 1,5 ч — не узел (ревью 2026-10-28: Игора через Петрозаводск).
+    resort("Далёкий", "RU", 50, 40, [{ code: "XXX", city: "XXX", countryCode: "RU", roadKm: 90, roadMin: 90 }, { code: "TBS", city: "TBS", countryCode: "GE", roadKm: 500, roadMin: 420 }]),
+    resort("Тредбо", "AU", -36.5, 20, [{ code: "TBS", city: "TBS", countryCode: "GE", roadKm: 120, roadMin: 120 }]),
+    // Равнинный курорт у самого дешёвого узла: на лыжи — после горных, «в горы» — не попадает.
+    resort("Красное Озеро", "RU", 60.5, 19, [{ code: "LED", city: "LED", countryCode: "RU", roadKm: 103, roadMin: 90 }], 118),
+  ];
+  const deps = {
+    relief,
+    resorts,
+    cheapDestinations: async () => ({ destinations: [d("NOZ", 53.8, 9000), d("AER", 43.6, 10000), d("TBS", 41.7, 15000), d("OVB", 55.0, 6000), d("LED", 59.9, 3000)] }),
+    weatherFor: async ({ points, only }) => ({ results: points.map(({ lat }) => (only === "sea" ? { sea: { c: lat === 43.6 ? 9 : null, basis: "архив" } } : { air: { maxC: -8, rainyDays: 3, days: 8, basis: "архив" } })) }),
+  };
+  const q = { from: "Москва", departure: "2027-01", stayNights: 7 };
+  const ski = await suggestDestinations({ ...q, ski: true }, deps);
+  assert.deepEqual(ski.destinations.map((x) => x.city), ["Шерегеш", "Роза Хутор", "Гудаури", "Красное Озеро", "TBS"], "горные курорты, равнинный, город, у Сочи — с большим числом подъёмников; Тредбо в январе не сезон");
+  const sheregesh = ski.destinations[0];
+  assert.equal(sheregesh.code, undefined, "у курорта нет кода — память моря и виза не смешаются с узлом");
+  assert.deepEqual([sheregesh.resort.hub, sheregesh.resort.roadKm, sheregesh.priceRub], ["NOZ", 150, 9000]);
+  const why = ski.destinations.map((x) => x.why.join("; "));
+  assert.match(why[0], /до NOZ от 9000 ₽/);
+  assert.match(why[0], /подъёмников в OpenStreetMap — 24, горы до 2000 м; от NOZ 150 км по дороге, около 2 ч 10 мин/);
+  assert.match(why[3], /подъёмников в OpenStreetMap — 19, равнинный/);
+  assert.match(why[1], /рядом ещё: Газпром Поляна/);
+  assert.match(why[2], /через границу/);
+  assert.doesNotMatch(why[0], /есть ли курорт/, "курорт с подъёмниками — не «не проверяли»");
+  assert.match(why[4], /есть ли курорт, снег и подъёмники — не проверяли/);
+
+  const hills = await suggestDestinations({ ...q, mountains: true }, deps);
+  assert.deepEqual(hills.destinations.map((x) => x.city), ["Шерегеш", "AER", "TBS", "Гудаури"], "порядок источника; Новокузнецк и Новосибирск сами не горы — их курорты; Красное Озеро — не горы");
+  assert.match(hills.checked.join("; "), /гор рядом нет: LED/);
+
+  // «По России» — без Гудаури; из Петербурга Красное Озеро — не перелёт; «лыжи у моря» — Сочи сам, а не Роза Хутор без моря.
+  assert.ok(!(await suggestDestinations({ ...q, ski: true, country: "RU" }, deps)).destinations.some((x) => x.city === "Гудаури"));
+  const fromLed = { ...deps, cheapDestinations: async (a) => ({ ...(await deps.cheapDestinations(a)), origin: { code: "LED", countryCode: "RU" } }) };
+  assert.ok(!(await suggestDestinations({ ...q, ski: true }, fromLed)).destinations.some((x) => x.city === "Красное Озеро"));
+  const seaSki = await suggestDestinations({ ...q, ski: true, sea: true }, deps);
+  assert.deepEqual(seaSki.destinations.map((x) => x.city), ["AER"]);
+  assert.match(seaSki.destinations[0].why.join("; "), /горнолыжные курорты рядом: Роза Хутор/);
+  assert.match(hills.destinations[1].why.join("; "), /горнолыжные курорты рядом: Роза Хутор \(45 км\), Газпром Поляна \(50 км\)/);
 });
 
 test("suggestDestinations: море второй раз не спрашиваем — ни «моря нет», ни температуру; сбой — спрашиваем снова (2026-10-27)", async () => {

@@ -46,6 +46,7 @@ RUN set -eux; \
 ENV NODE_ENV=production LIVE_HOST=0.0.0.0 LIVE_PORT=3100
 WORKDIR /app
 COPY src/sources.mjs ./src/sources.mjs
+COPY geo/resorts.json ./geo/resorts.json
 COPY services/live/live.mjs services/live/server.mjs ./services/live/
 COPY --from=live-deps /app/services/live/node_modules ./services/live/node_modules
 USER node
