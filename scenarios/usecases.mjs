@@ -259,7 +259,8 @@ export const CASES = [
       const t = turns.slice(1).findLast((x) => x.package);
       return [
         later.length === 0 && "после «не хочу хостел» жильё не искалось",
-        later.some((c) => c.args.privateRoomOnly !== true) && "поиск без отдельного номера",
+        // Отдельный номер — по умолчанию в коде (решение 2026-10-28): ошибка — только явное согласие на кровать.
+        later.some((c) => c.args.privateRoomOnly === false) && "поиск без отдельного номера",
         t && parts(t.package, "lodging").some((l) => /общем номере|хостел|hostel/i.test(l.title ?? "")) && "в пакете койка",
       ];
     },
