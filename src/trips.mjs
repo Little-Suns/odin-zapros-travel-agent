@@ -193,7 +193,7 @@ function forTravelers(o, n, children, ages = [], adults = n - children) {
     ...o,
     id: `${o.id}_x${n}`,
     title: `${o.title} — ${n} чел.`,
-    price: { ...o.price, amount: o.price.amount * n },
+    price: rub(o) === null ? o.price : { ...o.price, amount: o.price.amount * n }, // без цены — так и остаётся без цены
     priceCovers: { ...o.priceCovers, travelers: n },
     ...(party ? { sourceUrl: party } : {}),
     note: `${o.note ?? `Цена за одно место × ${n}`}${note}`,
@@ -210,10 +210,13 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   const risks = [];
   const rubDiff = other ? Math.round(Math.abs(v.totalRub - other.totalRub)) : 0;
   const minDiff = other ? Math.abs(v.travelMinutes - other.travelMinutes) : 0;
+  // У одного из вариантов часть без цены (автобус до курорта) — разница только по известным ценам (ревью Codex).
+  const partial = [v, other].some((x) => x && [...legsOf(x.out), ...legsOf(x.back)].some((o) => o?.price === null));
+  const known = partial ? " по известным ценам" : "";
   if (v.label.includes("дешёвый")) why.push(`самый дешёвый из ${checkedCount} проверенных вариантов с жильём`);
   if (v.label.includes("быстрый")) why.push(`самый быстрый: в дороге ${hoursOf(v.travelMinutes)} туда и обратно`);
-  if (other && v.totalRub < other.totalRub) why.push(`дешевле другого варианта на ${rubDiff} ₽`), sacrifices.push(`дольше в дороге на ${hoursOf(minDiff)}`);
-  if (other && v.travelMinutes < other.travelMinutes) why.push(`быстрее другого варианта на ${hoursOf(minDiff)}`), sacrifices.push(`дороже на ${rubDiff} ₽`);
+  if (other && v.totalRub < other.totalRub) why.push(`дешевле другого варианта на ${rubDiff} ₽${known}`), sacrifices.push(`дольше в дороге на ${hoursOf(minDiff)}`);
+  if (other && v.travelMinutes < other.travelMinutes) why.push(`быстрее другого варианта на ${hoursOf(minDiff)}`), sacrifices.push(`дороже на ${rubDiff} ₽${known}`);
   const asked = [p.breakfast && v.lodging?.breakfast && "с завтраком", p.freeCancellation && v.lodging?.freeCancelBefore && "с бесплатной отменой", p.withPets && v.lodging?.petsAllowed && "можно с животными"].filter(Boolean);
   if (asked.length > 0) why.push(`жильё ${asked.join(", ")}, как просили`);
 
@@ -235,12 +238,15 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   const stale = [v.out, v.back].map((o) => daysOld(o?.checkedAt?.slice(0, 10), now)).filter((d) => d !== null && d >= 2);
   if (stale.length > 0) risks.push(`цена билетов из кэша ${Math.max(...stale)} дн. назад — может измениться`);
   const allLegs = [...legsOf(v.out), ...legsOf(v.back)];
+  // price: null — так Расписания отдают автобус без цены (часть стыковки до курорта).
+  const bare = allLegs.filter((o) => o?.price === null);
+  if (bare.length > 0) risks.push(`${bare.map((o) => String(o.title ?? "часть дороги").split(/[;,]/)[0]).join(", ")} — цену источник не даёт, в итог не входит: уточните у перевозчика`);
   if (allLegs.some((o) => /^Примерная цена Tutu/.test(o?.note ?? ""))) risks.push("цена поезда примерная — «от» по Tutu без привязки к дате, точная — по ссылке");
   if (allLegs.some((o) => /^Поезд и цена — как сегодня/.test(o?.note ?? ""))) risks.push("поезд по Китаю — время и цена как сегодня по trip.com, расписание на вашу дату проверьте по ссылке");
   // Стыковка через узлы (П1): доезд в сумме — это «почему»; отдельные билеты — риск.
   const via = [...new Set([...(v.out?.via ?? []), ...(v.back?.via ?? [])])];
   if (via.length > 0) {
-    why.push(`стыковка ${viaText(via)} — доезд до узлов и от них уже в сумме`);
+    why.push(`стыковка ${viaText(via)} — доезд до узлов и от них ${bare.length > 0 ? "в сумме, кроме частей без цены (см. риски)" : "уже в сумме"}`);
     risks.push("билеты стыковки отдельные: опоздание на следующую часть перевозчик не покрывает — запас на пересадку смотрите в каждой части");
   }
   if (v.visa?.text) {
@@ -346,21 +352,28 @@ export function chainOffer(legs, component, via) {
 }
 
 // Самая дешёвая наземная нога в окне: к рейсу — прибыть в [from, to], от рейса — отправиться в [from, to] (мс).
-async function bridge(legs, q, dates, p, { arrive, depart }) {
+// С ценой нет, а по расписанию есть (автобус Новокузнецк → Шерегеш: Расписания цену не дают) — берём ближайший к рейсу
+// без цены: в итог он не входит, это сказано в рисках (решение автора 2026-10-28). Иначе курорт за 160 км не собрать.
+// Только если разрешил вызывающий (bare): условия — в chainVia.
+async function bridge(legs, q, dates, p, { arrive, depart, bare: allowBare = false }) {
   const found = [];
+  const bare = [];
+  const fits = (o) =>
+    o.transport !== "plane" &&
+    modeOk(o, p.transport) &&
+    (!arrive || (Date.parse(o.arriveAt) >= arrive[0] && Date.parse(o.arriveAt) <= arrive[1])) &&
+    (!depart || (Date.parse(o.departAt) >= depart[0] && Date.parse(o.departAt) <= depart[1]));
   for (const date of dates) {
-    const { priced } = await legs({ ...q, date });
-    found.push(
-      ...priced.filter(
-        (o) =>
-          o.transport !== "plane" &&
-          modeOk(o, p.transport) &&
-          (!arrive || (Date.parse(o.arriveAt) >= arrive[0] && Date.parse(o.arriveAt) <= arrive[1])) &&
-          (!depart || (Date.parse(o.departAt) >= depart[0] && Date.parse(o.departAt) <= depart[1])),
-      ),
-    );
+    const { priced, unpriced = [] } = await legs({ ...q, date });
+    found.push(...priced.filter(fits));
+    // Только автобус без цены (решение автора — про автобус); поезд без цены — сбой страницы цен, цена не в рублях — не «без цены».
+    bare.push(...unpriced.filter((o) => o.transport === "bus" && o.price === null && fits(o)));
   }
-  return found.sort((a, b) => rub(a) - rub(b))[0] ?? null;
+  if (found.length > 0) return found.sort((a, b) => rub(a) - rub(b))[0];
+  if (!allowBare) return null;
+  // К рейсу — прибыть попозже (меньше ждать в аэропорту), после прилёта — уехать пораньше.
+  const near = arrive ? (o) => -Date.parse(o.arriveAt) : (o) => Date.parse(o.departAt);
+  return bare.sort((a, b) => near(a) - near(b))[0] ?? null;
 }
 
 // Самый дешёвый рейс на каждую пару городов: кэш билетов, без Расписаний; по 8 запросов за раз.
@@ -430,17 +443,29 @@ async function viaHubs(p, deps, { legs, days, party, returnDate, stayNights, noN
   const chainVia = async (start, end, a, b, flight, component) => {
     const fDay = flight.departAt.slice(0, 10);
     const aDay = flight.arriveAt.slice(0, 10);
+    // Часть без цены (автобус до курорта) — только без жёсткого бюджета (неизвестная цена его не проходит, С-бюджет) и когда
+    // прямой дороги с ценой в эту сторону в этот день нет: иначе цепочка без части цены выглядела бы дешевле (ревью Codex).
+    const bare =
+      p.maxTransportRub === undefined &&
+      p.maxTotalRub === undefined &&
+      // Даты — вылета и прилёта: рейс через ночь, прямая с ценой могла быть на день прилёта (ревью Codex).
+      !(await Promise.all([...new Set([fDay, aDay])].map((date) => legs({ from: start, to: end, date, component })))).flatMap((r) => r.priced).some(
+        (o) =>
+          modeOk(o, p.transport) &&
+          baggageOk(o, p.baggage) &&
+          (component === "transport_out" ? inWindow(o.arriveAt, p.arriveNotBefore, p.arriveNotAfter) : inWindow(o.departAt, p.returnDepartNotBefore, p.returnDepartNotAfter)),
+      );
     const kind = (await international(a, b)) ? "international" : "domestic";
     const before = sameCity(a, start) ? 0 : CHECK_IN_MIN[kind] + (await transfer(a, flight.departureAirport, true));
     const pre = sameCity(a, start)
       ? null
-      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -before)] });
+      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -before)], bare });
     if (!sameCity(a, start) && !pre) return { why: `${start} → ${a}: наземного доезда к рейсу ${flight.departAt.slice(11, 16)} ${dmy(fDay)} с ценой нет` };
     // После прилёта — только если доезд к рейсу нашёлся: иначе OSRM спрашивать незачем.
     const after = sameCity(b, end) ? 0 : AFTER_LANDING_MIN[kind] + (await transfer(b, flight.arrivalAirport, false));
     const post = sameCity(b, end)
       ? null
-      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, after), hours(flight.arriveAt, MAX_WAIT_MIN)] });
+      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, after), hours(flight.arriveAt, MAX_WAIT_MIN)], bare });
     if (!sameCity(b, end) && !post) return { why: `${b} → ${end}: наземной дороги после прилёта ${flight.arriveAt.slice(11, 16)} ${dmy(aDay)} с ценой нет` };
     const via = [pre && a, post && b].filter(Boolean);
     const offer = chainOffer([pre, flight, post].filter(Boolean).map(party), component, via);
@@ -631,11 +656,17 @@ export async function planTrip(p = {}, deps = SOURCES) {
 
   // Стыковки через соседние узлы (П1): в тот же список пар — дальше они соревнуются с прямыми на равных.
   pairs.push(...(await viaHubs(p, deps, { legs, days, party: (o) => forTravelers(o, travelers, childrenAges.length, childrenAges), returnDate, stayNights, noNights, direct: [...pairs], checked })));
+  // Пара с частью без цены (автобус до курорта) — после полностью посчитанных: неполная сумма не обходит честную
+  // в «самом дешёвом», но и не отсеивается до жилья — у честной жилья может не найтись (ревью Codex 2026-10-28).
+  const whole = (c) => ![...legsOf(c.out), ...legsOf(c.back)].some((o) => o?.price === null);
 
   // Жильё — только для кандидатов в «самый дешёвый» и «самый быстрый»: каждый поиск жилья — заход браузера.
   const cost = (c) => rub(c.out) + rub(c.back);
   const time = (c) => minutes(c.out) + minutes(c.back);
-  const shortlist = [...new Set([...[...pairs].sort((a, b) => cost(a) - cost(b)).slice(0, 3), [...pairs].sort((a, b) => time(a) - time(b))[0]])].filter(Boolean);
+  // Порядок, а не сумма: неполная пара — после полностью посчитанных; одно место ей всё равно оставляем — у честных
+  // жилья может не найтись (ревью Codex 2026-10-28).
+  const byCost = [...pairs].sort((a, b) => Number(!whole(a)) - Number(!whole(b)) || cost(a) - cost(b));
+  const shortlist = [...new Set([...byCost.slice(0, 3), [...pairs].sort((a, b) => time(a) - time(b))[0], byCost.find((c) => !whole(c))])].filter(Boolean);
   const stays = new Map();
   // Жильё части поездки; одинаковые запросы не повторяем — каждый поиск жилья это заход браузера.
   const stayIn = (seg) => {
@@ -737,7 +768,8 @@ export async function planTrip(p = {}, deps = SOURCES) {
   if (full.length === 0) return { variants: [], checked: [...new Set(checked)], days, rentals: !stayFound && noStayAt ? rentalLinks(noStayAt) : [], ...(lodgingDown ? { lodgingDown, lodgingPartial: stayFound } : {}), ...(privateRoomBlocked ? { privateRoomBlocked } : {}) };
 
   // Варианты (С2): самый дешёвый и самый быстрый; совпали — один. Приоритет решает, какой первым.
-  const cheapest = [...full].sort((a, b) => a.totalRub - b.totalRub || a.travelMinutes - b.travelMinutes)[0];
+  const fullPrice = (v) => (whole(v) ? 0 : 1); // вариант с частью без цены — дешёвым только если других нет
+  const cheapest = [...full].sort((a, b) => fullPrice(a) - fullPrice(b) || a.totalRub - b.totalRub || a.travelMinutes - b.travelMinutes)[0];
   const fastest = [...full].sort((a, b) => a.travelMinutes - b.travelMinutes || a.totalRub - b.totalRub)[0];
   const variants =
     cheapest === fastest
