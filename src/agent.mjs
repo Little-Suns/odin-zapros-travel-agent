@@ -1270,7 +1270,8 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
     line("Жильё", v.lodging),
     ...(v.moreStays ?? []).map((l) => line(`Жильё с ${ruDay(l.priceCovers.checkIn)}`, l)),
     v.localTransport ? `Доезд: ${v.localTransport.title} — ${rubText(v.localTransport.price.amount)}, ориентировочно.` : null,
-    `Итого: ${rubText(v.totalRub)}.`,
+    // Часть дороги без цены (автобус до курорта) в итог не вошла — говорим об этом рядом с суммой (ревью Codex).
+    `Итого: ${rubText(v.totalRub)}${[...legsOf(v.out), ...legsOf(v.back)].some((o) => o?.price === null) ? " без частей дороги, цену которых источник не даёт, — уточните у перевозчика" : ""}.`,
     `Состыковки проверены: прибытие ${v.out.arriveAt.slice(0, 16).replace("T", " ")}, ` +
       (v.lodging?.priceCovers ? `жильё ${v.lodging.priceCovers.checkIn} — ${v.lodging.priceCovers.checkOut}, ` : "") +
       `отъезд ${v.back.departAt.slice(0, 16).replace("T", " ")}.${warnings.length ? ` Внимание: ${warnings.join("; ")}.` : ""}`,
