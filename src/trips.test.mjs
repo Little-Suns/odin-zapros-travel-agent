@@ -740,6 +740,7 @@ test("planTrip: до курорта — автобус по расписанию
   assert.deepEqual(v.out.legs.map((l) => l.id), ["svx_noz", "502Н"], "после прилёта — ближайший автобус");
   assert.deepEqual(v.back.legs.map((l) => l.id), ["509Н", "noz_svx"], "к рейсу — самый поздний, что успевает");
   assert.equal(v.out.price.amount + v.back.price.amount, 7800 * 2, "автобус без цены в сумму не входит");
+  assert.equal(v.totalRub, 7800 * 2 + 3000 * 7, "итог — билеты и жильё, без автобуса и без штрафов сортировки");
   assert.match(v.risks.join("; "), /автобус 502Н, автобус 509Н — цену источник не даёт, в итог не входит/);
   // Жёсткий бюджет — неизвестная цена его не проходит: такую цепочку не собираем (ревью Codex).
   const capped = await planTrip({ from: "Екатеринбург", to: "Шерегеш", dateFrom: "2027-02-01", stayNights: 7, maxTotalRub: 100000 }, deps);

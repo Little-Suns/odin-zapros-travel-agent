@@ -658,9 +658,12 @@ export async function planTrip(p = {}, deps = SOURCES) {
   const whole = (c) => ![...legsOf(c.out), ...legsOf(c.back)].some((o) => o?.price === null);
 
   // Жильё — только для кандидатов в «самый дешёвый» и «самый быстрый»: каждый поиск жилья — заход браузера.
-  const cost = (c) => rub(c.out) + rub(c.back) + (whole(c) ? 0 : 1e9);
+  const cost = (c) => rub(c.out) + rub(c.back);
   const time = (c) => minutes(c.out) + minutes(c.back);
-  const shortlist = [...new Set([...[...pairs].sort((a, b) => cost(a) - cost(b)).slice(0, 3), [...pairs].sort((a, b) => time(a) - time(b))[0]])].filter(Boolean);
+  // Порядок, а не сумма: неполная пара — после полностью посчитанных; одно место ей всё равно оставляем — у честных
+  // жилья может не найтись (ревью Codex 2026-10-28).
+  const byCost = [...pairs].sort((a, b) => Number(!whole(a)) - Number(!whole(b)) || cost(a) - cost(b));
+  const shortlist = [...new Set([...byCost.slice(0, 3), [...pairs].sort((a, b) => time(a) - time(b))[0], byCost.find((c) => !whole(c))])].filter(Boolean);
   const stays = new Map();
   // Жильё части поездки; одинаковые запросы не повторяем — каждый поиск жилья это заход браузера.
   const stayIn = (seg) => {
