@@ -411,6 +411,9 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   const window = [];
   for (let d = start; d <= end; d = new Date(Date.parse(d) + step * DAY_MS).toISOString().slice(0, 10)) window.push(d);
   const days = departure.length === 10 && !departureUntil ? [departure] : window;
+  // Конец диапазона раньше начала — не «месяц прошёл»: модель перепутала даты (ревью 2026-10-28).
+  if (days.length === 0 && departureUntil && end < tomorrow) return { problem: `departureUntil ${end} уже прошёл`, say: "Эти даты уже прошли — назови будущие." };
+  if (days.length === 0 && departureUntil && end < start) return { problem: `departureUntil ${end} раньше начала окна ${start}`, say: "Конец диапазона дат раньше начала — уточни, когда ехать." };
   if (days.length === 0) return { problem: `месяц ${departure} уже прошёл`, say: "Этот месяц уже почти прошёл — назови следующий." };
   const [origin, cities] = await Promise.all([findCity(from), cityDirectory()]);
   if (origin.problem) return { problem: origin.problem, say: citySay(origin, from) };
@@ -461,7 +464,9 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
       arriveLocal: arrivalOf(f.departure_at, Number(f.duration_to ?? NaN), city?.timeZone, parseLink(f.link).arriveLocal),
     });
   }
-  return { origin, destinations: [...best.values()].sort((a, b) => a.priceRub - b.priceRub) };
+  // Часть дней кэш не отдал (429, таймаут) — выборка уже, говорим об этом, а не молчим (ревью 2026-10-28).
+  const missedDays = answers.length - ok.length;
+  return { origin, destinations: [...best.values()].sort((a, b) => a.priceRub - b.priceRub), ...(missedDays > 0 ? { missedDays, askedDays: answers.length } : {}) };
 }
 
 // ---- Яндекс Расписания: поезда, автобусы и рейсы между городами, в том числе между странами ----

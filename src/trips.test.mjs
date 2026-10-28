@@ -156,22 +156,23 @@ function fakeDestinations() {
   };
 }
 
-test("suggestDestinations: без моря — вон, прохладное — вниз с пометкой, сбой погоды не выбрасывает, предел времени отсекает", async () => {
+test("suggestDestinations: без моря — вон, прохладное — вниз с пометкой, сбой погоды моря — не наравне с морскими, предел времени отсекает", async () => {
   const deps = fakeDestinations();
   const r = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, shortTravel: true }, deps);
-  assert.deepEqual(r.destinations.map((x) => x.city), ["Анталья", "Сочи", "Дубай"]);
+  // Дубай: погода моря не ответила — не выдаём наравне с морскими (ревью 2026-10-28: при 429 «тёплое море» — Казань).
+  assert.deepEqual(r.destinations.map((x) => x.city), ["Анталья", "Сочи"]);
+  assert.match(r.checked.join("; "), /море не проверить — сервис погоды не ответил: Дубай/);
   assert.match(r.checked.join("; "), /дольше 5 ч в пути: Шарм-эль-Шейх, Бангкок, Хургада/, "обратно 12 ч — тоже долго");
   assert.match(r.checked.join("; "), /моря нет: Ереван/);
   assert.match(r.destinations[1].why.join("; "), /море 17 °C \(прогноз\) — прохладное, ниже 24 °C/);
-  assert.match(r.destinations[2].why.join("; "), /погоду узнать не удалось.*температуру моря узнать не удалось/);
   assert.doesNotMatch(r.destinations[0].why.join("; "), /прохладное/);
-  assert.deepEqual(deps.windows.slice(0, 2), [["2026-11-01", "2026-11-30", "sea", 4], ["2026-11-01", "2026-11-30", "air", 3]],
+  assert.deepEqual(deps.windows.slice(0, 2), [["2026-11-01", "2026-11-30", "sea", 4], ["2026-11-01", "2026-11-30", "air", 2]],
     "«в ноябре» — весь месяц; море пачкой по всем кандидатам, воздух — только по показанным");
   await suggestDestinations({ from: "Москва", departure: "2026-11-10", stayNights: 7 }, deps);
   assert.deepEqual(deps.windows.at(-1).slice(0, 2), ["2026-11-10", "2026-11-17"], "конкретный день — даты поездки");
 
   const longer = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7, warmSea: true, maxTravelHours: 7 }, deps);
-  assert.deepEqual(longer.destinations.map((x) => x.city), ["Анталья", "Шарм-эль-Шейх", "Сочи", "Дубай"], "названный предел сильнее «без долгих»; Хургада обратно 12 ч");
+  assert.deepEqual(longer.destinations.map((x) => x.city), ["Анталья", "Шарм-эль-Шейх", "Сочи"], "названный предел сильнее «без долгих»; Хургада обратно 12 ч");
 
   const anySea = await suggestDestinations({ from: "Москва", departure: "2026-11", stayNights: 7 }, deps);
   assert.equal(anySea.destinations[0].city, "Сочи", "без запроса моря — просто по цене, Ереван на месте");
@@ -206,7 +207,11 @@ test("suggestDestinations: горы — по рельефу, горы у мор�
   const ski = await suggestDestinations({ ...q, ski: true }, deps);
   assert.deepEqual(ski.destinations.map((x) => x.code), ["AER", "TBS", "ALA"], "Минводы — 1080 м, ниже лыжных");
   assert.match(ski.destinations[0].why.join("; "), /есть ли курорт, снег и подъёмники — не проверяли/);
-  const summer = await suggestDestinations({ ...q, departure: "2027-07", ski: true }, deps);
+  // Сезон — по месяцу рейса: июльские рейсы в северные горы — не сезон, а «до конца января» с началом в ноябре — сезон.
+  const july = async () => ({ destinations: (await deps.cheapDestinations()).destinations.map((x) => ({ ...x, departAt: "2027-07-10T08:00:00+03:00" })) });
+  const summer = await suggestDestinations({ ...q, departure: "2027-07", ski: true }, { ...deps, cheapDestinations: july });
+  const range = await suggestDestinations({ ...q, departure: "2026-11", departureUntil: "2027-01-31", ski: true }, deps);
+  assert.deepEqual(range.destinations.map((x) => x.code), ["AER", "TBS", "ALA"], "рейсы в декабре — сезон, хотя диапазон начат в ноябре");
   assert.deepEqual(summer.destinations, []);
   assert.match(summer.checked.join("; "), /не сезон/);
 
@@ -730,11 +735,16 @@ test("planTrip: источник жилья не ответил — пометк
   let calls = 0;
   const down = async () => (calls++, { problem: "таймаут", say: "Не получилось загрузить выдачу жилья Ostrovok.", sourceDown: true });
   const r = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2, maxTotalRub: 50000 }, { ...deps, liveLodging: down });
-  assert.deepEqual([r.variants.length, r.lodgingDown, calls], [0, "Не получилось загрузить выдачу жилья Ostrovok.", 1], "без повтора: выдача и так ждёт до 150 с");
+  assert.deepEqual([r.variants.length, r.lodgingDown, calls], [0, "сервис жилья (Ostrovok) не ответил", 1], "без повтора и без захода за остальных кандидатов: выдача ждёт до 150 с");
   const empty = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2 }, { ...deps, liveLodging: async () => ({ problem: "выдача Ostrovok пуста дважды", say: "Ostrovok не показал ни одного отеля" }) });
   assert.equal(empty.lodgingDown, undefined, "пустая выдача — ослабить условия как раз нужно");
   const invalid = await planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2 }, { ...deps, liveLodging: async () => ({ problem: "nights — целое от 1 до 30", say: "Не понял, на сколько ночей нужно жильё." }) });
   assert.equal(invalid.lodgingDown, undefined);
+  // Отдельный номер по умолчанию не уложился — флаг для вопроса про кровать; с детьми и «отель» (privateRoomOnly: true) — нет.
+  const room = (q) => planTrip({ from: "Ташкент", to: "Шымкент", dateFrom: "2026-09-15", stayNights: 2, ...q }, { ...deps, liveLodging: async () => ({ offers: [] }) });
+  assert.equal((await room({})).privateRoomBlocked, true);
+  assert.equal((await room({ privateRoomOnly: true })).privateRoomBlocked, undefined);
+  assert.equal((await room({ children: 1, childrenAges: [5] })).privateRoomBlocked, undefined);
 });
 
 test("planTrip: отдельный номер по умолчанию, кровать в общем номере — только по согласию (решение 2026-10-28: койка на 12 на новогодние)", async () => {

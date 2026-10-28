@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 import { recheckPrice, rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS, useTripStore } from "./agent.mjs";
 import { icsText } from "./ics.mjs";
+import { DATA_MODE } from "./trips.mjs";
 // Подпись времени проверки — как в боте и веб-карточке: у кэша билетов только дата, часы не выдумываем.
 import { stampText } from "./telegram.mjs";
 import { botKey, makeAuth, validLogin } from "./auth.mjs";
@@ -801,7 +802,8 @@ export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
 
     // Проверка готовности для Docker (правила по технике хакатона): 200 и {"status":"ok"}.
     if (req.method === "GET" && url.pathname === "/health") {
-      sendJson(res, 200, { status: "ok" });
+      // mode — для плашки в чате: демо-база Большого Сочи или живые источники (ТЗ: моки называть честно).
+      sendJson(res, 200, { status: "ok", mode: DATA_MODE });
       return;
     }
 

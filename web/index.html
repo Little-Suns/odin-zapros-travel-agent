@@ -59,6 +59,8 @@
   }
   .brand{display:flex; align-items:center; gap:8px; min-width:0; color:var(--accent); font-size:24px; font-weight:700; letter-spacing:-.02em;}
   .brand span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .mode{font-size:12px; font-weight:600; letter-spacing:0; color:var(--ink-dim); border:1px solid currentColor; border-radius:999px; padding:2px 8px; white-space:nowrap;}
+  .mode[hidden]{display:none;}
   .status{background:rgba(255,255,255,.5); border-radius:999px; padding:4px 10px; color:var(--ink) !important;}
   /* Заставка пустого чата — как главный блок Ostrovok: крупный заголовок и примеры запросов вкладками. */
   .hero{flex:none; background:var(--hero); padding:8px 16px 40px;}
@@ -318,7 +320,7 @@
 <body>
 <div class="app">
   <header class="topbar">
-    <div class="brand"><span>О!дин запрос</span></div>
+    <div class="brand"><span>О!дин запрос</span><em class="mode" id="mode" hidden></em></div>
     <div class="who" id="who" hidden><span id="whoName"></span><button type="button" id="logout">Выйти</button></div>
     <div class="status" id="status" data-state="connecting">
       <span class="dot"></span><span class="status-text">подключение…</span>
@@ -1101,6 +1103,20 @@ const loginName = document.getElementById('loginName');
 const loginPass = document.getElementById('loginPass');
 const loginError = document.getElementById('loginError');
 const chipsEl = document.getElementById('chips');
+// Режим данных — плашкой у названия, и примеры под него: в демо база только Большого Сочи, а Казань и Новосибирск
+// отвечали «нет в демо-базе» с первого клика (ревью 2026-10-28).
+const DEMO_EXAMPLES = [
+  ['К морю', 'Хочу в Сочи к морю на выходные вдвоём из Москвы'],
+  ['В горы', 'Красная Поляна на 4 ночи в январе из Москвы, отель с завтраком'],
+  ['С собакой', 'Адлер на неделю в ноябре из Москвы, с собакой и ребёнком 6 лет'],
+];
+fetch('/health').then((r) => r.json()).then(({ mode }) => {
+  const modeEl = document.getElementById('mode');
+  modeEl.textContent = mode === 'live' ? 'живые источники' : 'демо: Большой Сочи';
+  modeEl.title = mode === 'live' ? 'Билеты, поезда и отели — из живых источников' : 'Рейсы и поезда — запись кэша, отели настоящие, их цены смоделированы; только Большой Сочи';
+  modeEl.hidden = false;
+  if (mode !== 'live') chipsEl.querySelectorAll('[data-example]').forEach((b, i) => { if (DEMO_EXAMPLES[i]) [b.textContent, b.dataset.example] = DEMO_EXAMPLES[i]; });
+}).catch(() => {});
 const whoEl = document.getElementById('who');
 
 function signedIn(login){

@@ -41,7 +41,8 @@ export const CASES = [
       return [
         !plan && "на «а отель?» нет удачного plan_trip",
         t2?.calls.some((c) => c.name === "find_lodging" && ok(c)) && "жильё искалось отдельно от билетов",
-        plan && plan.args.privateRoomOnly !== true && "plan_trip без privateRoomOnly",
+        // Отдельный номер — по умолчанию в коде (2026-10-28): ошибка — только явное согласие на кровать.
+        plan && plan.args.privateRoomOnly === false && "plan_trip с кроватью в общем номере",
         plan && plan.args.maxDistanceKm === undefined && "plan_trip без maxDistanceKm («в центре»)",
       ];
     },

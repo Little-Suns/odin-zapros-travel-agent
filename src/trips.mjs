@@ -640,6 +640,8 @@ export async function planTrip(p = {}, deps = SOURCES) {
   // Жильё части поездки; одинаковые запросы не повторяем — каждый поиск жилья это заход браузера.
   const stayIn = (seg) => {
     const key = `${seg.city}|${seg.checkIn}|${seg.nights}|${seg.style ?? ""}`;
+    // Источник уже лёг в этом вызове — к нему не ходим: каждый заход ждёт до 150 с, четыре кандидата упирались в предел хода (ревью 2026-10-28).
+    if (!stays.has(key) && lodgingDown) return Promise.resolve({ problem: "источник жилья не ответил раньше в этом вызове", say: "не проверено — сервис жилья не ответил раньше", sourceDown: true });
     if (!stays.has(key)) {
       const style = STAY_STYLES[seg.style] ?? {};
       // «В центре» — тот же предел, что у find_lodging: без него модель теряла условие при переходе к plan_trip (прод 2026-10-27).
@@ -658,6 +660,8 @@ export async function planTrip(p = {}, deps = SOURCES) {
   // (Telegram 2026-10-28). Повтора нет: выдача и так ждёт до 150 с, второй заход удвоил бы ход. Пустая выдача и ошибки
   // параметров — не сбой: там ослабить условия как раз нужно (ревью 2026-10-28).
   let lodgingDown = null;
+  const privateByDefault = p.privateRoomOnly === undefined && childrenAges.length === 0;
+  let privateRoomBlocked = false;
   for (const c of shortlist) {
     const notes = [];
     const { firstNight, nights, ask } = stayFor(c.out, c.back, p.nightBefore, c.city);
@@ -678,7 +682,7 @@ export async function planTrip(p = {}, deps = SOURCES) {
         const fits = (o) => rub(o) !== null && (p.maxLodgingPerNightRub === undefined || rub(o) / seg.nights <= p.maxLodgingPerNightRub);
         let pick = (found.offers ?? []).find(fits) ?? null;
         // Курорт без «всё включено» в 20 самых дешёвых — берём курорт без него, но говорим об этом.
-        if (!pick && seg.style === "resort") {
+        if (!pick && seg.style === "resort" && !found.sourceDown) {
           const plain = await stayIn({ ...seg, style: "resort-any" });
           pick = (plain.offers ?? []).find(fits) ?? null;
           if (pick) notes.push(`${seg.city}, ${seg.checkIn}: «всё включено» среди пятизвёздочных у моря с бассейном не нашлось — взят курорт с питанием «${pick.meal?.join(", ") || "без питания"}»`);
@@ -689,7 +693,10 @@ export async function planTrip(p = {}, deps = SOURCES) {
           const why = [found.say, found.dropped?.length ? `отсеяно ${found.dropped.join(", ")}` : null].filter(Boolean).join("; ");
           checked.push(`${seg.city}: жильё на ${seg.nights} ноч. с ${seg.checkIn}${limit}${wants.length ? ` ${wants.join(", ")}` : ""} не нашлось${why ? ` — ${why}` : ""}`);
           noStayAt ??= { city: seg.city, countryCode: found.region?.countryCode, checkIn: seg.checkIn, nights: seg.nights, guests };
-          if (found.sourceDown) lodgingDown ??= found.say ?? found.problem;
+          // Причину — своими словами: say живого сервиса советует «переключи DATA_MODE», это не для пользователя (ревью 2026-10-28).
+          if (found.sourceDown) lodgingDown ??= "сервис жилья (Ostrovok) не ответил";
+          // Отдельный номер взят по умолчанию — кровать могла бы подойти; с детьми и «не хочу хостел» её не предлагаем.
+          if (privateByDefault && !found.problem) privateRoomBlocked = true;
           failed = true;
           break;
         }
@@ -722,11 +729,12 @@ export async function planTrip(p = {}, deps = SOURCES) {
     const totalRub = cost(c) + (lodging ? rub(lodging) : 0) + moreStays.reduce((sum, o) => sum + rub(o), 0) + (localTransport ? rub(localTransport) : 0);
     if (p.maxTotalRub !== undefined && totalRub > p.maxTotalRub) {
       checked.push(`${c.city}: ${Math.round(totalRub)} ₽ — дороже общего лимита ${p.maxTotalRub} ₽`);
+      if (lodging && privateByDefault) privateRoomBlocked = true;
       continue;
     }
     full.push({ city: c.city, totalRub, travelMinutes: time(c), nights, travelers, out: c.out, back: c.back, lodging, moreStays, privateAlt, localTransport, dayPlan: null, notes });
   }
-  if (full.length === 0) return { variants: [], checked: [...new Set(checked)], days, rentals: !stayFound && noStayAt ? rentalLinks(noStayAt) : [], ...(lodgingDown ? { lodgingDown } : {}) };
+  if (full.length === 0) return { variants: [], checked: [...new Set(checked)], days, rentals: !stayFound && noStayAt ? rentalLinks(noStayAt) : [], ...(lodgingDown ? { lodgingDown, lodgingPartial: stayFound } : {}), ...(privateRoomBlocked ? { privateRoomBlocked } : {}) };
 
   // Варианты (С2): самый дешёвый и самый быстрый; совпали — один. Приоритет решает, какой первым.
   const cheapest = [...full].sort((a, b) => a.totalRub - b.totalRub || a.travelMinutes - b.travelMinutes)[0];
@@ -932,23 +940,33 @@ function whyOf(d, { limitH, wantSea }) {
 // подбор моря в ту же минуту упирался в минутный лимит Open-Meteo (429) — 300 городов с архивом по месяцу (живьём 2026-10-27).
 const SEA_TTL_MS = 6 * 3_600_000;
 const seaMemo = new Map();
+// Ключ — город и окно дат, новых окон за день сотни: просроченное выкидываем, иначе память растёт весь срок процесса.
+const SEA_MEMO_MAX = 20_000;
+function rememberSea(key, sea) {
+  if (seaMemo.size >= SEA_MEMO_MAX) {
+    for (const [k, v] of seaMemo) if (Date.now() - v.at >= SEA_TTL_MS) seaMemo.delete(k);
+    while (seaMemo.size >= SEA_MEMO_MAX) seaMemo.delete(seaMemo.keys().next().value);
+  }
+  seaMemo.set(key, { sea, at: Date.now() });
+}
 async function weatherOf(deps, list, window, only) {
   const memoKey = (d) => `${d.code ?? `${d.coordinates?.lat},${d.coordinates?.lon}`}|${window[0]}|${window[1]}`;
   const remembered = (d) => {
     const m = only === "sea" ? seaMemo.get(memoKey(d)) : null;
     return m && Date.now() - m.at < SEA_TTL_MS ? m.sea : null;
   };
-  const located = list.filter((d) => typeof d.coordinates?.lat === "number" && !remembered(d));
+  // Память — один раз на вызов: запись, истёкшая между фильтром и ответом, давала «у города нет координат» (ревью 2026-10-28).
+  const known = new Map(list.map((d) => [d, remembered(d)]));
+  const located = list.filter((d) => typeof d.coordinates?.lat === "number" && !known.get(d));
   const r = located.length > 0 ? await deps.weatherFor({ points: located.map((d) => d.coordinates), dateFrom: window[0], dateTo: window[1], only }) : null;
   const fail = (say) => ({ ...(only !== "sea" ? { air: { problem: say, say } } : {}), ...(only !== "air" ? { sea: { problem: say } } : {}) });
   return list.map((d) => {
-    const known = remembered(d);
-    if (known) return { sea: known };
+    if (known.get(d)) return { sea: known.get(d) };
     const i = located.indexOf(d);
     if (i < 0) return fail("у города нет координат");
     if (r?.problem) return fail(r.say);
     // Сбой по точке не запоминаем — в следующий раз спросим снова.
-    if (only === "sea" && r.results[i].sea && !r.results[i].sea.problem) seaMemo.set(memoKey(d), { sea: r.results[i].sea, at: Date.now() });
+    if (only === "sea" && r.results[i].sea && !r.results[i].sea.problem) rememberSea(memoKey(d), r.results[i].sea);
     return r.results[i];
   });
 }
@@ -975,7 +993,7 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
   const limitHours = p.maxTravelHours ?? (p.shortTravel === true ? SHORT_TRAVEL_HOURS : null);
   const offers = await deps.cheapDestinations({ from: p.from, departure: p.departure, stayNights: p.stayNights, abroadOnly: p.abroadOnly === true, maxMinutes: limitHours ? limitHours * 60 : null, departureUntil: p.departureUntil ?? null });
   if (offers.problem) return { problem: offers.problem, say: offers.say };
-  const checked = [];
+  const checked = offers.missedDays ? [`кэш билетов не ответил за ${offers.missedDays} из ${offers.askedDays} дней выезда — часть направлений могла не попасть`] : [];
   const drop = (pool, keep, why) => {
     const out = pool.filter((d) => !keep(d));
     if (out.length > 0) checked.push(`${why}: ${listOf(out)}`);
@@ -1009,20 +1027,23 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
     const codes = new Set(pool.map((d) => d.code));
     const origin = offers.origin ?? null;
     const byHub = new Map();
+    // Сезон — по месяцу самого рейса, а не началу диапазона: «на лыжи до конца января» с departure ноябрь иначе пусто (ревью 2026-10-28).
+    const monthOf = (d) => Number(d?.departAt?.slice(5, 7)) || month;
+    const byCode = new Map(pool.map((d) => [d.code, d]));
     for (const r of resorts) {
-      if (wantSki ? !skiSeason(month, r.coordinates.lat) : !(r.topM >= RESORT_MOUNTAINS_M)) continue;
+      if (!wantSki && !(r.topM >= RESORT_MOUNTAINS_M)) continue;
       if (country && r.countryCode !== country) continue;
       if (p.abroadOnly === true && origin?.countryCode && r.countryCode === origin.countryCode) continue;
       const reach = Math.min(RESORT_ROAD_MAX_MIN, (r.hubs[0]?.roadMin ?? 0) * 1.5 + 30);
       const hubs = r.hubs.filter((h) => h.roadMin <= reach);
       if (origin?.code && hubs.some((h) => h.code === origin.code)) continue;
-      const [hub] = hubs.filter((h) => codes.has(h.code)).sort((a, b) => (a.countryCode !== r.countryCode) - (b.countryCode !== r.countryCode));
+      const [hub] = hubs.filter((h) => codes.has(h.code) && (!wantSki || skiSeason(monthOf(byCode.get(h.code)), r.coordinates.lat))).sort((a, b) => (a.countryCode !== r.countryCode) - (b.countryCode !== r.countryCode));
       if (hub) byHub.set(hub.code, [...(byHub.get(hub.code) ?? []), { ...r, hub }]);
     }
     for (const list of byHub.values()) list.sort((a, b) => b.lifts - a.lifts);
     pool = pool.map((d) => ({ ...d, relief: reliefOf(d, relief), resorts: byHub.get(d.code) ?? [] }));
     pool = drop(pool, (d) => d.resorts.length > 0 || d.relief?.mountains === true, "гор рядом нет");
-    if (wantSki) pool = drop(pool, (d) => d.resorts.length > 0 || (d.relief.top >= SKI_M && skiSeason(month, d.coordinates?.lat ?? 0)), "для лыж горы ниже 1100 м или не сезон");
+    if (wantSki) pool = drop(pool, (d) => d.resorts.length > 0 || (d.relief.top >= SKI_M && skiSeason(monthOf(d), d.coordinates?.lat ?? 0)), "для лыж горы ниже 1100 м или не сезон");
     // На лыжи и когда сам город не в горах (Новокузнецк) — вместо узла показываем курорт; горный город (Сочи) — сам, с курортами в «почему».
     // С морем — тоже город: курорт в горах проверился бы на море по своей точке и выпал (Роза Хутор вместо Сочи; ревью 2026-10-28).
     const withSea = p.warmSea === true || p.sea === true;
@@ -1079,8 +1100,15 @@ export async function suggestDestinations(p = {}, deps = SOURCES) {
       if (!sea[i].sea?.problem && sea[i].sea?.c === null) INLAND.add(inlandKey(d));
     });
     list.forEach((d) => (d.weather.sea ??= { c: null, basis: "моря нет — проверено раньше" }));
-    // c: null без problem — Marine ответил, что моря нет; сбой сервиса — не повод выбрасывать направление.
+    // c: null без problem — Marine ответил, что моря нет.
     list = drop(list, (d) => d.weather.sea.problem || d.weather.sea.c !== null, "моря нет");
+    // Сбой погоды моря — не «море есть»: при 429 «горы у моря» отдавали Алматы, «тёплое море» — Казань (ревью 2026-10-28).
+    // Не узнали ни у кого — причина; у части — непроверенные убираем, а не ставим наравне с морскими.
+    const failed = list.find((d) => d.weather.sea.problem);
+    if (failed && !list.some((d) => typeof d.weather.sea.c === "number")) {
+      return { problem: `температура моря: ${failed.weather.sea.problem}`, say: "Сервис погоды моря сейчас не ответил — повтори через минуту." };
+    }
+    list = drop(list, (d) => !d.weather.sea.problem, "море не проверить — сервис погоды не ответил");
     const group = (d) => (!wantSea ? 0 : d.weather.sea.c >= WARM_SEA_C ? 0 : typeof d.weather.sea.c === "number" ? 1 : 2);
     list.sort((a, b) => visaRank(a) - visaRank(b) || group(a) - group(b) || a.priceRub - b.priceRub);
     list = list.slice(0, limit);

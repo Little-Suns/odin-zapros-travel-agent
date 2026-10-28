@@ -171,6 +171,8 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
     const minutesTo = minutesOf(out);
     if (maxMinutes && minutesTo > maxMinutes) continue;
     found.push({
+      // Код — для рельефа: без него «в горы» и «на лыжи» в демо отвечали «гор рядом нет: Сочи» (ревью 2026-10-28).
+      code: sochi.code,
       city: SOCHI,
       countryCode: "RU",
       coordinates: { lat: sochi.coordinates.lat, lon: sochi.coordinates.lon },
@@ -191,6 +193,10 @@ export async function cheapDestinations({ from, departure, stayNights, abroadOnl
   found.sort((a, x) => a.priceRub - x.priceRub);
   return { origin, destinations: isIsoDate(departureUntil ?? "") ? found : found.slice(0, 1) };
 }
+
+// Курорты из geo/resorts.json в демо не подставляем: база — Большой Сочи, и выбранную «Розу Хутор» дальше собирать нечем.
+// Сочи остаётся сам, с горами по рельефу.
+export const resorts = [];
 
 export async function nearestForeignCities() {
   const b = db();

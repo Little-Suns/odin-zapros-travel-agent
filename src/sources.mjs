@@ -464,6 +464,7 @@ export async function placesForGoal({ center, goal, radiusM = 5000, limit = 10 }
 const WEATHER_TIMEOUT_MS = 10_000;
 export const FORECAST_DAYS = 14;
 const ARCHIVE_YEARS = 3;
+const SEA_ARCHIVE_DAYS = 14;
 const RAINY_MM = 1;
 const AIR_FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const AIR_ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
@@ -487,6 +488,10 @@ export function weatherWindows({ dateFrom, dateTo }, today) {
   return {
     forecast: last <= horizon ? { start: dateFrom, end: last } : null,
     archive: { start: minusYears(dateFrom, ARCHIVE_YEARS), end: minusYears(last, 1) },
+    // Море — прошлый год и не больше двух недель окна: Open-Meteo считает запрос длиннее 2 недель за несколько вызовов
+    // на каждую точку, и 300 точек на 3 года (~760 дней) весили порядка 16 тыс. вызовов при суточном лимите 10 тыс.
+    // (pricing, сверено 2026-10-28). Так — вызов на точку. Вода за неделю-две и год к году меняется мало.
+    seaArchive: { start: minusYears(dateFrom, 1), end: [minusYears(last, 1), plusDays(minusYears(dateFrom, 1), SEA_ARCHIVE_DAYS - 1)].sort()[0] },
     monthDays: [dateFrom.slice(5), last.slice(5)],
   };
 }
@@ -509,9 +514,12 @@ async function meteo(base, params, points) {
   if (points.length > METEO_POINTS_PER_REQUEST) {
     const parts = [];
     for (let i = 0; i < points.length; i += METEO_POINTS_PER_REQUEST) parts.push(points.slice(i, i + METEO_POINTS_PER_REQUEST));
-    const got = await Promise.all(parts.map((part) => meteo(base, params, part)));
-    const failed = got.find((g) => g.problem);
-    return failed ?? { list: got.flatMap((g) => g.list) };
+    // По очереди, а не разом: две пачки в одну секунду упирались в минутный лимит (429, 2026-10-27). Сбой пачки — у её
+    // точек, а не у всех: вторая пачка не пропадает из-за первой (ревью 2026-10-28).
+    const got = [];
+    for (const part of parts) got.push(await meteo(base, params, part));
+    if (got.every((g) => g.problem)) return got[0];
+    return { list: got.flatMap((g, i) => (g.problem ? parts[i].map(() => ({ problem: g.problem })) : g.list)) };
   }
   const where = { latitude: points.map((p) => p.lat).join(","), longitude: points.map((p) => p.lon).join(",") };
   try {
@@ -538,27 +546,28 @@ export async function weatherFor({ points, dateFrom, dateTo, only } = {}, { toda
   const w = weatherWindows({ dateFrom, dateTo }, today);
   const ask = (base, daily, win, pts) => meteo(base, { daily, timezone: "auto", start_date: win.start, end_date: win.end }, pts);
   const archiveBasis = `среднее за ${ARCHIVE_YEARS} года на те же даты`;
+  const seaBasis = "по прошлому году на те же даты";
 
   // Точка за точкой: прогноз, если он есть и не пустой, иначе архив — одним запросом на всех, кому не хватило.
-  async function field(base, forecastBase, daily, key) {
+  async function field(base, forecastBase, daily, key, archive, basis) {
     const out = points.map(() => null);
     if (w.forecast) {
       const f = await ask(forecastBase, daily, w.forecast, points);
       // Прогноз моря короче прогноза воздуха (≈8 дней): неполный по дням прогноз не берём, точка идёт в архив.
       const days = Math.round((Date.parse(w.forecast.end) - Date.parse(w.forecast.start)) / DAY_MS) + 1;
-      if (!f.problem) f.list.forEach((d, i) => valuesInWindow(d, key, w.monthDays).length >= days && (out[i] = { daily: d, basis: "прогноз" }));
+      if (!f.problem) f.list.forEach((d, i) => !d.problem && valuesInWindow(d, key, w.monthDays).length >= days && (out[i] = { daily: d, basis: "прогноз" }));
     }
     const missing = out.flatMap((o, i) => (o ? [] : [i]));
     if (missing.length > 0) {
-      const a = await ask(base, daily, w.archive, missing.map((i) => points[i]));
-      missing.forEach((i, k) => (out[i] = a.problem ? { problem: a.problem } : { daily: a.list[k] ?? {}, basis: archiveBasis }));
+      const a = await ask(base, daily, archive, missing.map((i) => points[i]));
+      missing.forEach((i, k) => (out[i] = a.problem ? { problem: a.problem } : a.list[k]?.problem ? { problem: a.list[k].problem } : { daily: a.list[k] ?? {}, basis }));
     }
     return out;
   }
   const SEA = "sea_surface_temperature_max";
   const [air, sea] = await Promise.all([
-    only === "sea" ? null : field(AIR_ARCHIVE_URL, AIR_FORECAST_URL, "temperature_2m_max,precipitation_sum", "temperature_2m_max"),
-    only === "air" ? null : field(SEA_URL, SEA_URL, SEA, SEA),
+    only === "sea" ? null : field(AIR_ARCHIVE_URL, AIR_FORECAST_URL, "temperature_2m_max,precipitation_sum", "temperature_2m_max", w.archive, archiveBasis),
+    only === "air" ? null : field(SEA_URL, SEA_URL, SEA, SEA, w.seaArchive, seaBasis),
   ]);
 
   const days = Math.round((Date.parse(dateTo ?? dateFrom) - Date.parse(dateFrom)) / DAY_MS) + 1;

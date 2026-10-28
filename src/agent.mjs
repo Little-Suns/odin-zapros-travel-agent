@@ -965,7 +965,8 @@ function variantsText(variants, diff) {
   const startOf = (o) => dm(legsOf(o)[0]?.departAt);
   // Время прилёта бывает неизвестно (пояс назначения) — тогда день выезда обратно.
   const endOf = (o) => dm(legsOf(o).at(-1)?.arriveAt ?? legsOf(o).at(-1)?.departAt);
-  const dates = (v) => (startOf(v.out) && endOf(v.back) ? `${startOf(v.out)}–${endOf(v.back)} · ` : "");
+  // «30.12–02.01» читалось как даты в городе назначения — подписываем: это выезд из дома и возвращение (ревью 2026-10-28).
+  const dates = (v) => (startOf(v.out) && endOf(v.back) ? `выезд ${startOf(v.out)}, возвращение ${endOf(v.back)} · ` : "");
   const on = (o) => (startOf(o) ? ` ${startOf(o)}` : "");
   // Заголовок жирным, части поездки списком, объяснение — отдельными строками (отзыв автора 2026-10-27: в Telegram первый
   // ответ — полотно текста). **жирный** и «- » понимают и веб-чат, и бот.
@@ -1073,14 +1074,16 @@ export async function planTripTool(args, deps, sessionId = null) {
     return {
       status: "warning",
       summary: `Поездку с ценой на ${result.days.join(", ")} собрать не удалось.${checked}${kept}${rentals}`,
-      // Хоть у одного варианта жильё не проверено из-за сбоя источника — «ослабь бюджет» неправда (Telegram 2026-10-28).
-      next: result.lodgingDown
-        ? visaRun +
-          `Жильё проверить не удалось — источник не ответил: «${result.lodgingDown}». Это сбой, а не условия: не предлагай ослаблять бюджет, даты или срок. ` +
-          `Скажи, что именно не ответило, и предложи повторить через минуту${result.rentals?.length ? " или посмотреть жильё по ссылкам аренды" : ""}`
-        : visaRun +
-        "Скажи пользователю, что проверено и почему не подошло, и предложи, какое условие ослабить (даты, срок, лимит); варианты не выдумывай." +
-        (p.privateRoomOnly !== false ? " Кровати в общем номере код без согласия не берёт: если жильё не уложилось в лимит, спроси, подойдёт ли кровать в общем номере, и при согласии повтори с lodging: bed_ok. " : " ") +
+      // Жильё не проверено из-за сбоя источника — «ослабь бюджет» неправда (Telegram 2026-10-28). Если у части вариантов
+      // жильё загрузилось и упёрлось в условия — говорим и то и другое (ревью 2026-10-28).
+      next:
+        visaRun +
+        (result.lodgingDown && !result.lodgingPartial
+          ? `Жильё проверить не удалось — ${result.lodgingDown}. Это сбой, а не условия: не предлагай ослаблять бюджет, даты или срок. ` +
+            `Предложи повторить через минуту${result.rentals?.length ? " или посмотреть жильё по ссылкам аренды" : ""}. `
+          : (result.lodgingDown ? `Часть вариантов не проверена — ${result.lodgingDown}: скажи об этом и предложи повторить через минуту. ` : "") +
+            "Скажи пользователю, что проверено и почему не подошло, и предложи, какое условие ослабить (даты, срок, лимит); варианты не выдумывай." +
+            (result.privateRoomBlocked ? " Отдельный номер код взял по умолчанию: спроси, подойдёт ли кровать в общем номере, и при согласии повтори с lodging: bed_ok. " : " ")) +
         "«Рейсы есть, но цену снять не удалось» — так и скажи: рейсы есть, назови причину и дай ссылку на расписание и цены",
     };
   }
@@ -1422,6 +1425,11 @@ export async function findLodgingTool(args) {
   const result = await SOURCES.liveLodging({ ...(args ?? {}), privateRoomOnly: args?.privateRoomOnly !== false });
   // Ostrovok ничего не дал — ссылки на аренду, как у переезда (решение автора 2026-10-27); страну знает регион выдачи.
   const rentals = () => rentalsText(rentalLinks({ city: args?.city, countryCode: result.region?.countryCode, checkIn: args?.checkIn, nights: args?.nights, guests: args?.guests ?? 1 }));
+  // Источник не ответил — не ошибка ввода: «проверь город и даты» заставляло модель сомневаться в пользователе (ревью 2026-10-28).
+  if (result.sourceDown) {
+    // Ссылки на аренду — как у plan_trip в тот же сбой (решение автора 2026-10-27); имя источника не называем: лечь мог и сам живой сервис.
+    return { status: "error", summary: `Сервис жилья сейчас не ответил.${result.region ? rentals() : ""}`, next: "Это сбой источника, а не условия: скажи об этом и предложи повторить через минуту; условия не меняй", problem: result.problem };
+  }
   if (result.problem) {
     return { status: "error", summary: `${result.say}${result.region ? rentals() : ""}`, next: "Проверь город, дату заезда и число ночей и повтори один раз", problem: result.problem };
   }
@@ -1429,7 +1437,7 @@ export async function findLodgingTool(args) {
     return {
       status: "warning",
       summary: `Жилья по условиям нет (${result.region.name}, ${args?.checkIn} — ${result.checkOut})${result.dropped?.length ? `; отсеяно ${result.dropped.join(", ")}` : ""}.${rentals()}`,
-      next: `Предложи пользователю ослабить одно условие; варианты не выдумывай.${args?.privateRoomOnly !== false ? " Кровати в общем номере код без согласия не берёт: если жильё не уложилось в лимит, спроси, подойдёт ли кровать в общем номере, и при согласии повтори с lodging: bed_ok." : ""}`,
+      next: `Предложи пользователю ослабить одно условие; варианты не выдумывай.${args?.privateRoomOnly === undefined && !(args?.childrenAges?.length > 0) ? " Отдельный номер код взял по умолчанию: если по условиям ничего нет, спроси, подойдёт ли кровать в общем номере, и при согласии повтори с lodging: bed_ok." : ""}`,
     };
   }
   const shown = result.offers.slice(0, 6);
