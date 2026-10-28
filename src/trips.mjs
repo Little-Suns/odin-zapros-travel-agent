@@ -445,7 +445,8 @@ async function viaHubs(p, deps, { legs, days, party, returnDate, stayNights, noN
     const bare =
       p.maxTransportRub === undefined &&
       p.maxTotalRub === undefined &&
-      !(await legs({ from: start, to: end, date: fDay, component })).priced.some(
+      // Даты — вылета и прилёта: рейс через ночь, прямая с ценой могла быть на день прилёта (ревью Codex).
+      !(await Promise.all([...new Set([fDay, aDay])].map((date) => legs({ from: start, to: end, date, component })))).flatMap((r) => r.priced).some(
         (o) =>
           modeOk(o, p.transport) &&
           baggageOk(o, p.baggage) &&
@@ -652,6 +653,10 @@ export async function planTrip(p = {}, deps = SOURCES) {
 
   // Стыковки через соседние узлы (П1): в тот же список пар — дальше они соревнуются с прямыми на равных.
   pairs.push(...(await viaHubs(p, deps, { legs, days, party: (o) => forTravelers(o, travelers, childrenAges.length, childrenAges), returnDate, stayNights, noNights, direct: [...pairs], checked })));
+  // Пара с частью без цены (автобус до курорта) — только когда полностью посчитанных нет: иначе неполная сумма
+  // обошла бы честную в «самом дешёвом» (ревью Codex 2026-10-28).
+  const whole = (c) => ![...legsOf(c.out), ...legsOf(c.back)].some((o) => o?.price === null);
+  if (pairs.some(whole)) pairs.splice(0, pairs.length, ...pairs.filter(whole));
 
   // Жильё — только для кандидатов в «самый дешёвый» и «самый быстрый»: каждый поиск жилья — заход браузера.
   const cost = (c) => rub(c.out) + rub(c.back);
