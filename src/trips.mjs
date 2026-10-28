@@ -193,7 +193,7 @@ function forTravelers(o, n, children, ages = [], adults = n - children) {
     ...o,
     id: `${o.id}_x${n}`,
     title: `${o.title} — ${n} чел.`,
-    price: { ...o.price, amount: o.price.amount * n },
+    price: rub(o) === null ? o.price : { ...o.price, amount: o.price.amount * n }, // без цены — так и остаётся без цены
     priceCovers: { ...o.priceCovers, travelers: n },
     ...(party ? { sourceUrl: party } : {}),
     note: `${o.note ?? `Цена за одно место × ${n}`}${note}`,
@@ -235,6 +235,9 @@ export function explainVariant(v, other, { p = {}, checkedCount = 1, now = Date.
   const stale = [v.out, v.back].map((o) => daysOld(o?.checkedAt?.slice(0, 10), now)).filter((d) => d !== null && d >= 2);
   if (stale.length > 0) risks.push(`цена билетов из кэша ${Math.max(...stale)} дн. назад — может измениться`);
   const allLegs = [...legsOf(v.out), ...legsOf(v.back)];
+  // price: null — так Расписания отдают автобус без цены (часть стыковки до курорта).
+  const bare = allLegs.filter((o) => o?.price === null);
+  if (bare.length > 0) risks.push(`${bare.map((o) => String(o.title ?? "часть дороги").split(/[;,]/)[0]).join(", ")} — цену источник не даёт, в итог не входит: уточните у перевозчика`);
   if (allLegs.some((o) => /^Примерная цена Tutu/.test(o?.note ?? ""))) risks.push("цена поезда примерная — «от» по Tutu без привязки к дате, точная — по ссылке");
   if (allLegs.some((o) => /^Поезд и цена — как сегодня/.test(o?.note ?? ""))) risks.push("поезд по Китаю — время и цена как сегодня по trip.com, расписание на вашу дату проверьте по ссылке");
   // Стыковка через узлы (П1): доезд в сумме — это «почему»; отдельные билеты — риск.
@@ -346,21 +349,27 @@ export function chainOffer(legs, component, via) {
 }
 
 // Самая дешёвая наземная нога в окне: к рейсу — прибыть в [from, to], от рейса — отправиться в [from, to] (мс).
-async function bridge(legs, q, dates, p, { arrive, depart }) {
+// С ценой нет, а по расписанию есть (автобус Новокузнецк → Шерегеш: Расписания цену не дают) — берём ближайший к рейсу
+// без цены: в итог он не входит, это сказано в рисках (решение автора 2026-10-28). Иначе курорт за 160 км не собрать.
+// Только когда прямой дороги с ценой нет (bare): иначе цепочка без части цены выглядела бы «дешевле прямого».
+async function bridge(legs, q, dates, p, { arrive, depart, bare: allowBare = false }) {
   const found = [];
+  const bare = [];
+  const fits = (o) =>
+    o.transport !== "plane" &&
+    modeOk(o, p.transport) &&
+    (!arrive || (Date.parse(o.arriveAt) >= arrive[0] && Date.parse(o.arriveAt) <= arrive[1])) &&
+    (!depart || (Date.parse(o.departAt) >= depart[0] && Date.parse(o.departAt) <= depart[1]));
   for (const date of dates) {
-    const { priced } = await legs({ ...q, date });
-    found.push(
-      ...priced.filter(
-        (o) =>
-          o.transport !== "plane" &&
-          modeOk(o, p.transport) &&
-          (!arrive || (Date.parse(o.arriveAt) >= arrive[0] && Date.parse(o.arriveAt) <= arrive[1])) &&
-          (!depart || (Date.parse(o.departAt) >= depart[0] && Date.parse(o.departAt) <= depart[1])),
-      ),
-    );
+    const { priced, unpriced = [] } = await legs({ ...q, date });
+    found.push(...priced.filter(fits));
+    bare.push(...unpriced.filter(fits));
   }
-  return found.sort((a, b) => rub(a) - rub(b))[0] ?? null;
+  if (found.length > 0) return found.sort((a, b) => rub(a) - rub(b))[0];
+  if (!allowBare) return null;
+  // К рейсу — прибыть попозже (меньше ждать в аэропорту), после прилёта — уехать пораньше.
+  const near = arrive ? (o) => -Date.parse(o.arriveAt) : (o) => Date.parse(o.departAt);
+  return bare.sort((a, b) => near(a) - near(b))[0] ?? null;
 }
 
 // Самый дешёвый рейс на каждую пару городов: кэш билетов, без Расписаний; по 8 запросов за раз.
@@ -434,13 +443,13 @@ async function viaHubs(p, deps, { legs, days, party, returnDate, stayNights, noN
     const before = sameCity(a, start) ? 0 : CHECK_IN_MIN[kind] + (await transfer(a, flight.departureAirport, true));
     const pre = sameCity(a, start)
       ? null
-      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -before)] });
+      : await bridge(legs, { from: start, to: a, component }, [addDays(fDay, -1), fDay], p, { arrive: [hours(flight.departAt, -MAX_WAIT_MIN), hours(flight.departAt, -before)], bare: direct.length === 0 });
     if (!sameCity(a, start) && !pre) return { why: `${start} → ${a}: наземного доезда к рейсу ${flight.departAt.slice(11, 16)} ${dmy(fDay)} с ценой нет` };
     // После прилёта — только если доезд к рейсу нашёлся: иначе OSRM спрашивать незачем.
     const after = sameCity(b, end) ? 0 : AFTER_LANDING_MIN[kind] + (await transfer(b, flight.arrivalAirport, false));
     const post = sameCity(b, end)
       ? null
-      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, after), hours(flight.arriveAt, MAX_WAIT_MIN)] });
+      : await bridge(legs, { from: b, to: end, component }, [aDay, addDays(aDay, 1)], p, { depart: [hours(flight.arriveAt, after), hours(flight.arriveAt, MAX_WAIT_MIN)], bare: direct.length === 0 });
     if (!sameCity(b, end) && !post) return { why: `${b} → ${end}: наземной дороги после прилёта ${flight.arriveAt.slice(11, 16)} ${dmy(aDay)} с ценой нет` };
     const via = [pre && a, post && b].filter(Boolean);
     const offer = chainOffer([pre, flight, post].filter(Boolean).map(party), component, via);

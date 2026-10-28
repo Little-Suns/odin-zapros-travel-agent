@@ -834,10 +834,11 @@ export async function searchLodgingLiveTool(args) {
 
 // ---- инструменты задач (решение автора 2026-10-25): перебор и расчёт в коде, модели — текст и карточка ----
 
-const rubText = (n) => `${Math.round(n)} ₽`;
+// Без цены — часть стыковки по расписанию (автобус до курорта): суммы нет, так и пишем.
+const rubText = (n) => (Number.isFinite(n) ? `${Math.round(n)} ₽` : "цена — у перевозчика");
 // Жильё одной строкой с тем, по чему его сравнивают (ТЗ О3): питание, отмена, тип места.
 const lodgingText = (o, title = o.title) =>
-  `${title} — ${rubText(o.price.amount)}` +
+  `${title} — ${rubText(o.price?.amount)}` +
   `${o.allInclusive ? ", всё включено" : o.breakfast ? ", с завтраком" : ""}` +
   `${o.freeCancelBefore ? `, бесплатная отмена до ${o.freeCancelBefore.slice(8, 10)}.${o.freeCancelBefore.slice(5, 7)}.${o.freeCancelBefore.slice(0, 4)}` : o.freeCancelBefore === null ? ", без бесплатной отмены" : ""}` +
   `${o.privateRoom === false ? ", кровать в общем номере" : ""}`;
@@ -950,11 +951,11 @@ const signed = (n, fmt) => (n === 0 ? "без изменений" : `${n > 0 ? "
 // Варианты для пользователя — построчно, из тех же полей, что видит модель; длинные названия укорочены, полные — в карточке.
 function variantsText(variants, diff) {
   const dm = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : null);
-  const one1 = (o) => `${o.title.split(";")[0]} — ${rubText(o.price.amount)}`;
+  const one1 = (o) => `${o.title.split(";")[0]} — ${rubText(o.price?.amount)}`;
   // Стыковка через узлы — сумма и каждая часть по порядку; у части, что едет в другой день, — её дата.
   const leg = (o) =>
     o.legs
-      ? `${viaText(o.via)}, вместе ${rubText(o.price.amount)}: ${o.legs.map((x, i) => `${i > 0 && dm(x.departAt) !== dm(o.legs[i - 1].departAt) ? `${dm(x.departAt)}: ` : ""}${one1(x)}`).join("; затем ")}`
+      ? `${viaText(o.via)}, вместе ${rubText(o.price?.amount)}: ${o.legs.map((x, i) => `${i > 0 && dm(x.departAt) !== dm(o.legs[i - 1].departAt) ? `${dm(x.departAt)}: ` : ""}${one1(x)}`).join("; затем ")}`
       : one1(o);
   // «Отель, адрес, город — номер» → «Отель — номер»; без адреса заголовок уже «Отель — номер». Условия — как у модели.
   const stay = (l) => {
@@ -1001,7 +1002,7 @@ function rebuildText(old, v, fresh) {
     .map((k) => `${CONDITION[k] ?? k}: ${shown(old.args[k])} → ${shown(v.args[k])}`);
   // Полные названия билетов и номеров — на строку каждое; для разницы хватает первой части и даты.
   const day = (o) => o.departAt ?? o.priceCovers?.checkIn;
-  const tag = (o) => (o ? `${o.title.split(", ")[0]}${day(o) ? ` ${day(o).slice(8, 10)}.${day(o).slice(5, 7)}` : ""} — ${rubText(o.price.amount)}` : "нет");
+  const tag = (o) => (o ? `${o.title.split(", ")[0]}${day(o) ? ` ${day(o).slice(8, 10)}.${day(o).slice(5, 7)}` : ""} — ${rubText(o.price?.amount)}` : "нет");
   const parts = [["туда", "out"], ["обратно", "back"], ["жильё", "lodging"], ["доезд", "localTransport"]]
     .filter(([, k]) => tag(old[k]) !== tag(v[k]))
     .map(([name, k]) => `${name}: ${tag(old[k])} → ${tag(v[k])}`);
@@ -1255,7 +1256,7 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
   const ageAt = (birth, day) => Number(day.slice(0, 4)) - Number(birth.slice(0, 4)) - (day.slice(5, 10) < birth.slice(5, 10) ? 1 : 0);
   const buyUrl = (o) =>
     (n > 1 && typeof o.departAt === "string" ? aviasalesForParty(o.sourceUrl, 0, people.map((t) => ageAt(t.birthDate, o.departAt.slice(0, 10)))) : null) ?? o.sourceUrl;
-  const line = (label, o, extra = "") => (o ? `${label}: ${o.title} — ${rubText(o.price.amount)}${extra}. Купить: ${buyUrl(o)}` : null);
+  const line = (label, o, extra = "") => (o ? `${label}: ${o.title} — ${rubText(o.price?.amount)}${extra}. Купить: ${buyUrl(o)}` : null);
   // Ссылки на билеты — поиск на одного пассажира (формат на нескольких не проверен): цена в заказе — за всех.
   const perSeat = (o) =>
     n === 1 ? "" : /поиск на ваш состав/.test(o?.note ?? "") ? ` (ссылка — поиск на ваш состав; в заказе цена места × ${n})` : ` (ссылка — поиск на одного пассажира, в заказе цена места × ${n})`;
@@ -1357,7 +1358,7 @@ export async function planMoveTool(args, deps) {
   const r = await planMove(args ?? {}, deps);
   if (r.ask) return { status: "warning", summary: r.ask, next: "Задай этот вопрос через ask_user с allowFreeText: true и повтори plan_move", problem: r.problem };
   if (r.problem) return { status: "error", summary: r.say, next: "Скажи пользователю причину; варианты не выдумывай", problem: r.problem, ...(r.checked?.length ? { checked: r.checked } : {}) };
-  const line = (o) => `${o.title} — ${rubText(o.price.amount)}`;
+  const line = (o) => `${o.title} — ${rubText(o.price?.amount)}`;
   const budget = r.budget
     ? ` Бюджет на жильё ${r.budget.amount} ${r.budget.currency} = ${rubText(r.budget.rub)}` +
       (r.budget.currency !== "RUB" ? ` по курсу ЦБ на ${r.budget.fx.date} плюс 3% за конвертацию (${r.budget.fx.rate.toFixed(2).replace(".", ",")} ₽).` : ".")
@@ -1391,7 +1392,7 @@ export async function findTicketsTool(args, deps) {
   if (result.problem) {
     return { status: "error", summary: result.say, next: "Проверь параметры по схеме и повтори один раз", problem: result.problem };
   }
-  const line = (o) => `${o.title} — ${rubText(o.price.amount)}`;
+  const line = (o) => `${o.title} — ${rubText(o.price?.amount)}`;
   const unpriced = result.unpriced.length > 0 ? ` Без цены: ${result.unpriced.map((o) => o.title).join("; ")}.` : "";
   const checked = result.checked.length > 0 ? ` Проверено без результата: ${result.checked.join("; ")}.` : "";
   if (result.outs.length === 0) {

@@ -714,6 +714,40 @@ test("planTrip: стыковка через узлы (П1) — поезд до �
   assert.ok(plain.variants.every((v) => !v.out.legs && !v.back.legs));
 });
 
+test("planTrip: до курорта — автобус по расписанию без цены, если прямой дороги с ценой нет (Telegram 2026-10-28: Шерегеш)", async () => {
+  const plane = (id, c, from, to, dep, arr, amount) => ({ ...leg(id, c, from, to, dep, arr, amount, "только ручная кладь"), departureAirport: "DEP", arrivalAirport: "ARR" });
+  const bus = (id, c, from, to, dep, arr) => ({ ...leg(id, c, from, to, dep, arr, 0), title: `автобус ${id}, ${from} → ${to}`, transport: "bus", price: null });
+  const flights = {
+    "Екатеринбург|Новокузнецк|2027-02-01": plane("svx_noz", "transport_out", "Екатеринбург", "Новокузнецк", "2027-02-01T00:00:00+05:00", "2027-02-01T04:00:00+07:00", 7800),
+    "Новокузнецк|Екатеринбург|2027-02-08": plane("noz_svx", "transport_back", "Новокузнецк", "Екатеринбург", "2027-02-08T19:00:00+07:00", "2027-02-08T20:00:00+05:00", 7800),
+  };
+  const buses = {
+    "Новокузнецк|Шерегеш|2027-02-01": [bus("502Н", "transport_out", "Новокузнецк", "Шерегеш", "2027-02-01T06:30:00+07:00", "2027-02-01T09:30:00+07:00"), bus("506Н", "transport_out", "Новокузнецк", "Шерегеш", "2027-02-01T11:00:00+07:00", "2027-02-01T14:05:00+07:00")],
+    "Шерегеш|Новокузнецк|2027-02-08": [bus("503Н", "transport_back", "Шерегеш", "Новокузнецк", "2027-02-08T07:00:00+07:00", "2027-02-08T10:00:00+07:00"), bus("509Н", "transport_back", "Шерегеш", "Новокузнецк", "2027-02-08T12:00:00+07:00", "2027-02-08T15:00:00+07:00")],
+  };
+  const deps = {
+    liveFlights: async (q) => ({ offers: [flights[`${q.from}|${q.to}|${q.date}`]].filter(Boolean) }),
+    liveSchedule: async (q) => ({ offers: buses[`${q.from}|${q.to}|${q.date}`] ?? [] }),
+    liveLodging: async (q) => ({ offers: [{ id: `h_${q.checkIn}`, component: "lodging", title: "Отель", privateRoom: true, price: { amount: 3000 * q.nights, currency: "RUB" }, priceCovers: { checkIn: q.checkIn, checkOut: addDaysT(q.checkIn, q.nights) }, live: true }] }),
+    findCity: async (name) => ({ coordinates: name === "Екатеринбург" ? { lat: 56.84, lon: 60.6 } : { lat: 52.96, lon: 87.98 } }),
+    airportCitiesNear: async () => ({ cities: [{ name: "Новокузнецк", countryCode: "RU", km: 120 }] }),
+    airportCoordinates: async () => null,
+    liveTaxi: async () => ({ say: "нет тарифа" }),
+  };
+  const r = await planTrip({ from: "Екатеринбург", to: "Шерегеш", dateFrom: "2027-02-01", stayNights: 7 }, deps);
+  const v = r.variants[0];
+  assert.ok(v, "поездка собрана, а не «наземной дороги с ценой нет»");
+  assert.deepEqual(v.out.legs.map((l) => l.id), ["svx_noz", "502Н"], "после прилёта — ближайший автобус");
+  assert.deepEqual(v.back.legs.map((l) => l.id), ["509Н", "noz_svx"], "к рейсу — самый поздний, что успевает");
+  assert.equal(v.out.price.amount + v.back.price.amount, 7800 * 2, "автобус без цены в сумму не входит");
+  assert.match(v.risks.join("; "), /автобус 502Н, автобус 509Н — цену источник не даёт, в итог не входит/);
+  // Прямая дорога с ценой есть — цепочку без части цены не собираем: она выглядела бы дешевле прямой.
+  flights["Екатеринбург|Шерегеш|2027-02-01"] = plane("direct_out", "transport_out", "Екатеринбург", "Шерегеш", "2027-02-01T10:00:00+05:00", "2027-02-01T15:00:00+07:00", 20000);
+  flights["Шерегеш|Екатеринбург|2027-02-08"] = plane("direct_back", "transport_back", "Шерегеш", "Екатеринбург", "2027-02-08T10:00:00+07:00", "2027-02-08T11:00:00+05:00", 20000);
+  const withDirect = await planTrip({ from: "Екатеринбург", to: "Шерегеш", dateFrom: "2027-02-01", stayNights: 7 }, deps);
+  assert.ok(withDirect.variants.every((x) => !(x.out.legs ?? []).some((l) => l.price === null)));
+});
+
 test("planTrip: жильё не нашлось ни у одного варианта — ссылки на аренду с датами той части (решение автора 2026-10-27)", async () => {
   const { deps } = fakeSources();
   const env = process.env.RENTALS;
