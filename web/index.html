@@ -10,7 +10,7 @@
   /* Токены темы — по главной Ostrovok (веха 16, задача автора 2026-10-26: страница выглядит как их UI, чтобы чат
      легко встраивался): салатовая шапка #ACEF81, синий #0E41D2, текст #2D3137, приглушённый #868686, рамки #E5E5E5,
      скругления 16 px, шрифт PT Root UI — значения сняты со страницы ostrovok.ru 2026-10-26. Янтарь — только печать
-     проверки цены. Тёмной темы у Ostrovok нет — у нас тоже: страница должна выглядеть как их. */
+     проверки цены. Тёмная тема — с 2026-10-29 (решение автора), токены ниже. */
   :root{
     --hero:#acef81;
     --paper:#ffffff; --surface:#ffffff; --surface-2:#f4f5f7;
@@ -26,10 +26,34 @@
        фиксированный порядок из проверенной палитры dataviz, не наши хексы: слот всегда
        значит одну и ту же категорию, чтобы цвет не пришлось перечитывать каждый раз. */
     --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100;
+    --ink-strong:#000; --ok-bg:#dff3e6; --ok-ink:#1f6b42; --info-bg:#e3ebff; --glass:rgba(255,255,255,.5);
     --radius:16px; --radius-sm:12px;
     --font-ui:"PT Root UI Web","PT Root UI",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --font-mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
   }
+  /* Тёмная тема (решение автора 2026-10-29: «добавить тёмную тему»): по настройке системы, переключатель в шапке её
+     переопределяет. Синий светлее — на тёмном фоне #0e41d2 не читается. */
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+    --hero:#22361b; --paper:#15181d; --surface:#1d2127; --surface-2:#262b32;
+    --ink:#e8eaed; --ink-dim:#a7acb3; --ink-strong:#f4f5f6;
+    --line:#2f353d; --line-strong:#3b424b;
+    --accent:#6f95ff; --accent-ink:#0b1020;
+    --stamp:#e8b980; --stamp-bg:#3a2d1c;
+    --ok:#62c98f; --warn:#e2ad55; --danger:#f19494; --danger-bg:#3b2222;
+    --ok-bg:#1d3a2a; --ok-ink:#8fe0b1; --info-bg:#22305a; --glass:rgba(255,255,255,.08);
+    color-scheme:dark;
+  } }
+  :root[data-theme="dark"]{
+    --hero:#22361b; --paper:#15181d; --surface:#1d2127; --surface-2:#262b32;
+    --ink:#e8eaed; --ink-dim:#a7acb3; --ink-strong:#f4f5f6;
+    --line:#2f353d; --line-strong:#3b424b;
+    --accent:#6f95ff; --accent-ink:#0b1020;
+    --stamp:#e8b980; --stamp-bg:#3a2d1c;
+    --ok:#62c98f; --warn:#e2ad55; --danger:#f19494; --danger-bg:#3b2222;
+    --ok-bg:#1d3a2a; --ok-ink:#8fe0b1; --info-bg:#22305a; --glass:rgba(255,255,255,.08);
+    color-scheme:dark;
+  }
+  :root[data-theme="light"]{color-scheme:light;}
   *{box-sizing:border-box;}
   html,body{height:100%;}
   /* Визуально скрытый, но доступный экранным читалкам текст — для label без видимой подписи. */
@@ -61,32 +85,32 @@
   .brand span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .mode{font-size:12px; font-weight:600; letter-spacing:0; color:var(--ink-dim); border:1px solid currentColor; border-radius:999px; padding:2px 8px; white-space:nowrap;}
   .mode[hidden]{display:none;}
-  .status{background:rgba(255,255,255,.5); border-radius:999px; padding:4px 10px; color:var(--ink) !important;}
+  .status{background:var(--glass); border-radius:999px; padding:4px 10px; color:var(--ink) !important;}
   /* Заставка пустого чата — как главный блок Ostrovok: крупный заголовок и примеры запросов вкладками. */
   .hero{flex:none; background:var(--hero); padding:8px 16px 40px;}
   .hero[hidden]{display:none;}
   /* Низкий экран (телефон боком) или открытая клавиатура — заставка уступает место полю ввода (ревью 2026-10-26). */
   @media (max-height:560px){ .hero{display:none;} }
-  @media (max-height:560px){ .hero + .scroll{margin-top:0 !important;} }
+  @media (max-height:560px){ .hero + .workspace{margin-top:0 !important;} }
   /* Фокус в поле на сенсорном экране — это экранная клавиатура; на компьютере заставка с примерами остаётся. */
-  @media (pointer:coarse){ .app:has(#input:focus) .hero{display:none;} .app:has(#input:focus) .scroll{margin-top:0;} }
+  @media (pointer:coarse){ .app:has(#input:focus) .hero{display:none;} .app:has(#input:focus) .workspace{margin-top:0;} }
   .hero-in{max-width:720px; margin:0 auto;}
-  .hero h1{margin:0 0 20px; font-size:clamp(32px, 7vw, 48px); line-height:1.08; font-weight:500; color:#000; letter-spacing:-.01em;}
-  .chips{display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; border-radius:var(--radius); background:rgba(255,255,255,.5);}
+  .hero h1{margin:0 0 20px; font-size:clamp(32px, 7vw, 48px); line-height:1.08; font-weight:500; color:var(--ink-strong); letter-spacing:-.01em;}
+  .chips{display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; border-radius:var(--radius); background:var(--glass);}
   .chips button{border:none; background:none; color:var(--ink); font:inherit; font-size:15px; padding:10px 14px; border-radius:14px; cursor:pointer;}
-  .chips button:hover{background:#fff; color:var(--accent);}
+  .chips button:hover{background:var(--surface); color:var(--accent);}
   .chips[hidden], .login[hidden], .who[hidden]{display:none;}
   /* Вход — в заставке, теми же полями и кнопкой, что поиск Ostrovok (решение автора 2026-10-26: чат только после входа). */
   .login{display:flex; flex-wrap:wrap; gap:8px; max-width:720px;}
-  .login input{flex:1 1 180px; min-width:0; height:56px; padding:0 16px; border-radius:var(--radius); border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit;}
+  .login input{flex:1 1 180px; min-width:0; height:56px; padding:0 16px; border-radius:var(--radius); border:1px solid var(--line); background:var(--surface); color:var(--ink); font:inherit;}
   /* Значок Caps Lock от Safari тянется на всю высоту поля, а macOS и так показывает свой под курсором */
   .login input::-webkit-caps-lock-indicator{content:none; display:none;}
   .login button{height:56px; padding:0 22px; border-radius:var(--radius); border:none; font:inherit; font-weight:500; cursor:pointer;}
   .login .primary{background:var(--accent); color:var(--accent-ink);}
-  .login .secondary{background:rgba(255,255,255,.6); color:var(--ink);}
+  .login .secondary{background:var(--glass); color:var(--ink);}
   .login-error{flex-basis:100%; margin:0; min-height:1.4em; color:var(--danger); font-size:14px;}
   .who{display:flex; align-items:center; gap:8px; font-size:14px;}
-  .who button{border:none; background:rgba(255,255,255,.5); border-radius:999px; padding:4px 10px; font:inherit; font-size:13px; cursor:pointer; color:var(--ink);}
+  .who button{border:none; background:var(--glass); border-radius:999px; padding:4px 10px; font:inherit; font-size:13px; cursor:pointer; color:var(--ink);}
   .status{display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--ink-dim); flex:none;}
   .status .dot{width:8px; height:8px; border-radius:50%; background:var(--ink-dim); flex:none;}
   .status[data-state="online"] .dot{background:var(--ok);}
@@ -121,7 +145,7 @@
   /* Белая «простыня» поверх салатовой шапки, как у Ostrovok: скругление сверху и заход на шапку. */
   .scroll{flex:1; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
     background:var(--paper); border-radius:24px 24px 0 0; position:relative;}
-  .hero:not([hidden]) + .scroll{margin-top:-24px;} /* заход на шапку — только под заставкой, иначе режет знак */
+  .hero:not([hidden]) + .workspace{margin-top:-24px;} /* заход на шапку — только под заставкой, иначе режет знак */
 
   .thread{
     max-width:720px; margin:0 auto; padding:16px; padding-bottom:28px;
@@ -315,15 +339,129 @@
   }
   @media (max-width:480px){ #send .send-text{display:none;} #send{padding:0 18px;} }
   #send:disabled{opacity:.4; cursor:default;}
+
+  /* --- Поездка (2026-10-29): боковая панель, вкладки, карточки вариантов, окна варианта и проверки. Данные — trip и order
+     события done; всё посчитано сервером, здесь только показ. --- */
+  .workspace{flex:1; min-height:0; display:flex; background:var(--paper); border-radius:24px 24px 0 0; overflow:hidden; position:relative;}
+  .workspace .scroll{border-radius:0;}
+  .main{flex:1; min-width:0; display:flex; flex-direction:column;}
+  .side{width:268px; flex:none; overflow-y:auto; padding:20px 16px; border-right:1px solid var(--line); display:flex; flex-direction:column; gap:16px;}
+  .side[hidden]{display:none;}
+  .side h2{margin:0; font-size:20px; line-height:1.2; font-weight:600; overflow-wrap:anywhere;}
+  .facts-side{display:flex; flex-direction:column; gap:6px; font-size:14px; color:var(--ink-dim);}
+  .tabs{display:flex; flex-direction:column; gap:2px; padding:4px; border-radius:var(--radius); background:var(--surface-2);}
+  .tabs button{display:flex; align-items:center; justify-content:space-between; gap:8px; border:none; background:none; font:inherit; font-size:15px; color:var(--ink); padding:10px 12px; border-radius:12px; cursor:pointer; text-align:left;}
+  .tabs button[aria-selected="true"]{background:var(--surface); color:var(--accent); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.06);}
+  .tabs .count{font-size:12px; background:var(--accent); color:var(--accent-ink); border-radius:999px; padding:0 7px;}
+  .steps{list-style:none; margin:0; padding:12px 0 0; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:10px; font-size:14px; color:var(--ink-dim);}
+  .steps li{display:flex; gap:10px; align-items:flex-start;}
+  .steps .n{width:22px; height:22px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:12px; background:var(--surface-2);}
+  .steps .done .n{background:var(--ok-bg); color:var(--ok);}
+  .steps .now{color:var(--accent); font-weight:600;}
+  .steps .now .n{background:var(--accent); color:var(--accent-ink);}
+  .pane{flex:1; overflow-y:auto; padding:20px 16px 28px;}
+  .pane[hidden], .scroll[hidden]{display:none;}
+  .pane-in{max-width:960px; margin:0 auto; display:flex; flex-direction:column; gap:16px;}
+  .pane h2{margin:0; font-size:24px; font-weight:600;}
+  .pane-in p, .dlg-body p{margin:0;}
+  .muted{color:var(--ink-dim);} .small{font-size:13px;}
+  .badge{display:inline-block; font-size:12px; border-radius:999px; padding:2px 8px; margin-right:4px; white-space:nowrap;}
+  .badge.ok{background:var(--ok-bg); color:var(--ok-ink);} .badge.info{background:var(--info-bg); color:var(--accent);}
+  .trip-cards{display:flex; flex-direction:column; gap:10px; width:100%;}
+  .vrow{display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:8px;}
+  .vcard{display:flex; gap:10px; text-align:left; border:1px solid var(--line); background:var(--surface); border-radius:var(--radius-sm); padding:12px; font:inherit; color:var(--ink); cursor:pointer;}
+  .vcard:hover{border-color:var(--accent);}
+  .vnum{width:24px; height:24px; flex:none; border-radius:8px; background:var(--surface-2); display:grid; place-items:center; font-size:13px; font-weight:600;}
+  .vbody{display:flex; flex-direction:column; gap:4px; min-width:0;}
+  .vbody > span:not(.badge){overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .vprice{color:var(--accent); font-weight:700;}
+  .vprice.big{font-size:22px;}
+  .link-btn{align-self:flex-start; border:none; background:var(--surface-2); color:var(--accent); font:inherit; font-size:14px; padding:8px 14px; border-radius:12px; cursor:pointer;}
+  .compare{display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px;}
+  .vfull{border:1px solid var(--line); border-radius:var(--radius); padding:16px; display:flex; flex-direction:column; gap:10px;}
+  .vfull header{display:flex; gap:10px; align-items:center;}
+  .vfull header div{display:flex; flex-direction:column;}
+  .facts{display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; font-size:14px;}
+  .facts dt{color:var(--ink-dim);} .facts dd{margin:0; overflow-wrap:anywhere;}
+  .sec h4{margin:0 0 4px; font-size:14px;}
+  .bullets{margin:0; padding-left:18px; font-size:14px;} .bullets li{margin:2px 0;}
+  .actions{display:flex; flex-wrap:wrap; gap:8px; margin-top:auto;}
+  .primary, .secondary{font:inherit; font-size:15px; border-radius:12px; padding:10px 16px; cursor:pointer;}
+  .actions .primary, .dlg-foot .primary, .order-acts .primary{border:none; background:var(--accent); color:var(--accent-ink);}
+  .actions .secondary, .order-acts .secondary{border:1px solid var(--line); background:var(--surface); color:var(--ink);}
+  .primary:disabled{opacity:.45; cursor:default;}
+  .wide{width:100%;}
+  .fold{border-top:1px solid var(--line); padding:10px 0;}
+  .fold summary{cursor:pointer; font-weight:600; font-size:14.5px;}
+  .fold > :not(summary){margin-top:10px;}
+  .timeline{list-style:none; margin:0; padding:0 0 0 18px; border-left:2px solid var(--line); display:flex; flex-direction:column; gap:10px;}
+  .timeline li{position:relative; display:flex; flex-direction:column;}
+  .timeline li::before{content:""; position:absolute; left:-24px; top:6px; width:10px; height:10px; border-radius:50%; background:var(--accent);}
+  .checks{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px;}
+  .checks li{display:flex; gap:10px;} .checks li div{display:flex; flex-direction:column;}
+  .checks .mark{width:20px; flex:none; font-weight:700;}
+  .checks .ok .mark{color:var(--ok);} .checks .warn .mark{color:var(--warn);}
+  .cond-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:8px;}
+  .cond{background:var(--surface-2); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:2px; overflow-wrap:anywhere;}
+  .hist{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:12px; font-size:14px;}
+  .hist s{color:var(--ink-dim);} .hist b{color:var(--ok);}
+  .head-row{display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;}
+  .order-acts{display:flex; flex-wrap:wrap; gap:8px;}
+  /* Окна — встроенный <dialog>: фокус, Esc и фон браузер даёт сам. */
+  .dlg-box{border:none; border-radius:20px; padding:0; background:var(--paper); width:min(760px, calc(100vw - 32px)); max-height:calc(100dvh - 48px); color:var(--ink);}
+  .dlg-box::backdrop{background:rgba(20,24,30,.45);}
+  .dlg{display:flex; flex-direction:column; max-height:calc(100dvh - 48px);}
+  .dlg-head{display:flex; justify-content:space-between; align-items:center; gap:12px; padding:18px 20px; border-bottom:1px solid var(--line);}
+  .dlg-head h3{margin:0; font-size:20px;}
+  .dlg-x{border:none; background:var(--surface-2); width:36px; height:36px; border-radius:10px; font-size:20px; cursor:pointer; flex:none;}
+  .dlg-body{overflow-y:auto; padding:16px 20px; display:flex; flex-direction:column; gap:12px;}
+  .dlg-foot{padding:14px 20px; border-top:1px solid var(--line);}
+  .co{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  .co h4{margin:0 0 4px;}
+  .co-sum{background:var(--surface-2); border-radius:var(--radius); padding:16px; display:flex; flex-direction:column; gap:10px;}
+  .sum{display:grid; grid-template-columns:1fr auto; gap:6px 12px; margin:0; font-size:14.5px;} .sum dd{margin:0; text-align:right;}
+  .total{display:flex; justify-content:space-between; background:var(--info-bg); color:var(--accent); border-radius:10px; padding:8px 10px;}
+  .before{color:var(--warn); font-size:14px;}
+  .warn-text{color:var(--warn);}
+  .agree{display:flex; gap:10px; align-items:flex-start; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:14px; cursor:pointer;}
+  .agree input{margin-top:3px; width:18px; height:18px; flex:none;}
+  /* Кнопки ответа — с подсказкой второй строкой («На выходные» / «2–3 дня с дорогой»); даты — встроенный календарь. */
+  .option-btn small{display:block; font-size:12px; opacity:.75;}
+  .datepick{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px;}
+  .datepick[hidden]{display:none;}
+  .datepick input{font:inherit; font-size:15px; padding:8px 10px; border:1px solid var(--line); border-radius:10px;}
+  /* Истории направлений на главной — нажатие подставляет запрос в поле, как примеры. Фото нет: только цвет. */
+  .stories{display:flex; gap:10px; overflow-x:auto; padding:4px 2px 12px; margin-bottom:8px; scroll-snap-type:x mandatory;}
+  .stories[hidden]{display:none;}
+  .story{flex:none; width:104px; height:132px; border-radius:18px; border:3px solid #fff; outline:2px solid var(--accent); outline-offset:-1px; padding:10px; display:flex; align-items:flex-end; font:inherit; font-size:14px; font-weight:600; color:#fff; text-align:left; cursor:pointer; scroll-snap-align:start;
+    background:linear-gradient(160deg, hsl(var(--h) 60% 55%), hsl(calc(var(--h) + 40) 55% 32%)); text-shadow:0 1px 2px rgba(0,0,0,.35);}
+  .story:hover{transform:translateY(-2px);}
+  /* Аккаунт, тема и статус — одной группой справа: раньше аккаунт вставал посередине шапки. */
+  .top-right{display:flex; align-items:center; gap:8px; min-width:0;}
+  .theme-btn{width:36px; height:36px; flex:none; border:none; border-radius:999px; background:var(--glass); color:var(--ink); font-size:17px; cursor:pointer;}
+  @media (max-width:480px){ .top-right .status-text{display:none;} }
+  @media (max-width:860px){
+    .workspace{flex-direction:column;}
+    .side{width:auto; border-right:none; border-bottom:1px solid var(--line); padding:12px 16px; gap:8px; flex-direction:row; flex-wrap:wrap; align-items:center; overflow:visible;}
+    .side h2{font-size:16px; flex:1 1 100%;}
+    .facts-side{flex-direction:row; flex-wrap:wrap; gap:4px 12px; font-size:13px;}
+    .tabs{flex-direction:row; flex:1 1 100%; overflow-x:auto;}
+    .tabs button{padding:8px 10px; font-size:14px; white-space:nowrap;}
+    .steps{display:none;}
+    .co{grid-template-columns:1fr;}
+  }
 </style>
 </head>
 <body>
 <div class="app">
   <header class="topbar">
     <div class="brand"><span>О!дин запрос</span><em class="mode" id="mode" hidden></em></div>
-    <div class="who" id="who" hidden><span id="whoName"></span><button type="button" id="logout">Выйти</button></div>
-    <div class="status" id="status" data-state="connecting">
-      <span class="dot"></span><span class="status-text">подключение…</span>
+    <div class="top-right">
+      <div class="who" id="who" hidden><span id="whoName"></span><button type="button" id="logout">Выйти</button></div>
+      <button type="button" class="theme-btn" id="themeBtn" aria-label="Тёмная тема" title="Тёмная тема"></button>
+      <div class="status" id="status" data-state="connecting">
+        <span class="dot"></span><span class="status-text">подключение…</span>
+      </div>
     </div>
   </header>
 
@@ -344,6 +482,7 @@
         <button type="button" class="secondary" id="register">Создать аккаунт</button>
         <p class="login-error" id="loginError" role="alert"></p>
       </form>
+      <div class="stories" id="stories" role="group" aria-label="Куда поехать" hidden></div>
       <div class="chips" id="chips" role="group" aria-label="Примеры запросов" hidden>
         <button type="button" data-example="Хочу к тёплому морю в декабре на неделю, вылет из Москвы">К морю</button>
         <button type="button" data-example="Из Москвы в Казань на выходные вдвоём, поездом">На выходные</button>
@@ -352,12 +491,18 @@
     </div>
   </section>
 
+  <div class="workspace" id="workspace">
+  <aside class="side" id="side" hidden aria-label="Поездка"></aside>
+  <div class="main">
   <div class="scroll" id="scroll">
     <div class="thread" id="thread">
       <p class="empty" id="emptyHint">Опишите поездку одним сообщением — города, даты, что важно.
         Агент найдёт варианты и покажет пакет с ценой и ссылкой на проверку каждой части.</p>
     </div>
   </div>
+  <div class="pane" id="paneVariants" role="tabpanel" hidden></div>
+  <div class="pane" id="paneConditions" role="tabpanel" hidden></div>
+  <div class="pane" id="paneOrder" role="tabpanel" hidden></div>
 
   <div class="composer-wrap">
     <form class="composer" id="composer">
@@ -371,7 +516,11 @@
       </button>
     </form>
   </div>
+  </div>
+  </div>
 </div>
+<dialog class="dlg-box" id="variantDlg" aria-label="Вариант поездки"></dialog>
+<dialog class="dlg-box" id="checkoutDlg" aria-label="Проверка поездки"></dialog>
 
 <script type="module">
 /*
@@ -402,6 +551,25 @@ const inputEl = document.getElementById('input');
 const sendEl = document.getElementById('send');
 
 const MAX_RECONNECT_ATTEMPTS = 6;
+
+// Тема: по умолчанию — как в системе; кнопка в шапке переключает и запоминает выбор в этом браузере.
+const themeBtn = document.getElementById('themeBtn');
+const darkNow = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+function paintThemeBtn(){
+  const dark = darkNow();
+  themeBtn.textContent = dark ? '☀' : '☾';
+  themeBtn.setAttribute('aria-label', dark ? 'Светлая тема' : 'Тёмная тема');
+  themeBtn.title = themeBtn.getAttribute('aria-label');
+}
+try{ const saved = localStorage.getItem('ozapros.theme'); if(saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved; }catch{}
+paintThemeBtn();
+themeBtn.addEventListener('click', () => {
+  const next = darkNow() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try{ localStorage.setItem('ozapros.theme', next); }catch{}
+  paintThemeBtn();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', paintThemeBtn);
 
 let turnActive = false;
 let currentTurn = null; // { trace, bubbleEl, started, autoFollow }
@@ -489,7 +657,10 @@ function appendToThread(node, forceScroll = false){
 }
 
 function addUserBubble(text){
+  tripState.lastUser = text;
+  if(tripState.tab !== 'dialog') showTab('dialog'); // ответ придёт в диалог — показываем его, а не прячем за вкладкой
   appendToThread(el('div', { class:'msg user' }, el('div', { class:'bubble', text })), true);
+  if(sideEl.hidden) renderSide();
 }
 
 function addAgentBubble(){
@@ -705,7 +876,9 @@ function renderLedgerActions(pkg){
 function renderQuestion(q, onChoose){
   const opts = el('div', { class:'options' });
   q.options.forEach(optText => {
-    const btn = el('button', { class:'option-btn', type:'button', text:optText });
+    // «На выходные — 2–3 дня с дорогой» → крупно «На выходные», подсказка второй строкой; отправляется текст целиком.
+    const m = String(optText).match(/^(.+?)\s+[—–]\s+(.+)$/) ?? String(optText).match(/^(.+?)\s*\((.+)\)$/);
+    const btn = el('button', { class:'option-btn', type:'button' }, m ? [el('span', { text:m[1] }), el('small', { text:m[2] })] : [optText]);
     btn.addEventListener('click', () => {
       Array.from(opts.children).forEach(b => b.disabled = true);
       btn.classList.add('chosen');
@@ -717,11 +890,28 @@ function renderQuestion(q, onChoose){
     });
     opts.append(btn);
   });
+  // Вопрос про даты — ещё кнопка с календарём (встроенный input type=date): ответ уходит текстом «С 07.11.2026 по 12.11.2026».
+  let pick = null;
+  if(/когда|дат[аыу]|числ|в какие дни|выезд/i.test(q.text ?? '') && !/рожд|имен|имя|фамил/i.test(q.text ?? '')){ // не даты рождения
+    const from = el('input', { type:'date', 'aria-label':'Выезд' });
+    const to = el('input', { type:'date', 'aria-label':'Обратно' });
+    const ru = (d) => d.split('-').reverse().join('.');
+    from.addEventListener('change', () => { to.min = from.value; });
+    pick = el('div', { class:'datepick', hidden:'' }, [from, el('span', { text:'—' }), to,
+      el('button', { type:'button', class:'option-btn', text:'Готово', onclick: () => {
+        if(!from.value){ from.focus(); return; }
+        if(to.value && to.value < from.value){ to.focus(); return; } // обратно раньше выезда — не отправляем
+        Array.from(opts.children).forEach(b => b.disabled = true);
+        pick.querySelectorAll('input, button').forEach(x => x.disabled = true);
+        onChoose(to.value ? `С ${ru(from.value)} по ${ru(to.value)}` : `Выезд ${ru(from.value)}`);
+      } })]);
+    opts.append(el('button', { class:'option-btn', type:'button', text:'Выбрать даты', onclick: () => { pick.hidden = false; from.focus(); } }));
+  }
   // Текст вопроса — тем же рендером, что и ответ: в вопросе с направлениями абзацы и ссылки на цену
   // (живая проверка 2026-10-26: сырые адреса Aviasales растягивали страницу вбок).
   const qtext = el('div', { class:'qtext' });
   renderMarkdown(qtext, q.text);
-  appendToThread(el('div', { class:'msg agent' }, el('div', { class:'question' }, [qtext, opts])));
+  appendToThread(el('div', { class:'msg agent' }, el('div', { class:'question' }, [qtext, opts, pick])));
 }
 
 // --- состояние соединения и хода ---
@@ -896,6 +1086,7 @@ function handleEvent(evt){
       break;
     case 'done':
       currentTurn.trace.finish();
+      if(tripState.tab !== 'dialog') showTab('dialog'); // ответ — в диалоге: пока шёл ход, могли открыть другую вкладку
       // Текст пользователю — всегда из done.reply (контракт): пути ask_user, отказа модели и
       // лимита ходов приходят без delta, пузыря ещё нет — создаём. Вопрос с вариантами
       // рисуем кнопками вместо reply, где те же варианты пронумерованы текстом.
@@ -905,7 +1096,16 @@ function handleEvent(evt){
         if(!currentTurn.bubbleEl) currentTurn.bubbleEl = addAgentBubble();
         renderMarkdown(currentTurn.bubbleEl, evt.reply ?? '');
       }
+      // «Забудь» стёр условия и заказы на сервере — с экрана уходят вкладки и карточки вариантов в ленте.
+      if(evt.forgotten){ resetTrip(); threadEl.querySelectorAll('.trip-cards').forEach((n) => n.closest('.msg')?.remove()); }
+      if(evt.trip) onTrip(evt.trip);
       if(evt.package?.breakdown?.length) renderLedger(toLedger(evt.package));
+      if(evt.order) onOrder(evt.order);
+      // Действия после покупки — в историю заказа (ранний заезд, перенос дат, напоминание): текст пишет сервер.
+      if(evt.orderNote?.text){
+        tripState.orderLog.unshift({ at:new Date(), number:evt.orderNote.number, text:String(evt.orderNote.text) });
+        if(tripState.tab === 'order') renderOrderPane();
+      }
       if(evt.question) renderQuestion(evt.question, choice => sendMessage(choice));
       setTurnActive(false);
       currentTurn = null;
@@ -913,6 +1113,287 @@ function handleEvent(evt){
     default:
       break; // неизвестный тип события — не роняем поток, просто игнорируем
   }
+}
+
+// --- поездка (2026-10-29): боковая панель, вкладки «Варианты», «Условия», «Заказ», окна варианта и проверки ---
+// Данные — поля trip и order события done (docs/backend-contract.md). Суммы, проверки и «почему» посчитал сервер;
+// здесь только показ. История условий «было → стало» копится в браузере: серверу хранить её незачем.
+const sideEl = document.getElementById('side');
+const panes = { dialog: scrollEl, variants: document.getElementById('paneVariants'), conditions: document.getElementById('paneConditions'), order: document.getElementById('paneOrder') };
+const variantDlg = document.getElementById('variantDlg');
+const checkoutDlg = document.getElementById('checkoutDlg');
+const tripState = { trip:null, order:null, orderVariant:null, history:[], orderLog:[], lastUser:'', tab:'dialog', seen:new Map() };
+for(const dlg of [variantDlg, checkoutDlg]) dlg.addEventListener('click', (e) => { if(e.target === dlg) dlg.close(); }); // клик по фону закрывает
+
+const rub = (n) => (Number.isFinite(n) ? fmtMoney(n, 'RUB') : 'цена у перевозчика');
+const dayOf = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : '');
+const timeOf = (iso) => (iso && iso.length > 10 ? iso.slice(11, 16) : '');
+const isoDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? '') ? `${dayOf(v)}.${v.slice(0, 4)}` : v); // с годом — в условиях и истории
+const hoursText = (min) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return m ? `${h} ч ${m} мин` : `${h} ч`; };
+const bullets = (items) => el('ul', { class:'bullets' }, items.map((t) => el('li', { text:t })));
+const fold = (title, body, open = false) => { const d = el('details', { class:'fold' }, [el('summary', { text:title }), body]); d.open = open; return d; };
+const sec = (title, items) => (items?.length ? el('div', { class:'sec' }, [el('h4', { text:title }), bullets(items)]) : null);
+const checksCount = (v) => `${v.checks.filter((c) => c.ok).length}/${v.checks.length}`;
+const sumOf = (list) => list.reduce((s, x) => s + (x?.priceRub ?? 0), 0);
+// Где проверить цену каждой части — ссылки сервер уже сделал партнёрскими; берём только https.
+function renderSources(v){
+  const parts = [...v.out, ...v.stays, ...v.back, v.localTransport].filter((x) => x && /^https:\/\//.test(x.sourceUrl ?? ''));
+  return el('ul', { class:'checks' }, parts.map((x) => el('li', {}, [
+    el('div', {}, [
+      el('b', { text:x.title }),
+      el('span', { class:'muted small', text:[rub(x.priceRub), x.checkedAt ? stampText(x.checkedAt, v.demo) : ''].filter(Boolean).join(' · ') }),
+      el('a', { href:x.sourceUrl, target:'_blank', rel:'noopener noreferrer', class:'small', text:'проверить сейчас ↗' }),
+    ]),
+  ])));
+}
+
+function badges(v){
+  const b = [];
+  if(/дешёв/.test(v.label)) b.push(el('span', { class:'badge ok', text:'Самый выгодный' }));
+  if(/быстр/.test(v.label)) b.push(el('span', { class:'badge info', text:`Быстрее всех · ${hoursText(v.travelMinutes)}` }));
+  if(v.demo) b.push(el('span', { class:'badge', text:'Демо' }));
+  return b;
+}
+const datesLine = (v) => `${dayOf(v.out[0]?.departAt)} — ${dayOf(v.back.at(-1)?.arriveAt)} · ${v.nights} ${plural(v.nights, ['ночь', 'ночи', 'ночей'])}` +
+  (v.travelers > 1 ? ` · ${v.travelers} ${plural(v.travelers, ['человек', 'человека', 'человек'])}` : '');
+const stayLine = (s) => `${s.title}, ${dayOf(s.checkIn)}–${dayOf(s.checkOut)}` + (s.meal.length ? `, ${s.meal.join(', ')}` : '') +
+  (s.freeCancelBefore ? `, бесплатная отмена до ${isoDay(String(s.freeCancelBefore).slice(0, 10))}` : ', без бесплатной отмены');
+const partsLine = (parts) => parts.map((x) => `${x.title}${x.departAt ? ` (${dayOf(x.departAt)} ${timeOf(x.departAt)})` : ''}`).join(' → затем ');
+
+// Вся поездка по времени: дорога туда по частям, доезд, жильё, дорога обратно — в том порядке, в каком её проживут.
+function timelineOf(v){
+  const ev = [];
+  const road = (parts, back) => parts.forEach((x, i) => {
+    ev.push({ at:x.departAt, title: i > 0 ? 'Пересадка, дальше' : back ? 'Отправление обратно' : 'Отправление туда', place:x.from, detail:`${x.title} · ${rub(x.priceRub)}` });
+    ev.push({ at:x.arriveAt, title: i < parts.length - 1 ? 'Прибытие на пересадку' : back ? 'Возвращение' : 'Прибытие', place:x.to });
+  });
+  road(v.out, false);
+  if(v.localTransport) ev.push({ title:'Доезд до жилья', detail:`${v.localTransport.title} · ${rub(v.localTransport.priceRub)}` });
+  for(const st of v.stays){
+    ev.push({ at:st.checkIn, title:'Заселение', detail:st.title, dateOnly:true });
+    ev.push({ at:st.checkOut, title:'Выезд из жилья', detail:st.title, dateOnly:true });
+  }
+  road(v.back, true);
+  return ev;
+}
+function renderTimeline(v){
+  return el('ol', { class:'timeline' }, timelineOf(v).map((e) => el('li', {}, [
+    el('b', { text:e.title }),
+    el('span', { class:'muted small', text:[e.at ? (e.dateOnly ? dayOf(e.at) : `${dayOf(e.at)} · ${timeOf(e.at)}`) : '', e.place].filter(Boolean).join(' · ') }),
+    e.detail ? el('span', { class:'small', text:e.detail }) : null,
+  ])));
+}
+function renderChecks(v){
+  return el('ul', { class:'checks' }, v.checks.map((c) => el('li', { class:c.ok ? 'ok' : 'warn' }, [
+    el('span', { class:'mark', 'aria-hidden':'true', text:c.ok ? '✓' : '!' }),
+    el('div', {}, [el('b', { text:c.title }), el('span', { class:'muted small', text:c.detail })]),
+  ])));
+}
+
+function dialogBody(dlg, title, body, footer){
+  dlg.replaceChildren(el('div', { class:'dlg' }, [
+    el('header', { class:'dlg-head' }, [el('h3', { text:title }), el('button', { type:'button', class:'dlg-x', 'aria-label':'Закрыть', text:'×', onclick: () => dlg.close() })]),
+    el('div', { class:'dlg-body' }, body),
+    footer ? el('footer', { class:'dlg-foot' }, footer) : null,
+  ]));
+  if(!dlg.open) dlg.showModal();
+}
+
+function openVariant(v){
+  dialogBody(variantDlg, `${v.city} · ${v.label}`, [
+    el('div', {}, badges(v)),
+    el('div', { class:'vprice big', text:rub(v.totalRub) }),
+    el('p', { class:'muted small', text:datesLine(v) }),
+    v.stays.length ? sec('Жильё', v.stays.map(stayLine)) : null,
+    sec('Почему подходит', v.why), sec('Чем пожертвовали', v.sacrifices), sec('Риски', v.risks), sec('Важно', v.notes),
+    fold('Вся поездка по времени', renderTimeline(v), true),
+    fold(`Проверки маршрута · ${checksCount(v)}`, renderChecks(v)),
+    fold('Источники и цены', renderSources(v)),
+  ], el('button', { type:'button', class:'primary wide', text:'Собрать эту поездку →', onclick: () => { variantDlg.close(); openCheckout(v); } }));
+}
+
+// Проверка перед оформлением: стоимость по статьям, что важно знать, галочка согласия. Оформление — имитация (так и пишем):
+// кнопка отправляет агенту обычное сообщение, а заказ оформляет book_trip — с проверкой состыковок на сервере.
+function openCheckout(v){
+  const bare = [...v.out, ...v.back].filter((x) => x.priceRub === null);
+  const rows = [['Дорога туда', sumOf(v.out)], ['Дорога обратно', sumOf(v.back)]];
+  if(v.stays.length) rows.push(['Жильё', sumOf(v.stays)]);
+  if(v.localTransport) rows.push(['Доезд до жилья', v.localTransport.priceRub]);
+  const agree = el('input', { type:'checkbox' });
+  const go = el('button', { type:'button', class:'primary wide', text:'Подтвердить поездку', disabled:'', onclick: () => {
+    checkoutDlg.close(); variantDlg.close(); showTab('dialog');
+    // Код варианта — им book_trip и выбирает: после пересборки старая карточка с тем же описанием не оформит чужой вариант.
+    sendMessage(`Оформляю вариант «${v.label}» [${v.code}]: ${v.city}, ${datesLine(v)}, ${rub(v.totalRub)}`);
+  } });
+  const departed = !(Date.parse(v.out[0]?.departAt) > Date.now());
+  agree.addEventListener('change', () => { go.disabled = departed || !agree.checked; });
+  const from = (tripState.trip?.conditions ?? []).find((c) => c.key === 'from')?.value;
+  dialogBody(checkoutDlg, 'Проверка поездки', [el('div', { class:'co' }, [
+    el('section', {}, [
+      el('h4', { text:`${from ? `${from} → ` : ''}${v.city}` }),
+      el('p', { class:'muted small', text:datesLine(v) }),
+      v.stays.length ? bullets(v.stays.map(stayLine)) : null,
+      fold('Вся поездка по времени', renderTimeline(v)),
+      fold(`Проверки маршрута · ${checksCount(v)}`, renderChecks(v)),
+      fold('Источники и цены', renderSources(v), true),
+    ]),
+    el('section', { class:'co-sum' }, [
+      el('h4', { text:'Стоимость поездки' }),
+      el('dl', { class:'sum' }, rows.flatMap(([k, n]) => [el('dt', { text:k }), el('dd', { text:rub(n) })])),
+      el('div', { class:'total' }, [el('span', { text:v.travelers > 1 ? 'Всё за компанию' : 'Итого' }), el('b', { text:rub(v.totalRub) })]),
+      bare.length ? el('p', { class:'small warn-text', text:`Без цены, в итог не входит: ${bare.map((x) => x.title).join(', ')} — уточните у перевозчика.` }) : null,
+      departed ? el('p', { class:'small warn-text', text:'Отправление уже прошло — оформить нельзя. Попросите агента пересобрать поездку на новые даты.' }) : null,
+      v.risks.length ? el('div', { class:'before' }, [el('b', { text:'Перед подтверждением' }), bullets(v.risks)]) : null,
+      el('p', { class:'muted small', text:'Оформление — имитация: оплаты нет, брони у поставщиков не создаются. Цены живые — перед покупкой проверьте по ссылкам «проверить сейчас» слева.' }),
+      el('label', { class:'agree' }, [agree, el('span', { text:'Подтверждаю состав поездки, стоимость и условия отмены.' })]),
+    ]),
+  ])], go);
+}
+
+function variantCard(v, i){
+  return el('button', { type:'button', class:'vcard', onclick: () => openVariant(v) }, [
+    el('span', { class:'vnum', text:String(i + 1) }),
+    el('span', { class:'vbody' }, [
+      el('b', { text:v.city }),
+      el('span', { class:'muted small', text:v.stays[0]?.title ?? 'без жилья' }),
+      el('span', {}, badges(v)),
+      el('span', { class:'vprice', text:rub(v.totalRub) }),
+    ]),
+  ]);
+}
+
+function showTab(name){
+  tripState.tab = name;
+  for(const [k, node] of Object.entries(panes)) node.hidden = k !== name;
+  sideEl.querySelectorAll('[role="tab"]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  ({ variants:renderVariantsPane, conditions:renderConditionsPane, order:renderOrderPane })[name]?.();
+}
+
+function renderSide(){
+  const t = tripState.trip, o = tripState.order;
+  const c = Object.fromEntries((t?.conditions ?? []).map((x) => [x.key, x.value]));
+  const facts = t ? [
+    c.dateFrom && `Когда: ${isoDay(c.dateFrom)}${c.dateTo && c.dateTo !== c.dateFrom ? `–${isoDay(c.dateTo)}` : ''}${c.stayNights ? ` · ночей ${c.stayNights}` : ''}`,
+    `Кто: ${c.guests ?? 1} взр.${c.childrenAges ? `, дети ${c.childrenAges}` : ''}`,
+    c.maxTotalRub && `Бюджет: до ${Number(c.maxTotalRub).toLocaleString('ru-RU')} ₽`,
+  ].filter(Boolean) : ['Расскажите в диалоге, куда и когда'];
+  const tab = (key, label, count) => el('button', { type:'button', role:'tab', 'data-tab':key, 'aria-selected':String(tripState.tab === key), onclick: () => showTab(key) },
+    [el('span', { text:label }), count ? el('span', { class:'count', text:String(count) }) : null]);
+  const step = (n, label, state, note) => el('li', { class:state }, [el('span', { class:'n', text:state === 'done' ? '✓' : String(n) }), el('span', {}, [label, note ? el('span', { class:'muted small', text:` · ${note}` }) : null])]);
+  sideEl.replaceChildren(
+    el('h2', { text:t ? `${c.from ?? '…'} → ${c.to ?? t.variants[0]?.city ?? 'подберём'}` : 'Планируем поездку' }),
+    el('div', { class:'facts-side' }, facts.map((f) => el('span', { text:f }))),
+    el('div', { class:'tabs', role:'tablist', 'aria-label':'Разделы поездки' }, [
+      tab('dialog', 'Диалог'), tab('variants', 'Варианты', t?.variants.length), tab('conditions', 'Условия'), o ? tab('order', 'Заказ') : null,
+    ]),
+    el('ol', { class:'steps', 'aria-label':'Шаги' }, [
+      step(1, 'Пожелания', t ? 'done' : 'now'),
+      step(2, 'Варианты', o ? 'done' : t ? 'now' : '', t && !o ? 'выберите подходящий' : ''),
+      step(3, 'Оформление', o ? 'done' : '', o ? `заказ ${o.number}` : ''),
+    ]),
+  );
+  sideEl.hidden = false;
+}
+
+function renderVariantsPane(){
+  const t = tripState.trip;
+  panes.variants.replaceChildren(el('div', { class:'pane-in' }, t ? [
+    el('h2', { text:'Варианты' }),
+    el('p', { class:'muted', text:'Сравните и соберите подходящий. Суммы, «почему» и риски считает код, а не модель.' }),
+    el('div', { class:'compare' }, t.variants.map((v, i) => el('article', { class:'vfull' }, [
+      el('header', {}, [el('span', { class:'vnum', text:String(i + 1) }), el('div', {}, [el('b', { text:v.city }), el('span', { class:'muted small', text:v.label })])]),
+      el('div', {}, badges(v)),
+      el('div', { class:'vprice big', text:rub(v.totalRub) }),
+      el('dl', { class:'facts' }, [['Даты', datesLine(v)], ['В дороге', hoursText(v.travelMinutes)], ['Жильё', v.stays.map((x) => x.title).join('; ') || '—'], ['Туда', partsLine(v.out)], ['Обратно', partsLine(v.back)]]
+        .flatMap(([k, val]) => [el('dt', { text:k }), el('dd', { text:val })])),
+      sec('Почему подходит', v.why), sec('Чем пожертвовали', v.sacrifices), sec('Риски', v.risks),
+      el('div', { class:'actions' }, [
+        el('button', { type:'button', class:'secondary', text:'Подробнее', onclick: () => openVariant(v) }),
+        el('button', { type:'button', class:'primary', text:'Собрать эту поездку', onclick: () => openCheckout(v) }),
+      ]),
+    ]))),
+  ] : [el('p', { class:'empty', text:'Вариантов пока нет — опишите поездку в диалоге.' })]));
+}
+
+function renderConditionsPane(){
+  const t = tripState.trip, h = tripState.history;
+  const change = () => { showTab('dialog'); inputEl.placeholder = 'Что поменять: даты, бюджет, состав, транспорт…'; inputEl.focus(); };
+  panes.conditions.replaceChildren(el('div', { class:'pane-in' }, t ? [
+    el('div', { class:'head-row' }, [
+      el('div', {}, [el('h2', { text:'Условия поездки' }), el('p', { class:'muted', text:'По ним агент подбирает и пересобирает варианты. Поменять — скажите в диалоге.' })]),
+      el('button', { type:'button', class:'link-btn', text:'Изменить', onclick:change }),
+    ]),
+    el('div', { class:'cond-grid' }, t.conditions.map((c) => el('div', { class:'cond' }, [el('span', { class:'muted small', text:c.label }), el('b', { text:isoDay(c.value) })]))),
+    h.length ? fold(`История изменений · ${h.length}`, el('ol', { class:'hist' }, h.map((x) => el('li', {}, [
+      el('span', { class:'muted small', text:`${x.at.toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}${x.said ? ` · «${x.said}»` : ''}` }),
+      ...x.changes.map((ch) => el('div', {}, [`${ch.label}: `, el('s', { text:isoDay(ch.from) }), ' → ', el('b', { text:isoDay(ch.to) })])),
+    ]))), true) : null,
+  ] : [el('p', { class:'empty', text:'Условий пока нет — опишите поездку в диалоге.' })]));
+}
+
+function renderOrderPane(){
+  const o = tripState.order, v = tripState.orderVariant;
+  if(!o) return;
+  const ask = (text) => { showTab('dialog'); sendMessage(text); };
+  const log = tripState.orderLog.filter((x) => x.number === o.number); // действия по прежним заказам — не этому
+  panes.order.replaceChildren(el('div', { class:'pane-in' }, [
+    el('h2', { text:`Заказ ${o.number}` }),
+    el('p', { class:'muted', text:`Оформлен — это имитация: оплаты нет, брони у поставщиков не созданы.${o.replaces ? ` Заменяет заказ ${o.replaces}.` : ''}` }),
+    el('div', { class:'vprice big', text:rub(o.totalRub) }),
+    v ? el('p', { text:`${v.city} · ${datesLine(v)}` }) : null,
+    v?.stays.length ? bullets(v.stays.map(stayLine)) : null,
+    o.warnings?.length ? el('div', { class:'before' }, [el('b', { text:'Внимание' }), bullets(o.warnings)]) : null,
+    v ? fold('Вся поездка по времени', renderTimeline(v), true) : null,
+    v ? fold(`Проверки маршрута · ${checksCount(v)}`, renderChecks(v)) : null,
+    el('h4', { text:'Что ещё сделать' }),
+    el('div', { class:'order-acts' }, [
+      ['Ранний заезд', `По заказу ${o.number}: нужен ранний заезд`],
+      ['Перенести на день позже', `По заказу ${o.number}: перенеси поездку на день позже`],
+      ['Напомнить за сутки', `По заказу ${o.number}: напомни за сутки до отправления`],
+      ['Трансфер к жилью', `По заказу ${o.number}: нужен трансфер к жилью`],
+      ['Что в заказе', `Что в заказе ${o.number}?`],
+    ].map(([label, text]) => el('button', { type:'button', class:'secondary', text:label, onclick: () => ask(text) }))),
+    log.length ? fold(`История действий по заказу · ${log.length}`, el('ol', { class:'hist' }, log.map((x) => el('li', {}, [
+      el('span', { class:'muted small', text:x.at.toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) }),
+      el('div', { text:x.text }),
+    ]))), true) : null,
+  ]));
+}
+
+function onTrip(trip){
+  if(!Array.isArray(trip?.variants) || !trip.variants.length) return;
+  const before = Object.fromEntries((tripState.trip?.conditions ?? []).map((c) => [c.key, c]));
+  const after = Object.fromEntries((trip.conditions ?? []).map((c) => [c.key, c]));
+  const changes = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((k) => before[k]?.value !== after[k]?.value)
+    .map((k) => ({ label:(after[k] ?? before[k]).label, from:before[k]?.value ?? 'не указано', to:after[k]?.value ?? 'снято' }));
+  // Первый запрос — не изменение: история начинается с первой пересборки.
+  if(tripState.trip && changes.length) tripState.history.unshift({ at:new Date(), said:tripState.lastUser, changes });
+  tripState.trip = trip;
+  for(const v of trip.variants) tripState.seen.set(v.code, v);
+  appendToThread(el('div', { class:'msg agent' }, el('div', { class:'trip-cards' }, [
+    el('div', { class:'vrow' }, trip.variants.map(variantCard)),
+    el('button', { type:'button', class:'link-btn', text:trip.variants.length > 1 ? 'Сравнить варианты →' : 'Подробнее о варианте →', onclick: () => showTab('variants') }),
+  ])));
+  renderSide();
+  if(tripState.tab !== 'dialog') showTab(tripState.tab);
+}
+
+// Новый вход в той же вкладке начинает с чистого листа: ни условий, ни вариантов, ни заказа прежнего пользователя.
+function resetTrip(){
+  Object.assign(tripState, { trip:null, order:null, orderVariant:null, history:[], orderLog:[], lastUser:'', tab:'dialog', seen:new Map() });
+  for(const dlg of [variantDlg, checkoutDlg]) if(dlg.open) dlg.close();
+  for(const [k, node] of Object.entries(panes)){ node.hidden = k !== 'dialog'; if(k !== 'dialog') node.replaceChildren(); }
+  sideEl.replaceChildren();
+  sideEl.hidden = true;
+}
+
+function onOrder(order){
+  tripState.order = order;
+  tripState.orderVariant = tripState.seen.get(order.code) ?? null; // не прошлый заказ: другой код — другой маршрут
+  tripState.orderLog.unshift({ at:new Date(), number:order.number, text:`Заказ ${order.number} оформлен на ${rub(order.totalRub)}${order.replaces ? `, заменил ${order.replaces}` : ''}` });
+  renderSide();
+  if(tripState.tab === 'order') renderOrderPane();
 }
 
 // --- живой канал: EventSource на приём, fetch на отправку (это два разных провала, не один) ---
@@ -966,7 +1447,7 @@ async function sendMessage(text){
       body: JSON.stringify({ sessionId, text: trimmed }),
     });
     // Вход истёк: переписку с экрана убираем сразу — в эту вкладку может войти другой аккаунт (ревью 2026-10-26).
-    if(res.status === 401){ setTurnActive(false); threadEl.replaceChildren(); currentTurn = null; signedOut('Сессия входа закончилась — войдите снова.'); return; }
+    if(res.status === 401){ setTurnActive(false); threadEl.replaceChildren(); currentTurn = null; resetTrip(); signedOut('Сессия входа закончилась — войдите снова.'); return; }
     if(!res.ok) throw new Error('http_' + res.status);
     // Обычно done уже пришёл по /stream. Но у потока нет буфера (контракт): если ход завершился,
     // пока EventSource переподключался, done потерян — тогда ответ берём из тела POST.
@@ -1013,6 +1494,47 @@ function demoPackage(withTaxi){
   };
 }
 
+// Варианты и заказ в форме поля trip/order — чтобы вкладки и окна было видно без сервера.
+function demoTrip(withTaxi){
+  const leg = (title, transport, from, to, departAt, arriveAt, priceRub) => ({ title, transport, from, to, departAt, arriveAt, priceRub,
+    sourceUrl:'https://www.aviasales.ru/search/LED2209SVX24091', checkedAt:'2026-10-25T16:45:00+03:00' });
+  // Даты — через год от сегодняшних сентябрьских: демо не должно показывать прошедшую поездку годной.
+  const y = new Date().getFullYear() + 1;
+  const at = (md, hm, tz) => `${y}-${md}T${hm}:00${tz}`;
+  const stay = { title:'Отель «Tea Rose» — стандартный номер', checkIn:`${y}-09-22`, checkOut:`${y}-09-24`, priceRub:6400, freeCancelBefore:`${y}-09-20`, meal:['завтрак'], privateRoom:true,
+    sourceUrl:'https://ostrovok.ru/hotel/russia/yekaterinburg/mid7818865/tea_rose_hotel/', checkedAt:'2026-10-25T16:27:00+03:00' };
+  const taxi = withTaxi ? { title:'Такси аэропорт ⇄ отель по тарифу Яндекс Такси', priceRub:1598 } : null;
+  const checks = (extra) => [
+    { title:'Отправление ещё впереди', ok:Date.parse(at('09-22', '07:10', '+03:00')) > Date.now(), detail:'время отправления сверено с текущим' },
+    { title:'Обратно — после прибытия', ok:true, detail:'обратная дорога не раньше прибытия' },
+    { title:'Жильё на все ночи', ok:true, detail:'заселение в день прибытия, выезд к отъезду' },
+    { title:'Доезд до жилья', ok:withTaxi, detail:withTaxi ? 'такси от вокзала или аэропорта посчитано' : 'доезд не посчитан — его нет в сумме' },
+    ...extra,
+    { title:'Все цены известны', ok:true, detail:'каждая часть — с ценой из источника' },
+  ];
+  return {
+    conditions:[
+      { key:'from', label:'откуда', value:'Санкт-Петербург' }, { key:'to', label:'куда', value:'Екатеринбург' },
+      { key:'dateFrom', label:'выезд', value:`${y}-09-22` }, { key:'stayNights', label:'ночей', value:'2' },
+      { key:'guests', label:'взрослых', value:'1' }, { key:'priority', label:'приоритет', value:'сначала дешевле' },
+    ],
+    variants:[
+      { code:`DEMO1${withTaxi ? 'T' : ''}`, label:'самый дешёвый', city:'Екатеринбург', totalRub:16508 + 6400 + (taxi ? 1598 : 0), travelMinutes:300, nights:2, travelers:1,
+        out:[leg('рейс SU 6271, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', at('09-22', '07:10', '+03:00'), at('09-22', '11:40', '+05:00'), 8254)],
+        back:[leg('рейс SU 6272, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', at('09-24', '19:30', '+05:00'), at('09-24', '20:00', '+03:00'), 8254)],
+        stays:[stay], localTransport:taxi,
+        why:['самый дешёвый из 3 проверенных вариантов с жильём', 'дешевле другого варианта на 2 140 ₽'], sacrifices:['дольше в дороге на 1 ч 10 мин'],
+        risks:['цена билетов из кэша 1 дн. назад — может измениться'], notes:[], checks:checks([]), demo:false },
+      { code:`DEMO2${withTaxi ? 'T' : ''}`, label:'самый быстрый', city:'Екатеринбург', totalRub:18648 + 6400 + (taxi ? 1598 : 0), travelMinutes:230, nights:2, travelers:1,
+        out:[leg('рейс U6 262, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', at('09-22', '09:05', '+03:00'), at('09-22', '13:00', '+05:00'), 9324)],
+        back:[leg('рейс U6 261, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', at('09-24', '17:15', '+05:00'), at('09-24', '17:10', '+03:00'), 9324)],
+        stays:[stay], localTransport:taxi,
+        why:['самый быстрый: в дороге 3 ч 50 мин туда и обратно', 'быстрее другого варианта на 1 ч 10 мин'], sacrifices:['дороже на 2 140 ₽'],
+        risks:['выезд обратно в 17:15 — освободить номер к 12:00'], notes:[], checks:checks([]), demo:false },
+    ],
+  };
+}
+
 // Шаг сценария — [задержка мс, событие контракта | функция]. Слова ответа — отдельные delta,
 // чтобы текст «печатался» так же, как при стриминге модели.
 const progress = (message) => ({ type:'progress', message });
@@ -1042,7 +1564,7 @@ function runDemo(){
     [1000, progress('Отель «Tea Rose» — 10 минут от центра, 2 ночи')],
     [750, progress('Считаю пакет…')],
     ...typed(reply),
-    [900, { type:'done', reply, package: demoPackage(false),
+    [900, { type:'done', reply, package: demoPackage(false), trip: demoTrip(false),
             question:{ text:'Нужен трансфер от аэропорта до отеля, или доедете сами?', options:['Такси от агента', 'Доеду сам, спасибо'] } }],
   ]);
 }
@@ -1050,6 +1572,15 @@ function runDemo(){
 function demoReply(text){
   setTurnActive(true);
   const isOption = ['Такси от агента', 'Доеду сам, спасибо'].includes(text);
+  // Кнопка «Подтвердить поездку» в окне проверки — в демо заказ оформляется сразу, как book_trip у сервера.
+  if(text.startsWith('Оформляю вариант')){
+    // Как book_trip — по коду варианта из сообщения: у вариантов с такси и без такси разные суммы.
+    const v = tripState.seen.get(text.match(/\[([A-Z0-9]+)\]/)?.[1]) ?? demoTrip(true).variants[0];
+    const reply = `Заказ OZ-DEMO42 оформлен — это имитация: оплаты нет, брони у поставщиков не созданы. Итого: ${v.totalRub} ₽.`;
+    playDemo([[400, progress('Проверяю состыковки…')], ...typed(reply),
+      [200, { type:'done', reply, order:{ number:'OZ-DEMO42', code:v.code, totalRub:v.totalRub, travelers:1, replaces:null, warnings:[] } }]]);
+    return;
+  }
   if(!isOption){
     // свободный ввод в демо не разбирается — честно говорим об этом, а не имитируем понимание
     const reply = 'Это демо с заранее записанным диалогом — свободный ввод здесь не обрабатывается. Смотрите сценарий выше или откройте страницу без ?demo, когда сервер будет запущен.';
@@ -1064,7 +1595,7 @@ function demoReply(text){
     [450, progress(withTaxi ? 'Уточняю стоимость трансфера…' : 'Отмечаю: до отеля доедете сами…')],
     [900, progress(withTaxi ? 'Такси по городскому тарифу — добавляю в пакет' : 'Пересчитываю пакет без трансфера')],
     ...typed(reply),
-    [300, { type:'done', reply, package: demoPackage(withTaxi) }],
+    [300, { type:'done', reply, package: demoPackage(withTaxi), trip: demoTrip(withTaxi) }],
   ]);
 }
 
@@ -1116,17 +1647,42 @@ fetch('/health').then((r) => r.json()).then(({ mode }) => {
   modeEl.title = mode === 'live' ? 'Билеты, поезда и отели — из живых источников' : 'Рейсы и поезда — запись кэша, отели настоящие, их цены смоделированы; только Большой Сочи';
   modeEl.hidden = false;
   if (mode !== 'live') chipsEl.querySelectorAll('[data-example]').forEach((b, i) => { if (DEMO_EXAMPLES[i]) [b.textContent, b.dataset.example] = DEMO_EXAMPLES[i]; });
+  if (mode !== 'live') renderStories(DEMO_STORIES);
 }).catch(() => {});
 const whoEl = document.getElementById('who');
+// Истории направлений (как ленты «историй»): нажатие подставляет готовый запрос в поле — даты пользователь поправит сам.
+// ponytail: без фото — только цвет; фото с лицензией (Wikimedia Commons) — решение автора, тогда фон станет картинкой.
+const storiesEl = document.getElementById('stories');
+const STORIES = [
+  ['Карелия', 'Хочу в Карелию на неделю в ноябре из Москвы вдвоём — тишина у озера, без спешки'],
+  ['Казань', 'Из Москвы в Казань на выходные вдвоём, поездом'],
+  ['Байкал', 'Иркутск и Байкал на 5 ночей в марте из Москвы'],
+  ['Шерегеш', 'Из Екатеринбурга в Шерегеш в феврале на неделю, кататься'],
+  ['Калининград', 'Калининград на 4 ночи в декабре из Петербурга, отель в центре'],
+  ['Кисловодск', 'Кисловодск на неделю в январе из Москвы, гулять в парке'],
+  ['Тёплое море', 'Хочу к тёплому морю в декабре на неделю из Москвы'],
+  ['Петербург', 'Из Москвы в Петербург на выходные вдвоём, поездом'],
+];
+const DEMO_STORIES = [
+  ['Сочи', 'Хочу в Сочи к морю на выходные вдвоём из Москвы'],
+  ['Красная Поляна', 'Красная Поляна на 4 ночи в январе из Москвы, отель с завтраком'],
+  ['Адлер', 'Адлер на неделю в ноябре из Москвы, с собакой и ребёнком 6 лет'],
+  ['Роза Хутор', 'Роза Хутор на 3 ночи в феврале из Екатеринбурга, кататься'],
+];
+function renderStories(list){
+  storiesEl.replaceChildren(...list.map(([name, example], i) =>
+    el('button', { type:'button', class:'story', 'data-example':example, style:`--h:${(i * 47 + 190) % 360}`, text:name })));
+}
+renderStories(STORIES);
 
 function signedIn(login){
   document.getElementById('whoName').textContent = login;
-  whoEl.hidden = false; loginEl.hidden = true; chipsEl.hidden = false;
+  whoEl.hidden = false; loginEl.hidden = true; chipsEl.hidden = false; storiesEl.hidden = false;
   inputEl.disabled = false; inputEl.placeholder = 'Куда и когда собираетесь?';
   connectStream();
 }
 function signedOut(note = ''){
-  whoEl.hidden = true; loginEl.hidden = false; chipsEl.hidden = true; heroEl.hidden = false;
+  whoEl.hidden = true; loginEl.hidden = false; chipsEl.hidden = true; storiesEl.hidden = true; heroEl.hidden = false;
   inputEl.disabled = true; inputEl.placeholder = 'Войдите, чтобы написать агенту';
   loginError.textContent = note;
   if(es){ es.close(); es = null; }

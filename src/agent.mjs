@@ -948,6 +948,105 @@ const CONDITION = {
 const shown = (x) => (x === undefined ? "—" : x === true ? "да" : x === false ? "нет" : Array.isArray(x) ? x.join(", ") || "—" : String(x));
 const signed = (n, fmt) => (n === 0 ? "без изменений" : `${n > 0 ? "+" : "−"}${fmt(Math.abs(n))}`);
 
+// Для интерфейса — вкладки «Варианты» и «Условия», лента поездки, окно проверки перед оформлением. Модель этого не видит:
+// всё уже есть в её тексте. Ссылки у каждой части — чтобы проверить любой вариант, а не только первый; партнёрскими их
+// делает partnered(), как и в карточке пакета.
+const rubOrNull = (o) => (o?.price?.currency === "RUB" && Number.isFinite(o.price.amount) ? Math.round(o.price.amount) : null);
+const partView = (o) => ({
+  title: String(o.title ?? "").split(";")[0],
+  transport: o.transport ?? null,
+  from: o.route?.from ?? null,
+  to: o.route?.to ?? null,
+  departAt: o.departAt ?? null,
+  arriveAt: o.arriveAt ?? null,
+  priceRub: rubOrNull(o),
+  sourceUrl: o.sourceUrl ?? null,
+  checkedAt: o.checkedAt ?? null,
+});
+// Коды питания источника — по-русски, как MEALS в services/live/live.mjs (его в образе app нет, словарь короткий).
+const MEAL_RU = { nomeal: "без питания", breakfast: "завтрак", halfboard: "полупансион", fullboard: "полный пансион", allinclusive: "всё включено", ultraallinclusive: "ультра всё включено" };
+const stayView = (l) => ({
+  title: String(l.title ?? "").split(";")[0],
+  checkIn: l.priceCovers?.checkIn ?? null,
+  checkOut: l.priceCovers?.checkOut ?? null,
+  priceRub: rubOrNull(l),
+  freeCancelBefore: l.freeCancelBefore ?? null,
+  meal: Array.isArray(l.meal) ? l.meal.map((m) => MEAL_RU[m] ?? m) : [],
+  privateRoom: l.privateRoom !== false,
+  sourceUrl: l.sourceUrl ?? null,
+  checkedAt: l.checkedAt ?? null,
+});
+
+/** Проверки маршрута по пунктам: каждая — что проверено и что вышло. Считает код, а не модель. */
+export function routeChecks(v, p = {}, now = Date.now()) {
+  const { errors, warnings } = checkConnections(v);
+  const legs = [...legsOf(v.out), ...legsOf(v.back)];
+  const stays = [v.lodging, ...(v.moreStays ?? [])].filter(Boolean);
+  const bare = legs.filter((o) => o?.price === null);
+  const hit = (re) => errors.filter((e) => re.test(e));
+  const check = (title, ok, detail) => ({ title, ok, detail });
+  const list = [
+    check("Отправление ещё впереди", Date.parse(v.out?.departAt) > now, "время отправления сверено с текущим"),
+    check("Обратно — после прибытия", Date.parse(v.back?.departAt) > Date.parse(v.out?.arriveAt), "обратная дорога не раньше прибытия"),
+  ];
+  if (legs.length > 2) {
+    const short = hit(/пересадка/);
+    list.push(check("Пересадки не короче часа", short.length === 0, short.join("; ") || "между частями стыковки — не меньше часа"));
+  }
+  if (stays.length > 0) {
+    const nights = hit(/жиль|заселение|ночь|ночи/);
+    list.push(check("Жильё на все ночи", nights.length === 0, nights.join("; ") || "заселение в день прибытия, выезд к отъезду"));
+    list.push(check("Доезд до жилья", Boolean(v.localTransport), v.localTransport ? "такси от вокзала или аэропорта посчитано" : "доезд не посчитан — его нет в сумме"));
+  }
+  if ((v.travelers ?? 1) > 1) {
+    const all = legs.every((o) => (o.priceCovers?.travelers ?? 1) >= v.travelers);
+    list.push(check(`Билеты на всех: ${v.travelers}`, all, all ? "цена дороги — за всех путешественников" : "часть дороги посчитана не на всех"));
+  }
+  if (p.maxTotalRub !== undefined) list.push(check("В общем лимите", v.totalRub <= p.maxTotalRub, `${rubText(v.totalRub)} при лимите ${rubText(p.maxTotalRub)}`));
+  if (p.maxTransportRub !== undefined) {
+    const road = legs.reduce((s, o) => s + (rubOrNull(o) ?? 0), 0);
+    list.push(check("Дорога в лимите", road <= p.maxTransportRub, `${rubText(road)} при лимите ${rubText(p.maxTransportRub)}`));
+  }
+  list.push(check("Все цены известны", bare.length === 0, bare.length ? `без цены: ${bare.map((o) => partView(o).title).join(", ")}` : "каждая часть — с ценой из источника"));
+  if (warnings.length > 0) list.push(check("Предупреждения", false, warnings.join("; ")));
+  return list;
+}
+
+// Значения перечислений — по-русски: во вкладке «Условия» служебное cheapest читалось как ошибка.
+const VALUE = {
+  cheapest: "сначала дешевле", fastest: "сначала быстрее", plane: "самолёт", train: "поезд", bus: "автобус", hand: "ручная кладь",
+  checked: "с багажом", beach: "пляж", history: "история", climbing: "скалы", business: "командировка", other: "другое",
+};
+const ru = (x) => (Array.isArray(x) ? x.map((y) => VALUE[y] ?? y) : VALUE[x] ?? x);
+
+/** Варианты plan_trip и условия запроса — для интерфейса. */
+export function tripView(variants, p = {}, now = Date.now()) {
+  return {
+    conditions: Object.entries(CONDITION)
+      .filter(([k]) => p[k] !== undefined && !(Array.isArray(p[k]) && p[k].length === 0))
+      .map(([key, label]) => ({ key, label, value: shown(ru(p[key])) })),
+    variants: variants.map((v) => ({
+      code: v.code,
+      label: v.label,
+      city: v.city,
+      totalRub: Math.round(v.totalRub),
+      travelMinutes: v.travelMinutes,
+      nights: v.nights,
+      travelers: v.travelers ?? 1,
+      out: legsOf(v.out).map(partView),
+      back: legsOf(v.back).map(partView),
+      stays: [v.lodging, ...(v.moreStays ?? [])].filter(Boolean).map(stayView),
+      localTransport: v.localTransport ? { title: v.localTransport.title, priceRub: rubOrNull(v.localTransport), sourceUrl: v.localTransport.sourceUrl ?? null } : null,
+      why: v.why ?? [],
+      sacrifices: v.sacrifices ?? [],
+      risks: v.risks ?? [],
+      notes: v.notes ?? [],
+      checks: routeChecks(v, p, now),
+      demo: [...legsOf(v.out), ...legsOf(v.back), v.lodging].some((o) => o?.demo),
+    })),
+  };
+}
+
 // Варианты для пользователя — построчно, из тех же полей, что видит модель; длинные названия укорочены, полные — в карточке.
 function variantsText(variants, diff) {
   const dm = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : null);
@@ -1125,6 +1224,7 @@ export async function planTripTool(args, deps, sessionId = null) {
     package: packageOf([...legsOf(first.out), ...legsOf(first.back), first.lodging, ...(first.moreStays ?? []), first.localTransport, first.dayPlan]),
     // Слежение за ценой (решение автора 2026-10-27): те же условия раз в сутки собираются заново и сравниваются по итогу.
     watch: { args: p, label: first.label, totalRub: first.totalRub, departAt: first.out.departAt },
+    trip: tripView(result.variants, p),
   };
 }
 
@@ -1281,7 +1381,14 @@ export function bookTripTool(args, { today = new Date().toISOString().slice(0, 1
   trips.set(`order:${v.code}`, { number, code: v.code, sessionId, travelers: people, totalRub: v.totalRub, text, requests: [], variant: v });
   trips.set(`ordernum:${number}`, v.code);
   if (replaced) trips.set(`order:${replaced.code}`, { ...replaced, replacedBy: number });
-  return { status: "ok", summary: `Заказ ${number} оформлен (имитация) на ${rubText(v.totalRub)}`, next: "Ход завершён", final: text };
+  return {
+    status: "ok",
+    summary: `Заказ ${number} оформлен (имитация) на ${rubText(v.totalRub)}`,
+    next: "Ход завершён",
+    final: text,
+    // Для вкладки «Заказ»: какой вариант оформлен; имён и дат рождения в интерфейс не отдаём — они в тексте ответа.
+    order: { number, code: v.code, totalRub: Math.round(v.totalRub), travelers: people.length, replaces: replaced?.number ?? null, warnings },
+  };
 }
 
 const ruDayTime = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)} в ${iso.slice(11, 16)}`;
@@ -1305,7 +1412,8 @@ export async function manageOrderTool(args, deps, sessionId = null) {
   const finish = (text, request) => {
     if (request) trips.set(`order:${o.code}`, { ...o, requests: [...(o.requests ?? []), request] });
     const final = [head, text].filter(Boolean).join("\n\n");
-    return { status: "ok", summary: final, next: "Ход завершён", final };
+    // Для истории действий во вкладке «Заказ» — что сделано и с каким заказом.
+    return { status: "ok", summary: final, next: "Ход завершён", final, orderNote: { number: o.number, action, text: final } };
   };
   const hotel = v.lodging?.title.split(", ")[0];
   switch (action) {
@@ -2433,7 +2541,9 @@ export async function partnered(out, sources = SOURCES) {
   const parts = [...(pkg?.breakdown ?? []), ...(pkg?.reference ?? [])];
   const q = typeof out.question === "object" && out.question ? out.question.text : out.question;
   const urls = new Set([...String(out.reply ?? "").matchAll(PARTNER_URL), ...String(q ?? "").matchAll(PARTNER_URL)].map((m) => m[0].replace(/[.,;:!?]+$/, ""))); // точка в конце предложения — не часть адреса
-  for (const b of parts) if (typeof b.sourceUrl === "string" && new RegExp(PARTNER_URL.source).test(b.sourceUrl)) urls.add(b.sourceUrl);
+  // Части вариантов для вкладок веб-чата — те же ссылки «проверить», что в карточке.
+  const tripParts = (out.trip?.variants ?? []).flatMap((v) => [...v.out, ...v.back, ...v.stays, v.localTransport].filter(Boolean));
+  for (const b of [...parts, ...tripParts]) if (typeof b.sourceUrl === "string" && new RegExp(PARTNER_URL.source).test(b.sourceUrl)) urls.add(b.sourceUrl);
   if (urls.size === 0) return out;
   const { links = {} } = (await sources.partnerLinks([...urls]).catch(() => null)) ?? {};
   if (Object.keys(links).length === 0) return out;
@@ -2446,6 +2556,14 @@ export async function partnered(out, sources = SOURCES) {
     reply: swap(out.reply),
     ...(out.question ? { question: typeof out.question === "object" ? { ...out.question, text: swap(out.question.text) } : swap(out.question) } : {}),
     ...(pkg ? { package: { ...pkg, breakdown: (pkg.breakdown ?? []).map(card), reference: (pkg.reference ?? []).map(card) } } : {}),
+    ...(out.trip
+      ? {
+          trip: {
+            ...out.trip,
+            variants: out.trip.variants.map((v) => ({ ...v, out: v.out.map(card), back: v.back.map(card), stays: v.stays.map(card), localTransport: v.localTransport && card(v.localTransport) })),
+          },
+        }
+      : {}),
   };
 }
 
@@ -2737,6 +2855,9 @@ export async function runTurn({
 
   let lastPackage = null;
   let lastWatch = null;
+  let lastTrip = null;
+  let lastOrder = null;
+  let lastOrderNote = null;
   let finalReply = null;
   // Текст, который код ставит над ответом модели (блок «Было → стало» пересборки): пересказывая, модель его урезала.
   let lead = null;
@@ -2745,7 +2866,8 @@ export async function runTurn({
   const remembered = (out) => (forgotten ? { ...out, forgotten: true } : out);
   // Ссылки брендов в ответе и карточке — партнёрскими (решение автора 2026-10-27); внутри агента адреса остаются как есть.
   const finish = async (out) => {
-    let shown = await partnered(out);
+    // Варианты и заказ — в ответ до обёртки ссылок: у частей вариантов ссылки тоже партнёрские.
+    let shown = await partnered({ ...out, ...(lastTrip ? { trip: lastTrip } : {}), ...(lastOrder ? { order: lastOrder } : {}), ...(lastOrderNote ? { orderNote: lastOrderNote } : {}) });
     // Снимок пакета для ссылки попутчикам, файла календаря и слежения за ценой (решение автора 2026-10-27). Без имён и дат
     // рождения: в пакете только части, цены и ссылки. Токен — 128 бит случайности, перебором ссылку не найти.
     if (shown.package) {
@@ -2753,7 +2875,17 @@ export async function runTurn({
       trips.set(`share:${shareId}`, { package: shown.package, sessionId, watch: lastWatch, createdAt: Date.now() });
       shown = { ...shown, package: { ...shown.package, shareId, ...(lastWatch ? { watchable: true } : {}) } };
     }
-    emit({ type: "done", reply: shown.reply, ...(shown.question ? { question: shown.question } : {}), ...(shown.package ? { package: shown.package } : {}) });
+    emit({
+      type: "done",
+      reply: shown.reply,
+      ...(shown.question ? { question: shown.question } : {}),
+      ...(shown.package ? { package: shown.package } : {}),
+      ...(shown.trip ? { trip: shown.trip } : {}),
+      ...(shown.order ? { order: shown.order } : {}),
+      ...(shown.orderNote ? { orderNote: shown.orderNote } : {}),
+      // «Забудь» стёр условия и заказы — вкладки веб-чата должны забыть их тоже.
+      ...(forgotten ? { forgotten: true } : {}),
+    });
     return remembered(shown);
   };
   const memoryLine = memoryText(memory);
@@ -2871,7 +3003,10 @@ export async function runTurn({
       emit({ type: "tool", name, args, status: result.status, summary: result.summary });
 
       // Карточку пакета инструменты задач собирают сами; модели она не нужна — только раздувала бы историю.
-      const { package: card, lead: above, watch, ...forModel } = result;
+      const { package: card, lead: above, watch, trip, order, orderNote, ...forModel } = result;
+      if (trip) lastTrip = trip;
+      if (order) lastOrder = order;
+      if (orderNote) lastOrderNote = orderNote;
       if (card) {
         lastPackage = card;
         lastWatch = watch ?? null; // следить можно только за пакетом plan_trip — у других нет условий для пересборки
