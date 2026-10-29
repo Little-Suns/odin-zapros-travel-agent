@@ -2883,6 +2883,8 @@ export async function runTurn({
       ...(shown.trip ? { trip: shown.trip } : {}),
       ...(shown.order ? { order: shown.order } : {}),
       ...(shown.orderNote ? { orderNote: shown.orderNote } : {}),
+      // «Забудь» стёр условия и заказы — вкладки веб-чата должны забыть их тоже.
+      ...(forgotten ? { forgotten: true } : {}),
     });
     return remembered(shown);
   };

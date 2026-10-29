@@ -334,6 +334,7 @@ export async function processMessage(sessionId, text, runTurnImpl = runTurn, use
     ...(result.trip ? { trip: result.trip } : {}),
     ...(result.order ? { order: result.order } : {}),
     ...(result.orderNote ? { orderNote: result.orderNote } : {}),
+    ...(result.forgotten ? { forgotten: true } : {}),
   };
 }
 

@@ -265,6 +265,7 @@ data: {"type":"done","reply":"Нашёл отель Чайная роза."}
 | `trip` | последний `plan_trip` этого хода собрал варианты | `{ conditions: [{ key, label, value }], variants: [...] }`. У варианта: `code`, `label`, `city`, `totalRub`, `travelMinutes`, `nights`, `travelers`; `out` и `back` — части дороги `[{ title, transport, from, to, departAt, arriveAt, priceRub, sourceUrl, checkedAt }]` (`priceRub: null` — цену источник не даёт); `stays` — жильё `[{ title, checkIn, checkOut, priceRub, freeCancelBefore, meal, privateRoom, sourceUrl, checkedAt }]`; `localTransport`; `why`, `sacrifices`, `risks`, `notes` — строки, которые считает код; `checks` — проверки маршрута `[{ title, ok, detail }]`; `demo` |
 | `order` | `book_trip` этого хода оформил заказ | `{ number, code, totalRub, travelers, replaces, warnings }` — `code` совпадает с `code` варианта из `trip`; имён и дат рождения нет |
 | `orderNote` | `manage_order` этого хода выполнил действие | `{ number, action, text }` — для истории действий по заказу: `action` — `status`, `early_checkin`, `change_dates`, `reminder` или `transfer`, `text` — тот же ответ, что в `reply` |
+| `forgotten` | `forget_me` этого хода стёр память и заказы | `true` — канал убирает с экрана условия, варианты и заказы этого пользователя |
 
 У частей `trip` (дорога, жильё, доезд) есть `sourceUrl` и `checkedAt` — те же ссылки «проверить», что в `package`, тоже партнёрские: так проверить можно любой вариант, а не только первый. Даты и время — ISO 8601 с местным смещением.
 

@@ -1094,6 +1094,7 @@ function handleEvent(evt){
         if(!currentTurn.bubbleEl) currentTurn.bubbleEl = addAgentBubble();
         renderMarkdown(currentTurn.bubbleEl, evt.reply ?? '');
       }
+      if(evt.forgotten) resetTrip(); // «забудь» стёр заказы на сервере — и с экрана тоже
       if(evt.trip) onTrip(evt.trip);
       if(evt.package?.breakdown?.length) renderLedger(toLedger(evt.package));
       if(evt.order) onOrder(evt.order);
@@ -1513,13 +1514,13 @@ function demoTrip(withTaxi){
       { key:'guests', label:'взрослых', value:'1' }, { key:'priority', label:'приоритет', value:'сначала дешевле' },
     ],
     variants:[
-      { code:'DEMO1', label:'самый дешёвый', city:'Екатеринбург', totalRub:16508 + 6400 + (taxi ? 1598 : 0), travelMinutes:300, nights:2, travelers:1,
+      { code:`DEMO1${withTaxi ? 'T' : ''}`, label:'самый дешёвый', city:'Екатеринбург', totalRub:16508 + 6400 + (taxi ? 1598 : 0), travelMinutes:300, nights:2, travelers:1,
         out:[leg('рейс SU 6271, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', at('09-22', '07:10', '+03:00'), at('09-22', '11:40', '+05:00'), 8254)],
         back:[leg('рейс SU 6272, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', at('09-24', '19:30', '+05:00'), at('09-24', '20:00', '+03:00'), 8254)],
         stays:[stay], localTransport:taxi,
         why:['самый дешёвый из 3 проверенных вариантов с жильём', 'дешевле другого варианта на 2 140 ₽'], sacrifices:['дольше в дороге на 1 ч 10 мин'],
         risks:['цена билетов из кэша 1 дн. назад — может измениться'], notes:[], checks:checks([]), demo:false },
-      { code:'DEMO2', label:'самый быстрый', city:'Екатеринбург', totalRub:18648 + 6400 + (taxi ? 1598 : 0), travelMinutes:230, nights:2, travelers:1,
+      { code:`DEMO2${withTaxi ? 'T' : ''}`, label:'самый быстрый', city:'Екатеринбург', totalRub:18648 + 6400 + (taxi ? 1598 : 0), travelMinutes:230, nights:2, travelers:1,
         out:[leg('рейс U6 262, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', at('09-22', '09:05', '+03:00'), at('09-22', '13:00', '+05:00'), 9324)],
         back:[leg('рейс U6 261, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', at('09-24', '17:15', '+05:00'), at('09-24', '17:10', '+03:00'), 9324)],
         stays:[stay], localTransport:taxi,
@@ -1568,7 +1569,8 @@ function demoReply(text){
   const isOption = ['Такси от агента', 'Доеду сам, спасибо'].includes(text);
   // Кнопка «Подтвердить поездку» в окне проверки — в демо заказ оформляется сразу, как book_trip у сервера.
   if(text.startsWith('Оформляю вариант')){
-    const v = demoTrip(true).variants.find((x) => text.includes(`«${x.label}»`)) ?? demoTrip(true).variants[0];
+    // Как book_trip — по коду варианта из сообщения: у вариантов с такси и без такси разные суммы.
+    const v = tripState.seen.get(text.match(/\[([A-Z0-9]+)\]/)?.[1]) ?? demoTrip(true).variants[0];
     const reply = `Заказ OZ-DEMO42 оформлен — это имитация: оплаты нет, брони у поставщиков не созданы. Итого: ${v.totalRub} ₽.`;
     playDemo([[400, progress('Проверяю состыковки…')], ...typed(reply),
       [200, { type:'done', reply, order:{ number:'OZ-DEMO42', code:v.code, totalRub:v.totalRub, travelers:1, replaces:null, warnings:[] } }]]);
