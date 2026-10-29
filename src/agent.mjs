@@ -1026,12 +1026,14 @@ export async function weatherOfVariants(variants, deps) {
   const memo = new Map();
   const out = {};
   for (const v of variants) {
+    // Координаты жилья — [lon, lat] (выдача и демо) или { lon, lat }.
     const c = v.lodging?.coordinates;
+    const point = Array.isArray(c) ? { lon: Number(c[0]), lat: Number(c[1]) } : c && { lon: Number(c.lon), lat: Number(c.lat) };
     const from = v.out?.arriveAt?.slice(0, 10);
     const to = v.back?.departAt?.slice(0, 10);
-    if (!Array.isArray(c) || !from || !to) continue;
-    const key = `${c.map((x) => Number(x).toFixed(2)).join(",")}|${from}|${to}`;
-    if (!memo.has(key)) memo.set(key, deps.dailyWeather({ point: { lon: c[0], lat: c[1] }, dateFrom: from, dateTo: to }).catch(() => null));
+    if (!Number.isFinite(point?.lon) || !Number.isFinite(point?.lat) || !from || !to) continue;
+    const key = `${point.lon.toFixed(2)},${point.lat.toFixed(2)}|${from}|${to}`;
+    if (!memo.has(key)) memo.set(key, deps.dailyWeather({ point, dateFrom: from, dateTo: to }).catch(() => null));
     const w = await memo.get(key);
     if (w && !w.problem) out[v.code] = { basis: w.basis, days: w.days };
   }

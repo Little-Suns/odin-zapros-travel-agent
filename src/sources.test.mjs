@@ -541,6 +541,9 @@ test("dailyWeather: близкие даты — прогноз по дням, д
     assert.equal(far.basis, "в прошлом году в эти дни");
     assert.match(calls[1].url, /archive-api.*start_date=2026-02-01.*end_date=2026-02-02/);
     assert.equal(far.days[0].date, "2027-02-01", "даты — поездки, а не прошлого года");
+    const later = await dailyWeather({ point: { lat: 55.75, lon: 37.62 }, dateFrom: "2027-11-02", dateTo: "2027-11-03" }, { today: "2026-10-29" });
+    assert.match(calls[2].url, /start_date=2025-11-02/, "ноябрь 2026 ещё не наступил — берём 2025");
+    assert.equal(later.basis, "в эти дни 2025 года");
   } finally {
     restoreFetch();
   }

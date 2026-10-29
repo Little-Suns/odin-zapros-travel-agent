@@ -1538,3 +1538,15 @@ test("tripView и routeChecks: варианты и условия для вкл�
   const bare = routeChecks({ ...v, back: { ...v.back, price: null, transport: "bus" } }, {}, Date.parse("2098-12-01"));
   assert.equal(bare.find((c) => c.title === "Все цены известны").ok, false);
 });
+
+test("weatherOfVariants: координаты жилья массивом и объектом, одно место и даты — один запрос (2026-10-29)", async () => {
+  const { weatherOfVariants } = await import("./agent.mjs");
+  const asked = [];
+  const deps = { dailyWeather: async (q) => (asked.push(q.point), { basis: "прогноз", days: [{ date: q.dateFrom, minC: 1, maxC: 5, rainMm: 0, windKmh: 3 }] }) };
+  const v = (code, coordinates) => ({ code, lodging: { coordinates }, out: { arriveAt: "2099-01-10T09:00:00+03:00" }, back: { departAt: "2099-01-12T18:00:00+03:00" } });
+  const w = await weatherOfVariants([v("A", [37.6, 55.7]), v("B", { lon: 37.6, lat: 55.7 }), v("C", null)], deps);
+  assert.deepEqual(Object.keys(w), ["A", "B"]);
+  assert.equal(asked.length, 1, "то же место и даты — без второго запроса");
+  assert.deepEqual(await weatherOfVariants([v("A", [1, 2])], {}), {}, "без источника погоды — пусто, не ошибка");
+});
+

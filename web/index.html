@@ -1187,7 +1187,7 @@ function renderWeather(w){
     el('b', { text:Number.isFinite(d.minC) && Number.isFinite(d.maxC) ? `${t(d.minC)}…${t(d.maxC)}` : '—' }),
   ])));
   return el('div', { class:'wx' }, [
-    el('div', { class:'wx-head' }, [el('b', { text:range }), el('span', { class:'muted small', text:`${w.basis === 'прогноз' ? 'прогноз на даты поездки' : 'в прошлом году в эти дни — ориентир, не прогноз'} · дней с осадками: ${rainy} из ${w.days.length}` })]),
+    el('div', { class:'wx-head' }, [el('b', { text:range }), el('span', { class:'muted small', text:`${w.basis === 'прогноз' ? 'прогноз на даты поездки' : `${w.basis} — ориентир, не прогноз`} · дней с осадками: ${rainy} из ${w.days.length}` })]),
     fold('Погода по дням', list),
     el('span', { class:'muted small', text:'Источник: Open-Meteo' }),
   ]);

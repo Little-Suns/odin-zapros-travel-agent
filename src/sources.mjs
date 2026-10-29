@@ -606,8 +606,11 @@ export async function dailyWeather({ point, dateFrom, dateTo } = {}, { today = n
   // ponytail: не больше 31 дня — длиннее окно варианта не показывает.
   const last = end > plus(dateFrom, 30) ? plus(dateFrom, 30) : end;
   const forecast = dateFrom >= today && last <= plus(today, 15);
-  // Год назад; 29 февраля в невисокосном — 28-е.
-  const back = (d) => `${Number(d.slice(0, 4)) - 1}${d.slice(4) === "-02-29" ? "-02-28" : d.slice(4)}`;
+  // Те же даты на years лет назад — столько, чтобы архив их уже знал (он отстаёт на ~5 дней); 29 февраля — 28-е.
+  const ago = (d, n) => `${Number(d.slice(0, 4)) - n}${d.slice(4) === "-02-29" ? "-02-28" : d.slice(4)}`;
+  let years = 1;
+  while (ago(last, years) > plus(today, -6)) years += 1;
+  const back = (d) => ago(d, years);
   const r = await meteo(
     forecast ? AIR_FORECAST_URL : AIR_ARCHIVE_URL,
     { daily: "temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max", timezone: "auto", start_date: forecast ? dateFrom : back(dateFrom), end_date: forecast ? last : back(last) },
@@ -624,7 +627,8 @@ export async function dailyWeather({ point, dateFrom, dateTo } = {}, { today = n
     windKmh: at("wind_speed_10m_max", i),
   }));
   if (days.length === 0) return { problem: "Open-Meteo: пустой ответ", say: "Погоду на эти даты узнать не удалось." };
-  return { basis: forecast ? "прогноз" : "в прошлом году в эти дни", days, sourceUrl: "https://open-meteo.com/", checkedAt: new Date().toISOString() };
+  const basis = forecast ? "прогноз" : years === 1 ? "в прошлом году в эти дни" : `в эти дни ${back(dateFrom).slice(0, 4)} года`;
+  return { basis, days, sourceUrl: "https://open-meteo.com/", checkedAt: new Date().toISOString() };
 }
 
 /**
