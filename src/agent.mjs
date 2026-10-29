@@ -1019,8 +1019,35 @@ const VALUE = {
 };
 const ru = (x) => (Array.isArray(x) ? x.map((y) => VALUE[y] ?? y) : VALUE[x] ?? x);
 
-/** Варианты plan_trip и условия запроса — для интерфейса. */
-export function tripView(variants, p = {}, now = Date.now()) {
+// Погода по дням для окна варианта — по месту жилья, на дни поездки (решение автора 2026-10-29). Одинаковое место и даты —
+// один запрос; сбой погоды поездку не ломает: окно просто без неё.
+// Погода необязательна: запросы — разом, ждём не дольше WEATHER_WAIT_MS на все; не успела — окно без неё (ревью Codex).
+const WEATHER_WAIT_MS = 4_000;
+export async function weatherOfVariants(variants, deps, waitMs = WEATHER_WAIT_MS) {
+  if (typeof deps?.dailyWeather !== "function") return {};
+  const memo = new Map();
+  const out = {};
+  const asks = [];
+  for (const v of variants) {
+    // Координаты жилья — [lon, lat] (выдача и демо) или { lon, lat }.
+    const c = v.lodging?.coordinates;
+    const point = Array.isArray(c) ? { lon: Number(c[0]), lat: Number(c[1]) } : c && { lon: Number(c.lon), lat: Number(c.lat) };
+    const from = v.out?.arriveAt?.slice(0, 10);
+    const to = v.back?.departAt?.slice(0, 10);
+    if (!Number.isFinite(point?.lon) || !Number.isFinite(point?.lat) || !from || !to) continue;
+    const key = `${point.lon.toFixed(2)},${point.lat.toFixed(2)}|${from}|${to}`;
+    if (!memo.has(key)) memo.set(key, deps.dailyWeather({ point, dateFrom: from, dateTo: to }).catch(() => null));
+    asks.push(memo.get(key).then((w) => { if (w && !w.problem) out[v.code] = { basis: w.basis, days: w.days }; }));
+  }
+  if (asks.length === 0) return out;
+  let timer;
+  await Promise.race([Promise.all(asks), new Promise((done) => { timer = setTimeout(done, waitMs); })]);
+  clearTimeout(timer);
+  return { ...out }; // копия: опоздавший ответ не допишется в уже отданный результат
+}
+
+/** Варианты plan_trip и условия запроса — для интерфейса. weather — по коду варианта, из weatherOfVariants. */
+export function tripView(variants, p = {}, now = Date.now(), weather = {}) {
   return {
     conditions: Object.entries(CONDITION)
       .filter(([k]) => p[k] !== undefined && !(Array.isArray(p[k]) && p[k].length === 0))
@@ -1042,6 +1069,7 @@ export function tripView(variants, p = {}, now = Date.now()) {
       risks: v.risks ?? [],
       notes: v.notes ?? [],
       checks: routeChecks(v, p, now),
+      weather: weather[v.code] ?? null,
       demo: [...legsOf(v.out), ...legsOf(v.back), v.lodging].some((o) => o?.demo),
     })),
   };
@@ -1224,7 +1252,7 @@ export async function planTripTool(args, deps, sessionId = null) {
     package: packageOf([...legsOf(first.out), ...legsOf(first.back), first.lodging, ...(first.moreStays ?? []), first.localTransport, first.dayPlan]),
     // Слежение за ценой (решение автора 2026-10-27): те же условия раз в сутки собираются заново и сравниваются по итогу.
     watch: { args: p, label: first.label, totalRub: first.totalRub, departAt: first.out.departAt },
-    trip: tripView(result.variants, p),
+    trip: tripView(result.variants, p, Date.now(), await weatherOfVariants(result.variants, deps)),
   };
 }
 

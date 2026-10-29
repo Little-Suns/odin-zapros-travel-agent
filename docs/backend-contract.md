@@ -262,12 +262,16 @@ data: {"type":"done","reply":"Нашёл отель Чайная роза."}
 
 | Поле | Когда | Что |
 |---|---|---|
-| `trip` | последний `plan_trip` этого хода собрал варианты | `{ conditions: [{ key, label, value }], variants: [...] }`. У варианта: `code`, `label`, `city`, `totalRub`, `travelMinutes`, `nights`, `travelers`; `out` и `back` — части дороги `[{ title, transport, from, to, departAt, arriveAt, priceRub, sourceUrl, checkedAt }]` (`priceRub: null` — цену источник не даёт); `stays` — жильё `[{ title, checkIn, checkOut, priceRub, freeCancelBefore, meal, privateRoom, sourceUrl, checkedAt }]`; `localTransport`; `why`, `sacrifices`, `risks`, `notes` — строки, которые считает код; `checks` — проверки маршрута `[{ title, ok, detail }]`; `demo` |
+| `trip` | последний `plan_trip` этого хода собрал варианты | `{ conditions: [{ key, label, value }], variants: [...] }`. У варианта: `code`, `label`, `city`, `totalRub`, `travelMinutes`, `nights`, `travelers`; `out` и `back` — части дороги `[{ title, transport, from, to, departAt, arriveAt, priceRub, sourceUrl, checkedAt }]` (`priceRub: null` — цену источник не даёт); `stays` — жильё `[{ title, checkIn, checkOut, priceRub, freeCancelBefore, meal, privateRoom, sourceUrl, checkedAt }]`; `localTransport`; `why`, `sacrifices`, `risks`, `notes` — строки, которые считает код; `checks` — проверки маршрута `[{ title, ok, detail }]`; `weather` — погода по дням у жилья `{ basis, days: [{ date, minC, maxC, rainMm, windKmh }] }` (`basis` — «прогноз», «в прошлом году в эти дни» или «в эти дни ГГГГ года», если прошлогодних дат ещё нет в архиве; Open-Meteo) или `null`; `demo` |
 | `order` | `book_trip` этого хода оформил заказ | `{ number, code, totalRub, travelers, replaces, warnings }` — `code` совпадает с `code` варианта из `trip`; имён и дат рождения нет |
 | `orderNote` | `manage_order` этого хода выполнил действие | `{ number, action, text }` — для истории действий по заказу: `action` — `status`, `early_checkin`, `change_dates`, `reminder` или `transfer`, `text` — тот же ответ, что в `reply` |
 | `forgotten` | `forget_me` этого хода стёр память и заказы | `true` — канал убирает с экрана условия, варианты и заказы этого пользователя |
 
 У частей `trip` (дорога, жильё, доезд) есть `sourceUrl` и `checkedAt` — те же ссылки «проверить», что в `package`, тоже партнёрские: так проверить можно любой вариант, а не только первый. Даты и время — ISO 8601 с местным смещением.
+
+## Фото места
+
+`GET /photo?q=<название статьи ru.wikipedia>` → `200 { src, page, author, license, article }` — главное фото статьи со свободной лицензией (CC, общественное достояние, GFDL), `src` — только `https://upload.wikimedia.org/…` или `https://thumb.wikimedia.org/…`, `page` — страница файла для подписи. Нет статьи, нет фото или лицензия не свободная — `404 { error }` (окончательно, кэш сутки); Википедия не ответила — `502 { error }` без кэша; больше 6 одновременных походов в Википедию — `429`. Без входа; удачные ответы сервер помнит до перезапуска, браузер — сутки.
 
 ## Пакет: ссылка, календарь, слежение за ценой
 

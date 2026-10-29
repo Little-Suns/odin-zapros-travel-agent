@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { recheckPrice, rememberedFacts, runTurn, TASK_PROMPT, TASK_TOOLS, useTripStore } from "./agent.mjs";
 import { icsText } from "./ics.mjs";
 import { DATA_MODE } from "./trips.mjs";
+import { wikiPhoto } from "./sources.mjs";
 // Подпись времени проверки — как в боте и веб-карточке: у кэша билетов только дата, часы не выдумываем.
 import { stampText } from "./telegram.mjs";
 import { botKey, makeAuth, validLogin } from "./auth.mjs";
@@ -126,6 +127,9 @@ const deleteAccountSessionsStmt = db.prepare("DELETE FROM sessions WHERE substr(
 // ponytail: в памяти процесса, как и лимиты; при нескольких процессах — колонка в SQLite.
 // Порядок — счётчиком, а не часами: ход и «забудь» в одну миллисекунду иначе не различить.
 let tick = 0;
+// ponytail: общий потолок на сервер, а не на клиента — фото мест немного, память удачных ответов снимает повторы.
+const PHOTO_PARALLEL = 6;
+let photoInflight = 0;
 const forgottenAt = new Map(); // аккаунт → номер «забудь» в общем порядке с началами ходов
 function forgetAccountTrips(accountId) {
   forgottenAt.set(accountId, ++tick);
@@ -797,7 +801,7 @@ export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     // Против кликджекинга — страницу не встроить во фрейм; скрипты и стили встроены в index.html, внешних нет.
-    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://upload.wikimedia.org https://thumb.wikimedia.org; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     const fail = (e) => {
       // Последняя сеть: сюда дойти не должны (все внутренние сбои — данные); подробности — в журнал, не клиенту.
       console.error(`${req.method} ${url.pathname}: ${e.stack ?? e.message}`);
@@ -835,6 +839,26 @@ export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
     const share = url.pathname.match(/^\/p\/([0-9a-f]{32})(\.ics)?$/);
     if (req.method === "GET" && share) {
       handleShareRequest(res, share[1], Boolean(share[2]));
+      return;
+    }
+
+    // Фото места из Википедии для веб-чата: в Википедию ходит сервер — страница по политике безопасности ходит только к себе.
+    // Без входа, поэтому одновременно — не больше PHOTO_PARALLEL походов в Википедию; лишним — 429 (ревью Codex).
+    if (req.method === "GET" && url.pathname === "/photo") {
+      if (photoInflight >= PHOTO_PARALLEL) {
+        sendJson(res, 429, { error: { code: "too_many_requests", message: "фото сейчас загружаются — попробуйте чуть позже" } });
+        return;
+      }
+      photoInflight += 1;
+      wikiPhoto(url.searchParams.get("q"))
+        .then((r) => {
+          // Окончательный отказ — 404 и сутки в кэше браузера; временный сбой — 502 без кэша, браузер повторит.
+          if (!r.problem || r.final) res.setHeader("Cache-Control", "public, max-age=86400");
+          const { final, ...body } = r;
+          sendJson(res, r.problem ? (final ? 404 : 502) : 200, r.problem ? { error: { code: final ? "not_found" : "upstream_failed", message: r.problem } } : body);
+        })
+        .catch(fail)
+        .finally(() => { photoInflight -= 1; });
       return;
     }
 

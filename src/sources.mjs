@@ -532,6 +532,110 @@ async function meteo(base, params, points) {
   }
 }
 
+// Фото мест — из Википедии (решение автора 2026-10-29). Политика Wikimedia требует User-Agent с контактом.
+const WIKI_HEADERS = { "User-Agent": "OdinZapros/1.0 (https://odinzapros.littlesuns.ru; travel agent)", Accept: "application/json" };
+const WIKI_TIMEOUT_MS = 8_000;
+const photoMemo = new Map();
+const plainText = (html) =>
+  String(html ?? "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+
+/**
+ * Фото места для веб-чата: главное изображение статьи русской Википедии с автором и лицензией для подписи. Файл — с Wikimedia
+ * Commons или из самой Википедии; лицензию спрашиваем у хранилища файла и берём только свободную (CC, общественное
+ * достояние, GFDL) — несвободные (NonFree, «добросовестное использование») не показываем.
+ * Успех: { src, page, author, license, article }; нет фото — { problem, final? }: final — отказ не изменится (нет статьи,
+ * нет фото, несвободная лицензия), такие помнятся до перезапуска, как и удачи; сбой сети — нет.
+ */
+const WIKI_IMAGE = /^https:\/\/(?:upload|thumb)\.wikimedia\.org\//;
+const FREE_LICENSE = /^(cc[ -]|cc0|public domain|pd|gfdl|attribution|no restrictions)/i;
+export async function wikiPhoto(title, { fetchImpl = fetch } = {}) {
+  const q = String(title ?? "").trim();
+  // Не то название — не исправится: окончательный отказ (404 с кэшем), а не повторы из браузера (ревью субагента).
+  if (!/^[\p{L}\d][\p{L}\d \-().,]{0,79}$/u.test(q)) return { problem: "wikiPhoto: нужно название места до 80 символов", final: true };
+  if (photoMemo.has(q)) return photoMemo.get(q);
+  const ask = (url) => fetchImpl(url, { headers: WIKI_HEADERS, signal: AbortSignal.timeout(WIKI_TIMEOUT_MS) });
+  let got;
+  try {
+    const sum = await ask(`https://ru.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q.replace(/ /g, "_"))}`);
+    const j = sum.ok ? await sum.json() : null;
+    const image = j?.originalimage?.source ?? j?.thumbnail?.source;
+    // Хранилище и имя файла — из адреса: …/wikipedia/commons/a/ab/Файл.jpg или …/wikipedia/ru/thumb/d/db/Файл.jpg/330px-…
+    const [, repo, file] = String(image ?? "").match(/^https:\/\/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/(commons|ru)\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/) ?? [];
+    if (!sum.ok) got = { problem: `Википедия ответила ${sum.status}`, final: sum.status === 404 }; // нет статьи — не появится
+    else if (j?.type === "disambiguation" || !image) got = { problem: "у статьи нет фото", final: true };
+    else if (!file) got = { problem: "фото не из Wikimedia — лицензию не проверить", final: true };
+    else {
+      const host = repo === "commons" ? "https://commons.wikimedia.org" : "https://ru.wikipedia.org";
+      const params = new URLSearchParams({ action: "query", titles: `File:${decodeURIComponent(file)}`, prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "640", format: "json" });
+      const info = await ask(`${host}/w/api.php?${params}`);
+      const ii = info.ok ? Object.values((await info.json())?.query?.pages ?? {})[0]?.imageinfo?.[0] : null;
+      const src = ii?.thumburl ?? ii?.url;
+      const meta = ii?.extmetadata ?? {};
+      const license = plainText(meta.LicenseShortName?.value);
+      // CC BY-NC и CC BY-ND — не свободные: некоммерческие и без переработки не берём.
+      const free = FREE_LICENSE.test(license) && !/\b(NC|ND)\b|non-?commercial|no-?deriv/i.test(license) && !/^(true|1)$/i.test(String(meta.NonFree?.value ?? ""));
+      if (!WIKI_IMAGE.test(src ?? "") || !String(ii?.descriptionurl ?? "").startsWith(`${host}/`)) got = { problem: `хранилище не дало картинку${info.ok ? "" : `: ${info.status}`}` };
+      else if (!free) got = { problem: `лицензия не свободная: ${license || "не указана"}`, final: true };
+      else
+        got = {
+          src,
+          page: ii.descriptionurl,
+          author: plainText(meta.Artist?.value) || "автор не указан",
+          license,
+          article: /^https:\/\/ru\.wikipedia\.org\//.test(j?.content_urls?.desktop?.page ?? "") ? j.content_urls.desktop.page : null,
+        };
+    }
+  } catch (e) {
+    got = { problem: `Википедия: ${e?.name === "TimeoutError" ? "таймаут" : e?.message}` };
+  }
+  // Удачи и окончательные отказы («нет фото», «лицензия не свободная») помним; сбой сети — нет, он пройдёт.
+  if (!got.problem || got.final) {
+    photoMemo.set(q, got);
+    if (photoMemo.size > 1000) photoMemo.delete(photoMemo.keys().next().value); // ponytail: тысяча мест — с запасом
+  }
+  return got;
+}
+
+/**
+ * Погода по дням — для окна варианта в веб-чате (решение автора 2026-10-29). point { lat, lon }, даты YYYY-MM-DD.
+ * Ближайшие 16 дней — прогноз Open-Meteo; дальше прогноза нет — те же даты прошлого года из архива, так и подписываем.
+ * Успех: { basis, days: [{ date, minC, maxC, rainMm, windKmh }], sourceUrl, checkedAt }; неудача — { problem, say }.
+ */
+export async function dailyWeather({ point, dateFrom, dateTo } = {}, { today = new Date().toISOString().slice(0, 10) } = {}) {
+  const end = dateTo ?? dateFrom;
+  if (typeof point?.lat !== "number" || typeof point?.lon !== "number" || !isIsoDate(dateFrom) || !isIsoDate(end) || end < dateFrom) {
+    return { problem: "dailyWeather: нужны point { lat, lon } и даты YYYY-MM-DD", say: "Погоду не узнать: не заданы место или даты." };
+  }
+  const plus = (d, n) => new Date(Date.parse(d) + n * DAY_MS).toISOString().slice(0, 10);
+  // ponytail: не больше 31 дня — длиннее окно варианта не показывает.
+  const last = end > plus(dateFrom, 30) ? plus(dateFrom, 30) : end;
+  const forecast = dateFrom >= today && last <= plus(today, 15);
+  // Те же даты на years лет назад — столько, чтобы архив их уже знал (он отстаёт на ~5 дней); 29 февраля — 28-е.
+  const ago = (d, n) => `${Number(d.slice(0, 4)) - n}${d.slice(4) === "-02-29" ? "-02-28" : d.slice(4)}`;
+  let years = 1;
+  while (ago(last, years) > plus(today, -6)) years += 1;
+  const back = (d) => ago(d, years);
+  const r = await meteo(
+    forecast ? AIR_FORECAST_URL : AIR_ARCHIVE_URL,
+    { daily: "temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max", timezone: "auto", start_date: forecast ? dateFrom : back(dateFrom), end_date: forecast ? last : back(last) },
+    [point],
+  );
+  if (r.problem) return { problem: r.problem, say: "Сервис погоды сейчас не ответил." };
+  const d = r.list[0] ?? {};
+  const at = (key, i, digits = 0) => (Number.isFinite(d[key]?.[i]) ? Number(d[key][i].toFixed(digits)) : null);
+  // День поездки ↔ день ответа — по месяцу и числу, а не по порядку: в невисокосном году нет 29 февраля, берём 28-е.
+  const index = new Map((d.time ?? []).map((t, i) => [forecast ? t : t.slice(5), i]));
+  const tripDays = [];
+  for (let day = dateFrom; day <= last; day = plus(day, 1)) tripDays.push(day);
+  const days = tripDays
+    .map((date) => [date, index.get(forecast ? date : date.slice(5)) ?? (date.slice(5) === "02-29" ? index.get("02-28") : undefined)])
+    .filter(([, i]) => i !== undefined)
+    .map(([date, i]) => ({ date, minC: at("temperature_2m_min", i), maxC: at("temperature_2m_max", i), rainMm: at("precipitation_sum", i, 1), windKmh: at("wind_speed_10m_max", i) }));
+  if (days.length === 0) return { problem: "Open-Meteo: пустой ответ", say: "Погоду на эти даты узнать не удалось." };
+  const basis = forecast ? "прогноз" : years === 1 ? "в прошлом году в эти дни" : `в эти дни ${back(dateFrom).slice(0, 4)} года`;
+  return { basis, days, sourceUrl: "https://open-meteo.com/", checkedAt: new Date().toISOString() };
+}
+
 /**
  * points — [{ lat, lon }]; dateFrom..dateTo — даты YYYY-MM-DD, общие для всех точек; only — "air" или "sea", если нужно одно
  * поле (море по сотне кандидатов, воздух — по пятёрке показанных: лимит Open-Meteo — 600 точек в минуту); today — для тестов.
