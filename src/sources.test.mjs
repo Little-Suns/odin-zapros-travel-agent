@@ -589,6 +589,11 @@ test("wikiPhoto: фото статьи — только с Commons, с авто�
     assert.equal(calls.length, 2);
     assert.match((await wikiPhoto("Логотип")).problem, /лицензия не свободная/);
     assert.match((await wikiPhoto("Карелия-неоднозначно")).problem, /нет фото/);
+    answers.push(
+      summary({ type: "standard", originalimage: { source: "https://upload.wikimedia.org/wikipedia/commons/c/cd/Nc.jpg" } }),
+      okJson(200, { query: { pages: { 3: { imageinfo: [{ thumburl: "https://upload.wikimedia.org/wikipedia/commons/c/cd/Nc.jpg", descriptionurl: "https://commons.wikimedia.org/wiki/File:Nc.jpg", extmetadata: { LicenseShortName: { value: "CC BY-NC 4.0" } } }] } } } }),
+    );
+    assert.match((await wikiPhoto("Некоммерческое")).problem, /не свободная: CC BY-NC/);
   } finally {
     restoreFetch();
   }

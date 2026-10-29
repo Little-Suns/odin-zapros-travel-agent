@@ -499,7 +499,7 @@
         <p class="login-error" id="loginError" role="alert"></p>
       </form>
       <div class="stories" id="stories" role="group" aria-label="Куда поехать" hidden></div>
-      <p class="stories-credit" id="storiesCredit" hidden>Фото — Википедия и Wikimedia Commons, свободные лицензии; автор и лицензия — в подсказке у истории.</p>
+      <p class="stories-credit" id="storiesCredit" hidden></p>
       <div class="chips" id="chips" role="group" aria-label="Примеры запросов" hidden>
         <button type="button" data-example="Хочу к тёплому морю в декабре на неделю, вылет из Москвы">К морю</button>
         <button type="button" data-example="Из Москвы в Казань на выходные вдвоём, поездом">На выходные</button>
@@ -1740,7 +1740,16 @@ const DEMO_STORIES = [
   ['Роза Хутор', 'Роза Хутор на 3 ночи в феврале из Екатеринбурга, кататься', 'Роза Хутор'],
 ];
 const storiesCreditEl = document.getElementById('storiesCredit');
+// Подпись к фото историй — видимая, с автором, лицензией и ссылкой на страницу файла (так требует CC BY-SA; подсказка
+// при наведении на телефоне не видна).
+function renderStoriesCredit(credits){
+  const shown = credits.filter(Boolean);
+  storiesCreditEl.replaceChildren(...(shown.length ? ['Фото: ', ...shown.flatMap(([name, p], i) => [i ? ' · ' : '', `${name} — ${p.author}, ${p.license} (`,
+    el('a', { href:p.page, target:'_blank', rel:'noopener noreferrer', text:'файл' }), ')'])] : []));
+}
 function renderStories(list){
+  const credits = list.map(() => null);
+  renderStoriesCredit(credits);
   storiesEl.replaceChildren(...list.map(([name, example, wiki], i) => {
     const tile = el('button', { type:'button', class:'story', 'data-example':example, style:`--h:${(i * 47 + 190) % 360}`, text:name });
     // Фото — фоном поверх цвета; адрес только с wikimedia.org (CSS-строку из чужих данных иначе не собираем).
@@ -1749,6 +1758,8 @@ function renderStories(list){
       tile.style.setProperty('--photo', `url("${p.src}")`);
       tile.classList.add('has-photo');
       tile.title = `${creditText(p)} — Wikimedia`;
+      credits[i] = [name, p];
+      renderStoriesCredit(credits);
       storiesCreditEl.hidden = storiesEl.hidden;
     });
     return tile;

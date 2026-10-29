@@ -570,7 +570,8 @@ export async function wikiPhoto(title, { fetchImpl = fetch } = {}) {
       const src = ii?.thumburl ?? ii?.url;
       const meta = ii?.extmetadata ?? {};
       const license = plainText(meta.LicenseShortName?.value);
-      const free = FREE_LICENSE.test(license) && !/^(true|1)$/i.test(String(meta.NonFree?.value ?? ""));
+      // CC BY-NC и CC BY-ND — не свободные: некоммерческие и без переработки не берём.
+      const free = FREE_LICENSE.test(license) && !/\b(NC|ND)\b|non-?commercial|no-?deriv/i.test(license) && !/^(true|1)$/i.test(String(meta.NonFree?.value ?? ""));
       if (!WIKI_IMAGE.test(src ?? "") || !String(ii?.descriptionurl ?? "").startsWith(`${host}/`)) got = { problem: `хранилище не дало картинку${info.ok ? "" : `: ${info.status}`}` };
       else if (!free) got = { problem: `лицензия не свободная: ${license || "не указана"}` };
       else
