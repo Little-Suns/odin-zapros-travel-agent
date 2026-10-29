@@ -896,9 +896,11 @@ function renderQuestion(q, onChoose){
     const from = el('input', { type:'date', 'aria-label':'Выезд' });
     const to = el('input', { type:'date', 'aria-label':'Обратно' });
     const ru = (d) => d.split('-').reverse().join('.');
+    from.addEventListener('change', () => { to.min = from.value; });
     pick = el('div', { class:'datepick', hidden:'' }, [from, el('span', { text:'—' }), to,
       el('button', { type:'button', class:'option-btn', text:'Готово', onclick: () => {
         if(!from.value){ from.focus(); return; }
+        if(to.value && to.value < from.value){ to.focus(); return; } // обратно раньше выезда — не отправляем
         Array.from(opts.children).forEach(b => b.disabled = true);
         pick.querySelectorAll('input, button').forEach(x => x.disabled = true);
         onChoose(to.value ? `С ${ru(from.value)} по ${ru(to.value)}` : `Выезд ${ru(from.value)}`);
@@ -1125,7 +1127,7 @@ for(const dlg of [variantDlg, checkoutDlg]) dlg.addEventListener('click', (e) =>
 const rub = (n) => (Number.isFinite(n) ? fmtMoney(n, 'RUB') : 'цена у перевозчика');
 const dayOf = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : '');
 const timeOf = (iso) => (iso && iso.length > 10 ? iso.slice(11, 16) : '');
-const isoDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? '') ? dayOf(v) : v);
+const isoDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? '') ? `${dayOf(v)}.${v.slice(0, 4)}` : v); // с годом — в условиях и истории
 const hoursText = (min) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return m ? `${h} ч ${m} мин` : `${h} ч`; };
 const bullets = (items) => el('ul', { class:'bullets' }, items.map((t) => el('li', { text:t })));
 const fold = (title, body, open = false) => { const d = el('details', { class:'fold' }, [el('summary', { text:title }), body]); d.open = open; return d; };
@@ -1222,7 +1224,8 @@ function openCheckout(v){
     // Код варианта — им book_trip и выбирает: после пересборки старая карточка с тем же описанием не оформит чужой вариант.
     sendMessage(`Оформляю вариант «${v.label}» [${v.code}]: ${v.city}, ${datesLine(v)}, ${rub(v.totalRub)}`);
   } });
-  agree.addEventListener('change', () => { go.disabled = !agree.checked; });
+  const departed = !(Date.parse(v.out[0]?.departAt) > Date.now());
+  agree.addEventListener('change', () => { go.disabled = departed || !agree.checked; });
   const from = (tripState.trip?.conditions ?? []).find((c) => c.key === 'from')?.value;
   dialogBody(checkoutDlg, 'Проверка поездки', [el('div', { class:'co' }, [
     el('section', {}, [
@@ -1238,6 +1241,7 @@ function openCheckout(v){
       el('dl', { class:'sum' }, rows.flatMap(([k, n]) => [el('dt', { text:k }), el('dd', { text:rub(n) })])),
       el('div', { class:'total' }, [el('span', { text:v.travelers > 1 ? 'Всё за компанию' : 'Итого' }), el('b', { text:rub(v.totalRub) })]),
       bare.length ? el('p', { class:'small warn-text', text:`Без цены, в итог не входит: ${bare.map((x) => x.title).join(', ')} — уточните у перевозчика.` }) : null,
+      departed ? el('p', { class:'small warn-text', text:'Отправление уже прошло — оформить нельзя. Попросите агента пересобрать поездку на новые даты.' }) : null,
       v.risks.length ? el('div', { class:'before' }, [el('b', { text:'Перед подтверждением' }), bullets(v.risks)]) : null,
       el('p', { class:'muted small', text:'Оформление — имитация: оплаты нет, брони у поставщиков не создаются. Цены живые — перед покупкой проверьте по ссылкам «проверить сейчас» слева.' }),
       el('label', { class:'agree' }, [agree, el('span', { text:'Подтверждаю состав поездки, стоимость и условия отмены.' })]),
