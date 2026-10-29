@@ -1021,10 +1021,13 @@ const ru = (x) => (Array.isArray(x) ? x.map((y) => VALUE[y] ?? y) : VALUE[x] ?? 
 
 // Погода по дням для окна варианта — по месту жилья, на дни поездки (решение автора 2026-10-29). Одинаковое место и даты —
 // один запрос; сбой погоды поездку не ломает: окно просто без неё.
-export async function weatherOfVariants(variants, deps) {
+// Погода необязательна: запросы — разом, ждём не дольше WEATHER_WAIT_MS на все; не успела — окно без неё (ревью Codex).
+const WEATHER_WAIT_MS = 4_000;
+export async function weatherOfVariants(variants, deps, waitMs = WEATHER_WAIT_MS) {
   if (typeof deps?.dailyWeather !== "function") return {};
   const memo = new Map();
   const out = {};
+  const asks = [];
   for (const v of variants) {
     // Координаты жилья — [lon, lat] (выдача и демо) или { lon, lat }.
     const c = v.lodging?.coordinates;
@@ -1034,10 +1037,13 @@ export async function weatherOfVariants(variants, deps) {
     if (!Number.isFinite(point?.lon) || !Number.isFinite(point?.lat) || !from || !to) continue;
     const key = `${point.lon.toFixed(2)},${point.lat.toFixed(2)}|${from}|${to}`;
     if (!memo.has(key)) memo.set(key, deps.dailyWeather({ point, dateFrom: from, dateTo: to }).catch(() => null));
-    const w = await memo.get(key);
-    if (w && !w.problem) out[v.code] = { basis: w.basis, days: w.days };
+    asks.push(memo.get(key).then((w) => { if (w && !w.problem) out[v.code] = { basis: w.basis, days: w.days }; }));
   }
-  return out;
+  if (asks.length === 0) return out;
+  let timer;
+  await Promise.race([Promise.all(asks), new Promise((done) => { timer = setTimeout(done, waitMs); })]);
+  clearTimeout(timer);
+  return { ...out }; // копия: опоздавший ответ не допишется в уже отданный результат
 }
 
 /** Варианты plan_trip и условия запроса — для интерфейса. weather — по коду варианта, из weatherOfVariants. */

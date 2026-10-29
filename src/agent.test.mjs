@@ -1548,5 +1548,9 @@ test("weatherOfVariants: координаты жилья массивом и о�
   assert.deepEqual(Object.keys(w), ["A", "B"]);
   assert.equal(asked.length, 1, "то же место и даты — без второго запроса");
   assert.deepEqual(await weatherOfVariants([v("A", [1, 2])], {}), {}, "без источника погоды — пусто, не ошибка");
+  const started = Date.now();
+  const slow = await weatherOfVariants([v("A", [1, 2])], { dailyWeather: () => new Promise(() => {}) }, 50);
+  assert.deepEqual(slow, {}, "погода не ответила — поездка не ждёт");
+  assert.ok(Date.now() - started < 1000);
 });
 

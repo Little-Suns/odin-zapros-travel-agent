@@ -619,13 +619,14 @@ export async function dailyWeather({ point, dateFrom, dateTo } = {}, { today = n
   if (r.problem) return { problem: r.problem, say: "Сервис погоды сейчас не ответил." };
   const d = r.list[0] ?? {};
   const at = (key, i, digits = 0) => (Number.isFinite(d[key]?.[i]) ? Number(d[key][i].toFixed(digits)) : null);
-  const days = (d.time ?? []).map((t, i) => ({
-    date: forecast ? t : plus(dateFrom, i),
-    minC: at("temperature_2m_min", i),
-    maxC: at("temperature_2m_max", i),
-    rainMm: at("precipitation_sum", i, 1),
-    windKmh: at("wind_speed_10m_max", i),
-  }));
+  // День поездки ↔ день ответа — по месяцу и числу, а не по порядку: в невисокосном году нет 29 февраля, берём 28-е.
+  const index = new Map((d.time ?? []).map((t, i) => [forecast ? t : t.slice(5), i]));
+  const tripDays = [];
+  for (let day = dateFrom; day <= last; day = plus(day, 1)) tripDays.push(day);
+  const days = tripDays
+    .map((date) => [date, index.get(forecast ? date : date.slice(5)) ?? (date.slice(5) === "02-29" ? index.get("02-28") : undefined)])
+    .filter(([, i]) => i !== undefined)
+    .map(([date, i]) => ({ date, minC: at("temperature_2m_min", i), maxC: at("temperature_2m_max", i), rainMm: at("precipitation_sum", i, 1), windKmh: at("wind_speed_10m_max", i) }));
   if (days.length === 0) return { problem: "Open-Meteo: пустой ответ", say: "Погоду на эти даты узнать не удалось." };
   const basis = forecast ? "прогноз" : years === 1 ? "в прошлом году в эти дни" : `в эти дни ${back(dateFrom).slice(0, 4)} года`;
   return { basis, days, sourceUrl: "https://open-meteo.com/", checkedAt: new Date().toISOString() };

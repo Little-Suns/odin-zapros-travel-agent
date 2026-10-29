@@ -531,7 +531,12 @@ test("weatherFor: одна пачка на все точки; пустой пр�
 
 test("dailyWeather: близкие даты — прогноз по дням, дальние — прошлый год из архива, так и подписано (2026-10-29)", async () => {
   const { dailyWeather } = await import("./sources.mjs");
-  const calls = stubFetch(() => okJson(200, { daily: { time: ["2026-11-02", "2026-11-03"], temperature_2m_min: [1.4, -2], temperature_2m_max: [6.6, 3], precipitation_sum: [0.04, 3.27], wind_speed_10m_max: [12.2, 20] } }));
+  // Ответ — на запрошенные даты, как у Open-Meteo: дни сопоставляются по месяцу и числу.
+  const calls = stubFetch((url) => {
+    const q = new URL(url).searchParams;
+    const next = (d) => new Date(Date.parse(d) + 86400e3).toISOString().slice(0, 10);
+    return okJson(200, { daily: { time: [q.get("start_date"), next(q.get("start_date"))], temperature_2m_min: [1.4, -2], temperature_2m_max: [6.6, 3], precipitation_sum: [0.04, 3.27], wind_speed_10m_max: [12.2, 20] } });
+  });
   try {
     const near = await dailyWeather({ point: { lat: 55.75, lon: 37.62 }, dateFrom: "2026-11-02", dateTo: "2026-11-03" }, { today: "2026-10-29" });
     assert.equal(near.basis, "прогноз");
@@ -544,6 +549,14 @@ test("dailyWeather: близкие даты — прогноз по дням, д
     const later = await dailyWeather({ point: { lat: 55.75, lon: 37.62 }, dateFrom: "2027-11-02", dateTo: "2027-11-03" }, { today: "2026-10-29" });
     assert.match(calls[2].url, /start_date=2025-11-02/, "ноябрь 2026 ещё не наступил — берём 2025");
     assert.equal(later.basis, "в эти дни 2025 года");
+  } finally {
+    restoreFetch();
+  }
+  // Високосный: 28.02–01.03.2028 по архиву 2027 (без 29 февраля) — 1 марта не съезжает на 29-е.
+  stubFetch(() => okJson(200, { daily: { time: ["2027-02-28", "2027-03-01"], temperature_2m_min: [1, 3], temperature_2m_max: [2, 4], precipitation_sum: [0, 0], wind_speed_10m_max: [5, 6] } }));
+  try {
+    const leap = await dailyWeather({ point: { lat: 55.75, lon: 37.62 }, dateFrom: "2028-02-28", dateTo: "2028-03-01" }, { today: "2027-10-01" });
+    assert.deepEqual(leap.days.map((x) => [x.date, x.maxC]), [["2028-02-28", 2], ["2028-02-29", 2], ["2028-03-01", 4]]);
   } finally {
     restoreFetch();
   }
