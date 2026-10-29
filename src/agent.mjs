@@ -963,13 +963,15 @@ const partView = (o) => ({
   sourceUrl: o.sourceUrl ?? null,
   checkedAt: o.checkedAt ?? null,
 });
+// Коды питания источника — по-русски, как MEALS в services/live/live.mjs (его в образе app нет, словарь короткий).
+const MEAL_RU = { nomeal: "без питания", breakfast: "завтрак", halfboard: "полупансион", fullboard: "полный пансион", allinclusive: "всё включено", ultraallinclusive: "ультра всё включено" };
 const stayView = (l) => ({
   title: String(l.title ?? "").split(";")[0],
   checkIn: l.priceCovers?.checkIn ?? null,
   checkOut: l.priceCovers?.checkOut ?? null,
   priceRub: rubOrNull(l),
   freeCancelBefore: l.freeCancelBefore ?? null,
-  meal: Array.isArray(l.meal) ? l.meal : [],
+  meal: Array.isArray(l.meal) ? l.meal.map((m) => MEAL_RU[m] ?? m) : [],
   privateRoom: l.privateRoom !== false,
   sourceUrl: l.sourceUrl ?? null,
   checkedAt: l.checkedAt ?? null,

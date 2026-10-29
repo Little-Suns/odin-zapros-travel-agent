@@ -408,7 +408,7 @@
   .head-row{display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;}
   .order-acts{display:flex; flex-wrap:wrap; gap:8px;}
   /* Окна — встроенный <dialog>: фокус, Esc и фон браузер даёт сам. */
-  .dlg-box{border:none; border-radius:20px; padding:0; width:min(760px, calc(100vw - 32px)); max-height:calc(100dvh - 48px); color:var(--ink);}
+  .dlg-box{border:none; border-radius:20px; padding:0; background:var(--paper); width:min(760px, calc(100vw - 32px)); max-height:calc(100dvh - 48px); color:var(--ink);}
   .dlg-box::backdrop{background:rgba(20,24,30,.45);}
   .dlg{display:flex; flex-direction:column; max-height:calc(100dvh - 48px);}
   .dlg-head{display:flex; justify-content:space-between; align-items:center; gap:12px; padding:18px 20px; border-bottom:1px solid var(--line);}
@@ -1084,6 +1084,7 @@ function handleEvent(evt){
       break;
     case 'done':
       currentTurn.trace.finish();
+      if(tripState.tab !== 'dialog') showTab('dialog'); // ответ — в диалоге: пока шёл ход, могли открыть другую вкладку
       // Текст пользователю — всегда из done.reply (контракт): пути ask_user, отказа модели и
       // лимита ходов приходят без delta, пузыря ещё нет — создаём. Вопрос с вариантами
       // рисуем кнопками вместо reply, где те же варианты пронумерованы текстом.
