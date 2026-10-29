@@ -1410,7 +1410,8 @@ export async function manageOrderTool(args, deps, sessionId = null) {
   const finish = (text, request) => {
     if (request) trips.set(`order:${o.code}`, { ...o, requests: [...(o.requests ?? []), request] });
     const final = [head, text].filter(Boolean).join("\n\n");
-    return { status: "ok", summary: final, next: "Ход завершён", final };
+    // Для истории действий во вкладке «Заказ» — что сделано и с каким заказом.
+    return { status: "ok", summary: final, next: "Ход завершён", final, orderNote: { number: o.number, action, text: final } };
   };
   const hotel = v.lodging?.title.split(", ")[0];
   switch (action) {
@@ -2854,6 +2855,7 @@ export async function runTurn({
   let lastWatch = null;
   let lastTrip = null;
   let lastOrder = null;
+  let lastOrderNote = null;
   let finalReply = null;
   // Текст, который код ставит над ответом модели (блок «Было → стало» пересборки): пересказывая, модель его урезала.
   let lead = null;
@@ -2863,7 +2865,7 @@ export async function runTurn({
   // Ссылки брендов в ответе и карточке — партнёрскими (решение автора 2026-10-27); внутри агента адреса остаются как есть.
   const finish = async (out) => {
     // Варианты и заказ — в ответ до обёртки ссылок: у частей вариантов ссылки тоже партнёрские.
-    let shown = await partnered({ ...out, ...(lastTrip ? { trip: lastTrip } : {}), ...(lastOrder ? { order: lastOrder } : {}) });
+    let shown = await partnered({ ...out, ...(lastTrip ? { trip: lastTrip } : {}), ...(lastOrder ? { order: lastOrder } : {}), ...(lastOrderNote ? { orderNote: lastOrderNote } : {}) });
     // Снимок пакета для ссылки попутчикам, файла календаря и слежения за ценой (решение автора 2026-10-27). Без имён и дат
     // рождения: в пакете только части, цены и ссылки. Токен — 128 бит случайности, перебором ссылку не найти.
     if (shown.package) {
@@ -2878,6 +2880,7 @@ export async function runTurn({
       ...(shown.package ? { package: shown.package } : {}),
       ...(shown.trip ? { trip: shown.trip } : {}),
       ...(shown.order ? { order: shown.order } : {}),
+      ...(shown.orderNote ? { orderNote: shown.orderNote } : {}),
     });
     return remembered(shown);
   };
@@ -2996,9 +2999,10 @@ export async function runTurn({
       emit({ type: "tool", name, args, status: result.status, summary: result.summary });
 
       // Карточку пакета инструменты задач собирают сами; модели она не нужна — только раздувала бы историю.
-      const { package: card, lead: above, watch, trip, order, ...forModel } = result;
+      const { package: card, lead: above, watch, trip, order, orderNote, ...forModel } = result;
       if (trip) lastTrip = trip;
       if (order) lastOrder = order;
+      if (orderNote) lastOrderNote = orderNote;
       if (card) {
         lastPackage = card;
         lastWatch = watch ?? null; // следить можно только за пакетом plan_trip — у других нет условий для пересборки

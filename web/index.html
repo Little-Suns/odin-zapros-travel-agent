@@ -1075,11 +1075,6 @@ function handleEvent(evt){
       break;
     case 'tool':
       currentTurn.trace.addLine(formatToolLine(evt));
-      // Действия после покупки — в историю заказа: сводку пишет сервер (ранний заезд, перенос дат, напоминание).
-      if(evt.name === 'manage_order' && evt.status === 'ok' && evt.summary && tripState.order){
-        tripState.orderLog.unshift({ at:new Date(), text:String(evt.summary) });
-        if(tripState.tab === 'order') renderOrderPane();
-      }
       break;
     case 'delta':
       if(!currentTurn.started){ currentTurn.started = true; currentTurn.bubbleEl = addAgentBubble(); }
@@ -1100,6 +1095,11 @@ function handleEvent(evt){
       if(evt.trip) onTrip(evt.trip);
       if(evt.package?.breakdown?.length) renderLedger(toLedger(evt.package));
       if(evt.order) onOrder(evt.order);
+      // Действия после покупки — в историю заказа (ранний заезд, перенос дат, напоминание): текст пишет сервер.
+      if(evt.orderNote?.text){
+        tripState.orderLog.unshift({ at:new Date(), text:String(evt.orderNote.text) });
+        if(tripState.tab === 'order') renderOrderPane();
+      }
       if(evt.question) renderQuestion(evt.question, choice => sendMessage(choice));
       setTurnActive(false);
       currentTurn = null;
@@ -1369,6 +1369,15 @@ function onTrip(trip){
   if(tripState.tab !== 'dialog') showTab(tripState.tab);
 }
 
+// Новый вход в той же вкладке начинает с чистого листа: ни условий, ни вариантов, ни заказа прежнего пользователя.
+function resetTrip(){
+  Object.assign(tripState, { trip:null, order:null, orderVariant:null, history:[], orderLog:[], lastUser:'', tab:'dialog', seen:new Map() });
+  for(const dlg of [variantDlg, checkoutDlg]) if(dlg.open) dlg.close();
+  for(const [k, node] of Object.entries(panes)){ node.hidden = k !== 'dialog'; if(k !== 'dialog') node.replaceChildren(); }
+  sideEl.replaceChildren();
+  sideEl.hidden = true;
+}
+
 function onOrder(order){
   tripState.order = order;
   tripState.orderVariant = tripState.seen.get(order.code) ?? null; // не прошлый заказ: другой код — другой маршрут
@@ -1428,7 +1437,7 @@ async function sendMessage(text){
       body: JSON.stringify({ sessionId, text: trimmed }),
     });
     // Вход истёк: переписку с экрана убираем сразу — в эту вкладку может войти другой аккаунт (ревью 2026-10-26).
-    if(res.status === 401){ setTurnActive(false); threadEl.replaceChildren(); currentTurn = null; signedOut('Сессия входа закончилась — войдите снова.'); return; }
+    if(res.status === 401){ setTurnActive(false); threadEl.replaceChildren(); currentTurn = null; resetTrip(); signedOut('Сессия входа закончилась — войдите снова.'); return; }
     if(!res.ok) throw new Error('http_' + res.status);
     // Обычно done уже пришёл по /stream. Но у потока нет буфера (контракт): если ход завершился,
     // пока EventSource переподключался, done потерян — тогда ответ берём из тела POST.
