@@ -450,6 +450,22 @@
     .steps{display:none;}
     .co{grid-template-columns:1fr;}
   }
+
+  /* Погода по дням и фото мест (2026-10-29): погода — Open-Meteo, фото — Википедия и Wikimedia Commons со свободной лицензией. */
+  .wx{background:var(--surface-2); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:6px;}
+  .wx-head{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;}
+  .wx-head b{font-size:20px;}
+  .wx-days{list-style:none; margin:0; padding:0; display:flex; flex-direction:column;}
+  .wx-days li{display:grid; grid-template-columns:70px 1fr auto; gap:8px; padding:6px 0; border-top:1px solid var(--line); font-size:14px;}
+  .wx-days li b{text-align:right;}
+  .photo{position:relative; margin:0; flex:none; border-radius:var(--radius); overflow:hidden; background:var(--surface-2); aspect-ratio:16/7;} /* flex:none — в колонке окна иначе сжимается до нуля */
+  .photo img{width:100%; height:100%; object-fit:cover; display:block;}
+  .photo figcaption{position:absolute; left:0; right:0; bottom:0; padding:16px 12px 6px; font-size:11.5px; color:#fff; background:linear-gradient(transparent, rgba(0,0,0,.6));}
+  .photo figcaption a{color:#fff;}
+  .vthumb{width:56px; height:56px; flex:none; border-radius:10px; object-fit:cover; background:var(--surface-2);}
+  .story.has-photo{background:linear-gradient(transparent 40%, rgba(0,0,0,.65)), var(--photo) center/cover, linear-gradient(160deg, hsl(var(--h) 60% 55%), hsl(calc(var(--h) + 40) 55% 32%));} /* цвет — пока фото грузится */
+  .stories-credit{font-size:11.5px; color:var(--ink-dim); margin:-4px 0 10px;}
+  .stories-credit[hidden]{display:none;}
 </style>
 </head>
 <body>
@@ -483,6 +499,7 @@
         <p class="login-error" id="loginError" role="alert"></p>
       </form>
       <div class="stories" id="stories" role="group" aria-label="Куда поехать" hidden></div>
+      <p class="stories-credit" id="storiesCredit" hidden>Фото — Википедия и Wikimedia Commons, свободные лицензии; автор и лицензия — в подсказке у истории.</p>
       <div class="chips" id="chips" role="group" aria-label="Примеры запросов" hidden>
         <button type="button" data-example="Хочу к тёплому морю в декабре на неделю, вылет из Москвы">К морю</button>
         <button type="button" data-example="Из Москвы в Казань на выходные вдвоём, поездом">На выходные</button>
@@ -1135,6 +1152,46 @@ const fold = (title, body, open = false) => { const d = el('details', { class:'f
 const sec = (title, items) => (items?.length ? el('div', { class:'sec' }, [el('h4', { text:title }), bullets(items)]) : null);
 const checksCount = (v) => `${v.checks.filter((c) => c.ok).length}/${v.checks.length}`;
 const sumOf = (list) => list.reduce((s, x) => s + (x?.priceRub ?? 0), 0);
+
+// Фото места — из Википедии через сервер (/photo): только свободные лицензии, с автором. Нет фото — просто без него.
+const photos = new Map();
+function photoOf(place){
+  const q = String(place ?? '').trim();
+  if(!q) return Promise.resolve(null);
+  if(!photos.has(q)) photos.set(q, fetch(`/photo?q=${encodeURIComponent(q)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  return photos.get(q);
+}
+const creditText = (p) => `Фото: ${p.author}, ${p.license}`;
+// Картинка с подписью «автор, лицензия» и ссылкой на страницу файла — так требует лицензия CC BY-SA.
+function photoFigure(place){
+  const fig = el('figure', { class:'photo', hidden:'' });
+  photoOf(place).then((p) => {
+    if(!p?.src || !/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(p.src)) return;
+    fig.append(el('img', { src:p.src, alt:place, referrerpolicy:'no-referrer' }),
+      el('figcaption', {}, [creditText(p), ' · ', el('a', { href:p.page, target:'_blank', rel:'noopener noreferrer', text:'страница файла' })]));
+    fig.hidden = false;
+  });
+  return fig;
+}
+
+// Погода по дням у жилья (Open-Meteo): прогноз на ближайшие 16 дней, дальше — прошлый год в те же даты, так и подписано.
+function renderWeather(w){
+  if(!w?.days?.length) return null;
+  const mins = w.days.map((d) => d.minC).filter(Number.isFinite), maxs = w.days.map((d) => d.maxC).filter(Number.isFinite);
+  const t = (n) => `${n > 0 ? '+' : ''}${n}°`;
+  const range = mins.length && maxs.length ? `${t(Math.min(...mins))}…${t(Math.max(...maxs))}` : '—';
+  const rainy = w.days.filter((d) => (d.rainMm ?? 0) >= 1).length;
+  const list = el('ol', { class:'wx-days' }, w.days.map((d) => el('li', {}, [
+    el('span', { text:dayOf(d.date) }),
+    el('span', { class:'muted', text:[d.rainMm != null ? `${d.rainMm} мм` : '', d.windKmh != null ? `ветер ${d.windKmh} км/ч` : ''].filter(Boolean).join(' · ') }),
+    el('b', { text:Number.isFinite(d.minC) && Number.isFinite(d.maxC) ? `${t(d.minC)}…${t(d.maxC)}` : '—' }),
+  ])));
+  return el('div', { class:'wx' }, [
+    el('div', { class:'wx-head' }, [el('b', { text:range }), el('span', { class:'muted small', text:`${w.basis === 'прогноз' ? 'прогноз на даты поездки' : 'в прошлом году в эти дни — ориентир, не прогноз'} · дней с осадками: ${rainy} из ${w.days.length}` })]),
+    fold('Погода по дням', list),
+    el('span', { class:'muted small', text:'Источник: Open-Meteo' }),
+  ]);
+}
 // Где проверить цену каждой части — ссылки сервер уже сделал партнёрскими; берём только https.
 function renderSources(v){
   const parts = [...v.out, ...v.stays, ...v.back, v.localTransport].filter((x) => x && /^https:\/\//.test(x.sourceUrl ?? ''));
@@ -1201,10 +1258,12 @@ function dialogBody(dlg, title, body, footer){
 
 function openVariant(v){
   dialogBody(variantDlg, `${v.city} · ${v.label}`, [
+    photoFigure(v.city),
     el('div', {}, badges(v)),
     el('div', { class:'vprice big', text:rub(v.totalRub) }),
     el('p', { class:'muted small', text:datesLine(v) }),
     v.stays.length ? sec('Жильё', v.stays.map(stayLine)) : null,
+    renderWeather(v.weather),
     sec('Почему подходит', v.why), sec('Чем пожертвовали', v.sacrifices), sec('Риски', v.risks), sec('Важно', v.notes),
     fold('Вся поездка по времени', renderTimeline(v), true),
     fold(`Проверки маршрута · ${checksCount(v)}`, renderChecks(v)),
@@ -1230,6 +1289,7 @@ function openCheckout(v){
   const from = (tripState.trip?.conditions ?? []).find((c) => c.key === 'from')?.value;
   dialogBody(checkoutDlg, 'Проверка поездки', [el('div', { class:'co' }, [
     el('section', {}, [
+      photoFigure(v.city),
       el('h4', { text:`${from ? `${from} → ` : ''}${v.city}` }),
       el('p', { class:'muted small', text:datesLine(v) }),
       v.stays.length ? bullets(v.stays.map(stayLine)) : null,
@@ -1251,8 +1311,11 @@ function openCheckout(v){
 }
 
 function variantCard(v, i){
+  const thumb = el('img', { class:'vthumb', alt:'', hidden:'', referrerpolicy:'no-referrer' });
+  photoOf(v.city).then((p) => { if(p?.src){ thumb.src = p.src; thumb.title = creditText(p); thumb.hidden = false; } });
   return el('button', { type:'button', class:'vcard', onclick: () => openVariant(v) }, [
     el('span', { class:'vnum', text:String(i + 1) }),
+    thumb,
     el('span', { class:'vbody' }, [
       el('b', { text:v.city }),
       el('span', { class:'muted small', text:v.stays[0]?.title ?? 'без жилья' }),
@@ -1504,6 +1567,8 @@ function demoTrip(withTaxi){
   const stay = { title:'Отель «Tea Rose» — стандартный номер', checkIn:`${y}-09-22`, checkOut:`${y}-09-24`, priceRub:6400, freeCancelBefore:`${y}-09-20`, meal:['завтрак'], privateRoom:true,
     sourceUrl:'https://ostrovok.ru/hotel/russia/yekaterinburg/mid7818865/tea_rose_hotel/', checkedAt:'2026-10-25T16:27:00+03:00' };
   const taxi = withTaxi ? { title:'Такси аэропорт ⇄ отель по тарифу Яндекс Такси', priceRub:1598 } : null;
+  const demoWeather = { basis:'в прошлом году в эти дни', days:[
+    { date:`${y}-09-22`, minC:8, maxC:17, rainMm:0, windKmh:14 }, { date:`${y}-09-23`, minC:9, maxC:19, rainMm:1.2, windKmh:18 }, { date:`${y}-09-24`, minC:7, maxC:15, rainMm:0.3, windKmh:11 } ] };
   const checks = (extra) => [
     { title:'Отправление ещё впереди', ok:Date.parse(at('09-22', '07:10', '+03:00')) > Date.now(), detail:'время отправления сверено с текущим' },
     { title:'Обратно — после прибытия', ok:true, detail:'обратная дорога не раньше прибытия' },
@@ -1524,13 +1589,13 @@ function demoTrip(withTaxi){
         back:[leg('рейс SU 6272, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', at('09-24', '19:30', '+05:00'), at('09-24', '20:00', '+03:00'), 8254)],
         stays:[stay], localTransport:taxi,
         why:['самый дешёвый из 3 проверенных вариантов с жильём', 'дешевле другого варианта на 2 140 ₽'], sacrifices:['дольше в дороге на 1 ч 10 мин'],
-        risks:['цена билетов из кэша 1 дн. назад — может измениться'], notes:[], checks:checks([]), demo:false },
+        risks:['цена билетов из кэша 1 дн. назад — может измениться'], notes:[], checks:checks([]), demo:false, weather:demoWeather },
       { code:`DEMO2${withTaxi ? 'T' : ''}`, label:'самый быстрый', city:'Екатеринбург', totalRub:18648 + 6400 + (taxi ? 1598 : 0), travelMinutes:230, nights:2, travelers:1,
         out:[leg('рейс U6 262, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', at('09-22', '09:05', '+03:00'), at('09-22', '13:00', '+05:00'), 9324)],
         back:[leg('рейс U6 261, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', at('09-24', '17:15', '+05:00'), at('09-24', '17:10', '+03:00'), 9324)],
         stays:[stay], localTransport:taxi,
         why:['самый быстрый: в дороге 3 ч 50 мин туда и обратно', 'быстрее другого варианта на 1 ч 10 мин'], sacrifices:['дороже на 2 140 ₽'],
-        risks:['выезд обратно в 17:15 — освободить номер к 12:00'], notes:[], checks:checks([]), demo:false },
+        risks:['выезд обратно в 17:15 — освободить номер к 12:00'], notes:[], checks:checks([]), demo:false, weather:demoWeather },
     ],
   };
 }
@@ -1653,36 +1718,48 @@ const whoEl = document.getElementById('who');
 // Истории направлений (как ленты «историй»): нажатие подставляет готовый запрос в поле — даты пользователь поправит сам.
 // ponytail: без фото — только цвет; фото с лицензией (Wikimedia Commons) — решение автора, тогда фон станет картинкой.
 const storiesEl = document.getElementById('stories');
+// Третий элемент — статья Википедии, откуда фото (проверено 2026-10-29: у всех — свободная лицензия).
 const STORIES = [
-  ['Карелия', 'Хочу в Карелию на неделю в ноябре из Москвы вдвоём — тишина у озера, без спешки'],
-  ['Казань', 'Из Москвы в Казань на выходные вдвоём, поездом'],
-  ['Байкал', 'Иркутск и Байкал на 5 ночей в марте из Москвы'],
-  ['Шерегеш', 'Из Екатеринбурга в Шерегеш в феврале на неделю, кататься'],
-  ['Калининград', 'Калининград на 4 ночи в декабре из Петербурга, отель в центре'],
-  ['Кисловодск', 'Кисловодск на неделю в январе из Москвы, гулять в парке'],
-  ['Тёплое море', 'Хочу к тёплому морю в декабре на неделю из Москвы'],
-  ['Петербург', 'Из Москвы в Петербург на выходные вдвоём, поездом'],
+  ['Карелия', 'Хочу в Карелию на неделю в ноябре из Москвы вдвоём — тишина у озера, без спешки', 'Республика Карелия'],
+  ['Казань', 'Из Москвы в Казань на выходные вдвоём, поездом', 'Казань'],
+  ['Байкал', 'Иркутск и Байкал на 5 ночей в марте из Москвы', 'Байкал'],
+  ['Шерегеш', 'Из Екатеринбурга в Шерегеш в феврале на неделю, кататься', 'Шерегеш'],
+  ['Калининград', 'Калининград на 4 ночи в декабре из Петербурга, отель в центре', 'Калининград'],
+  ['Кисловодск', 'Кисловодск на неделю в январе из Москвы, гулять в парке', 'Кисловодск'],
+  ['Тёплое море', 'Хочу к тёплому морю в декабре на неделю из Москвы', 'Шарм-эш-Шейх'],
+  ['Петербург', 'Из Москвы в Петербург на выходные вдвоём, поездом', 'Санкт-Петербург'],
 ];
 const DEMO_STORIES = [
-  ['Сочи', 'Хочу в Сочи к морю на выходные вдвоём из Москвы'],
-  ['Красная Поляна', 'Красная Поляна на 4 ночи в январе из Москвы, отель с завтраком'],
-  ['Адлер', 'Адлер на неделю в ноябре из Москвы, с собакой и ребёнком 6 лет'],
-  ['Роза Хутор', 'Роза Хутор на 3 ночи в феврале из Екатеринбурга, кататься'],
+  ['Сочи', 'Хочу в Сочи к морю на выходные вдвоём из Москвы', 'Сочи'],
+  ['Красная Поляна', 'Красная Поляна на 4 ночи в январе из Москвы, отель с завтраком', 'Красная Поляна (Сочи)'],
+  ['Адлер', 'Адлер на неделю в ноябре из Москвы, с собакой и ребёнком 6 лет', 'Адлер'],
+  ['Роза Хутор', 'Роза Хутор на 3 ночи в феврале из Екатеринбурга, кататься', 'Роза Хутор'],
 ];
+const storiesCreditEl = document.getElementById('storiesCredit');
 function renderStories(list){
-  storiesEl.replaceChildren(...list.map(([name, example], i) =>
-    el('button', { type:'button', class:'story', 'data-example':example, style:`--h:${(i * 47 + 190) % 360}`, text:name })));
+  storiesEl.replaceChildren(...list.map(([name, example, wiki], i) => {
+    const tile = el('button', { type:'button', class:'story', 'data-example':example, style:`--h:${(i * 47 + 190) % 360}`, text:name });
+    // Фото — фоном поверх цвета; адрес только с wikimedia.org (CSS-строку из чужих данных иначе не собираем).
+    photoOf(wiki).then((p) => {
+      if(!p?.src || !/^https:\/\/(upload|thumb)\.wikimedia\.org\/[^"'()\s]+$/.test(p.src)) return;
+      tile.style.setProperty('--photo', `url("${p.src}")`);
+      tile.classList.add('has-photo');
+      tile.title = `${creditText(p)} — Wikimedia`;
+      storiesCreditEl.hidden = storiesEl.hidden;
+    });
+    return tile;
+  }));
 }
 renderStories(STORIES);
 
 function signedIn(login){
   document.getElementById('whoName').textContent = login;
-  whoEl.hidden = false; loginEl.hidden = true; chipsEl.hidden = false; storiesEl.hidden = false;
+  whoEl.hidden = false; loginEl.hidden = true; chipsEl.hidden = false; storiesEl.hidden = false; storiesCreditEl.hidden = !storiesEl.querySelector('.has-photo');
   inputEl.disabled = false; inputEl.placeholder = 'Куда и когда собираетесь?';
   connectStream();
 }
 function signedOut(note = ''){
-  whoEl.hidden = true; loginEl.hidden = false; chipsEl.hidden = true; storiesEl.hidden = true; heroEl.hidden = false;
+  whoEl.hidden = true; loginEl.hidden = false; chipsEl.hidden = true; storiesEl.hidden = true; storiesCreditEl.hidden = true; heroEl.hidden = false;
   inputEl.disabled = true; inputEl.placeholder = 'Войдите, чтобы написать агенту';
   loginError.textContent = note;
   if(es){ es.close(); es = null; }

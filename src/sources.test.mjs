@@ -528,3 +528,59 @@ test("weatherFor: одна пачка на все точки; пустой пр�
   poisonFetch();
   assert.ok((await weatherFor({ points: [{ lat: 1 }], dateFrom: "2026-11-02" })).problem, "без координат — до сети");
 });
+
+test("dailyWeather: близкие даты — прогноз по дням, дальние — прошлый год из архива, так и подписано (2026-10-29)", async () => {
+  const { dailyWeather } = await import("./sources.mjs");
+  const calls = stubFetch(() => okJson(200, { daily: { time: ["2026-11-02", "2026-11-03"], temperature_2m_min: [1.4, -2], temperature_2m_max: [6.6, 3], precipitation_sum: [0.04, 3.27], wind_speed_10m_max: [12.2, 20] } }));
+  try {
+    const near = await dailyWeather({ point: { lat: 55.75, lon: 37.62 }, dateFrom: "2026-11-02", dateTo: "2026-11-03" }, { today: "2026-10-29" });
+    assert.equal(near.basis, "прогноз");
+    assert.match(calls[0].url, /api\.open-meteo\.com\/v1\/forecast/);
+    assert.deepEqual(near.days[0], { date: "2026-11-02", minC: 1, maxC: 7, rainMm: 0, windKmh: 12 });
+    const far = await dailyWeather({ point: { lat: 55.75, lon: 37.62 }, dateFrom: "2027-02-01", dateTo: "2027-02-02" }, { today: "2026-10-29" });
+    assert.equal(far.basis, "в прошлом году в эти дни");
+    assert.match(calls[1].url, /archive-api.*start_date=2026-02-01.*end_date=2026-02-02/);
+    assert.equal(far.days[0].date, "2027-02-01", "даты — поездки, а не прошлого года");
+  } finally {
+    restoreFetch();
+  }
+  poisonFetch();
+  try {
+    assert.ok((await dailyWeather({ point: { lat: 1 }, dateFrom: "2026-11-02" })).problem, "без долготы — до сети");
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("wikiPhoto: фото статьи — только с Commons, с автором и лицензией; несвободное и неоднозначное — нет (2026-10-29)", async () => {
+  const { wikiPhoto } = await import("./sources.mjs");
+  const summary = (body) => okJson(200, body);
+  const commons = okJson(200, { query: { pages: { 1: { imageinfo: [{ thumburl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Kazan.jpg/640px-Kazan.jpg", descriptionurl: "https://commons.wikimedia.org/wiki/File:Kazan.jpg", extmetadata: { Artist: { value: '<a href="x">Иван &amp; Ко</a>' }, LicenseShortName: { value: "CC BY-SA 4.0" } } }] } } } });
+  const answers = [
+    summary({ type: "standard", originalimage: { source: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Kazan.jpg" }, content_urls: { desktop: { page: "https://ru.wikipedia.org/wiki/Казань" } } }),
+    commons,
+    summary({ type: "standard", originalimage: { source: "https://upload.wikimedia.org/wikipedia/ru/1/12/Logo.png" } }),
+    okJson(200, { query: { pages: { 2: { imageinfo: [{ thumburl: "https://upload.wikimedia.org/wikipedia/ru/1/12/Logo.png", descriptionurl: "https://ru.wikipedia.org/wiki/Файл:Logo.png", extmetadata: { LicenseShortName: { value: "Несвободный файл" }, NonFree: { value: "true" } } }] } } } }),
+    summary({ type: "disambiguation", originalimage: { source: "https://upload.wikimedia.org/wikipedia/commons/a/ab/X.jpg" } }),
+  ];
+  const calls = stubFetch(() => answers.shift());
+  try {
+    const ok = await wikiPhoto("Казань");
+    assert.deepEqual(ok, { src: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Kazan.jpg/640px-Kazan.jpg", page: "https://commons.wikimedia.org/wiki/File:Kazan.jpg", author: "Иван & Ко", license: "CC BY-SA 4.0", article: "https://ru.wikipedia.org/wiki/Казань" });
+    assert.match(calls[1].url, /titles=File%3AKazan\.jpg/);
+    assert.match(calls[0].opts.headers["User-Agent"], /OdinZapros/);
+    assert.deepEqual(await wikiPhoto("Казань"), ok, "второй раз — из памяти");
+    assert.equal(calls.length, 2);
+    assert.match((await wikiPhoto("Логотип")).problem, /лицензия не свободная/);
+    assert.match((await wikiPhoto("Карелия-неоднозначно")).problem, /нет фото/);
+  } finally {
+    restoreFetch();
+  }
+  poisonFetch();
+  try {
+    assert.ok((await wikiPhoto("<script>")).problem, "чужие символы — до сети");
+  } finally {
+    restoreFetch();
+  }
+});
+

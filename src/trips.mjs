@@ -3,7 +3,7 @@
 // универсальный plan_trip и частичные find_tickets и find_lodging; варианты — самый дешёвый и самый быстрый;
 // эталоны в поиске не участвуют (снимок подставляется вместо источников только в тестах).
 import { readFileSync } from "node:fs";
-import { DAY_MS, isIsoDate, PLACE_GOALS, placesForGoal, rateToRub, routeCost, weatherFor } from "./sources.mjs";
+import { DAY_MS, dailyWeather, isIsoDate, PLACE_GOALS, placesForGoal, rateToRub, routeCost, weatherFor } from "./sources.mjs";
 import * as demo from "./demo.mjs";
 import { remoteSources } from "./remote.mjs";
 
@@ -25,7 +25,7 @@ const inWindow = (iso, notBefore, notAfter) =>
 export const DATA_MODE = process.env.DATA_MODE === "live" ? "live" : "demo";
 export const SOURCES = {
   ...(DATA_MODE === "live" ? remoteSources(process.env.LIVE_SERVICE_URL || undefined) : demo),
-  placesForGoal, weatherFor, rateToRub,
+  placesForGoal, weatherFor, dailyWeather, rateToRub,
   // «Сегодня» — зависимостью: тесты с подставными источниками живут на фиксированных датах и проверку прошлого не проходят.
   today: () => new Date().toISOString().slice(0, 10),
 };

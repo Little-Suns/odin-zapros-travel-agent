@@ -1019,8 +1019,27 @@ const VALUE = {
 };
 const ru = (x) => (Array.isArray(x) ? x.map((y) => VALUE[y] ?? y) : VALUE[x] ?? x);
 
-/** Варианты plan_trip и условия запроса — для интерфейса. */
-export function tripView(variants, p = {}, now = Date.now()) {
+// Погода по дням для окна варианта — по месту жилья, на дни поездки (решение автора 2026-10-29). Одинаковое место и даты —
+// один запрос; сбой погоды поездку не ломает: окно просто без неё.
+export async function weatherOfVariants(variants, deps) {
+  if (typeof deps?.dailyWeather !== "function") return {};
+  const memo = new Map();
+  const out = {};
+  for (const v of variants) {
+    const c = v.lodging?.coordinates;
+    const from = v.out?.arriveAt?.slice(0, 10);
+    const to = v.back?.departAt?.slice(0, 10);
+    if (!Array.isArray(c) || !from || !to) continue;
+    const key = `${c.map((x) => Number(x).toFixed(2)).join(",")}|${from}|${to}`;
+    if (!memo.has(key)) memo.set(key, deps.dailyWeather({ point: { lon: c[0], lat: c[1] }, dateFrom: from, dateTo: to }).catch(() => null));
+    const w = await memo.get(key);
+    if (w && !w.problem) out[v.code] = { basis: w.basis, days: w.days };
+  }
+  return out;
+}
+
+/** Варианты plan_trip и условия запроса — для интерфейса. weather — по коду варианта, из weatherOfVariants. */
+export function tripView(variants, p = {}, now = Date.now(), weather = {}) {
   return {
     conditions: Object.entries(CONDITION)
       .filter(([k]) => p[k] !== undefined && !(Array.isArray(p[k]) && p[k].length === 0))
@@ -1042,6 +1061,7 @@ export function tripView(variants, p = {}, now = Date.now()) {
       risks: v.risks ?? [],
       notes: v.notes ?? [],
       checks: routeChecks(v, p, now),
+      weather: weather[v.code] ?? null,
       demo: [...legsOf(v.out), ...legsOf(v.back), v.lodging].some((o) => o?.demo),
     })),
   };
@@ -1224,7 +1244,7 @@ export async function planTripTool(args, deps, sessionId = null) {
     package: packageOf([...legsOf(first.out), ...legsOf(first.back), first.lodging, ...(first.moreStays ?? []), first.localTransport, first.dayPlan]),
     // Слежение за ценой (решение автора 2026-10-27): те же условия раз в сутки собираются заново и сравниваются по итогу.
     watch: { args: p, label: first.label, totalRub: first.totalRub, departAt: first.out.departAt },
-    trip: tripView(result.variants, p),
+    trip: tripView(result.variants, p, Date.now(), await weatherOfVariants(result.variants, deps)),
   };
 }
 
