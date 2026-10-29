@@ -1526,9 +1526,9 @@ test("tripView и routeChecks: варианты и условия для вкл�
   assert.deepEqual(t.conditions.find((c) => c.key === "priority"), { key: "priority", label: "приоритет", value: "сначала дешевле" });
   const [x] = t.variants;
   assert.equal(x.totalRub, 20000);
-  assert.deepEqual(x.out, [{ title: "рейс A1", transport: "plane", from: "Москва", to: "Казань", departAt: "2099-01-10T08:00:00+03:00", arriveAt: "2099-01-10T09:30:00+03:00", priceRub: 8000 }]);
+  assert.deepEqual(x.out, [{ title: "рейс A1", transport: "plane", from: "Москва", to: "Казань", departAt: "2099-01-10T08:00:00+03:00", arriveAt: "2099-01-10T09:30:00+03:00", priceRub: 8000, sourceUrl: null, checkedAt: null }]);
   assert.equal(x.stays[0].checkIn, "2099-01-10");
-  assert.ok(!JSON.stringify(t).includes("sourceUrl"), "ссылок нет — они в пакете, партнёрские");
+  assert.equal(x.stays[0].sourceUrl, null, "у жилья без ссылки — null, а не выдуманный адрес");
   const by = Object.fromEntries(x.checks.map((c) => [c.title, c.ok]));
   assert.equal(by["Жильё на все ночи"], true);
   assert.equal(by["Доезд до жилья"], false, "такси нет — так и говорим");

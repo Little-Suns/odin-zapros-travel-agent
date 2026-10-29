@@ -949,7 +949,8 @@ const shown = (x) => (x === undefined ? "—" : x === true ? "да" : x === fals
 const signed = (n, fmt) => (n === 0 ? "без изменений" : `${n > 0 ? "+" : "−"}${fmt(Math.abs(n))}`);
 
 // Для интерфейса — вкладки «Варианты» и «Условия», лента поездки, окно проверки перед оформлением. Модель этого не видит:
-// всё уже есть в её тексте. Ссылок нет — они в карточке пакета, там же партнёрские.
+// всё уже есть в её тексте. Ссылки у каждой части — чтобы проверить любой вариант, а не только первый; партнёрскими их
+// делает partnered(), как и в карточке пакета.
 const rubOrNull = (o) => (o?.price?.currency === "RUB" && Number.isFinite(o.price.amount) ? Math.round(o.price.amount) : null);
 const partView = (o) => ({
   title: String(o.title ?? "").split(";")[0],
@@ -959,6 +960,8 @@ const partView = (o) => ({
   departAt: o.departAt ?? null,
   arriveAt: o.arriveAt ?? null,
   priceRub: rubOrNull(o),
+  sourceUrl: o.sourceUrl ?? null,
+  checkedAt: o.checkedAt ?? null,
 });
 const stayView = (l) => ({
   title: String(l.title ?? "").split(";")[0],
@@ -968,6 +971,8 @@ const stayView = (l) => ({
   freeCancelBefore: l.freeCancelBefore ?? null,
   meal: Array.isArray(l.meal) ? l.meal : [],
   privateRoom: l.privateRoom !== false,
+  sourceUrl: l.sourceUrl ?? null,
+  checkedAt: l.checkedAt ?? null,
 });
 
 /** Проверки маршрута по пунктам: каждая — что проверено и что вышло. Считает код, а не модель. */
@@ -1029,7 +1034,7 @@ export function tripView(variants, p = {}, now = Date.now()) {
       out: legsOf(v.out).map(partView),
       back: legsOf(v.back).map(partView),
       stays: [v.lodging, ...(v.moreStays ?? [])].filter(Boolean).map(stayView),
-      localTransport: v.localTransport ? { title: v.localTransport.title, priceRub: rubOrNull(v.localTransport) } : null,
+      localTransport: v.localTransport ? { title: v.localTransport.title, priceRub: rubOrNull(v.localTransport), sourceUrl: v.localTransport.sourceUrl ?? null } : null,
       why: v.why ?? [],
       sacrifices: v.sacrifices ?? [],
       risks: v.risks ?? [],
@@ -2533,7 +2538,9 @@ export async function partnered(out, sources = SOURCES) {
   const parts = [...(pkg?.breakdown ?? []), ...(pkg?.reference ?? [])];
   const q = typeof out.question === "object" && out.question ? out.question.text : out.question;
   const urls = new Set([...String(out.reply ?? "").matchAll(PARTNER_URL), ...String(q ?? "").matchAll(PARTNER_URL)].map((m) => m[0].replace(/[.,;:!?]+$/, ""))); // точка в конце предложения — не часть адреса
-  for (const b of parts) if (typeof b.sourceUrl === "string" && new RegExp(PARTNER_URL.source).test(b.sourceUrl)) urls.add(b.sourceUrl);
+  // Части вариантов для вкладок веб-чата — те же ссылки «проверить», что в карточке.
+  const tripParts = (out.trip?.variants ?? []).flatMap((v) => [...v.out, ...v.back, ...v.stays, v.localTransport].filter(Boolean));
+  for (const b of [...parts, ...tripParts]) if (typeof b.sourceUrl === "string" && new RegExp(PARTNER_URL.source).test(b.sourceUrl)) urls.add(b.sourceUrl);
   if (urls.size === 0) return out;
   const { links = {} } = (await sources.partnerLinks([...urls]).catch(() => null)) ?? {};
   if (Object.keys(links).length === 0) return out;
@@ -2546,6 +2553,14 @@ export async function partnered(out, sources = SOURCES) {
     reply: swap(out.reply),
     ...(out.question ? { question: typeof out.question === "object" ? { ...out.question, text: swap(out.question.text) } : swap(out.question) } : {}),
     ...(pkg ? { package: { ...pkg, breakdown: (pkg.breakdown ?? []).map(card), reference: (pkg.reference ?? []).map(card) } } : {}),
+    ...(out.trip
+      ? {
+          trip: {
+            ...out.trip,
+            variants: out.trip.variants.map((v) => ({ ...v, out: v.out.map(card), back: v.back.map(card), stays: v.stays.map(card), localTransport: v.localTransport && card(v.localTransport) })),
+          },
+        }
+      : {}),
   };
 }
 
@@ -2847,7 +2862,8 @@ export async function runTurn({
   const remembered = (out) => (forgotten ? { ...out, forgotten: true } : out);
   // Ссылки брендов в ответе и карточке — партнёрскими (решение автора 2026-10-27); внутри агента адреса остаются как есть.
   const finish = async (out) => {
-    let shown = await partnered(out);
+    // Варианты и заказ — в ответ до обёртки ссылок: у частей вариантов ссылки тоже партнёрские.
+    let shown = await partnered({ ...out, ...(lastTrip ? { trip: lastTrip } : {}), ...(lastOrder ? { order: lastOrder } : {}) });
     // Снимок пакета для ссылки попутчикам, файла календаря и слежения за ценой (решение автора 2026-10-27). Без имён и дат
     // рождения: в пакете только части, цены и ссылки. Токен — 128 бит случайности, перебором ссылку не найти.
     if (shown.package) {
@@ -2855,9 +2871,6 @@ export async function runTurn({
       trips.set(`share:${shareId}`, { package: shown.package, sessionId, watch: lastWatch, createdAt: Date.now() });
       shown = { ...shown, package: { ...shown.package, shareId, ...(lastWatch ? { watchable: true } : {}) } };
     }
-    // Варианты, условия и заказ — для вкладок веб-чата; каналам без интерфейса не мешают.
-    if (lastTrip) shown = { ...shown, trip: lastTrip };
-    if (lastOrder) shown = { ...shown, order: lastOrder };
     emit({
       type: "done",
       reply: shown.reply,

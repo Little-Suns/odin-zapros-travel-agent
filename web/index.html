@@ -10,7 +10,7 @@
   /* Токены темы — по главной Ostrovok (веха 16, задача автора 2026-10-26: страница выглядит как их UI, чтобы чат
      легко встраивался): салатовая шапка #ACEF81, синий #0E41D2, текст #2D3137, приглушённый #868686, рамки #E5E5E5,
      скругления 16 px, шрифт PT Root UI — значения сняты со страницы ostrovok.ru 2026-10-26. Янтарь — только печать
-     проверки цены. Тёмной темы у Ostrovok нет — у нас тоже: страница должна выглядеть как их. */
+     проверки цены. Тёмная тема — с 2026-10-29 (решение автора), токены ниже. */
   :root{
     --hero:#acef81;
     --paper:#ffffff; --surface:#ffffff; --surface-2:#f4f5f7;
@@ -26,10 +26,34 @@
        фиксированный порядок из проверенной палитры dataviz, не наши хексы: слот всегда
        значит одну и ту же категорию, чтобы цвет не пришлось перечитывать каждый раз. */
     --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100;
+    --ink-strong:#000; --ok-bg:#dff3e6; --ok-ink:#1f6b42; --info-bg:#e3ebff; --glass:rgba(255,255,255,.5);
     --radius:16px; --radius-sm:12px;
     --font-ui:"PT Root UI Web","PT Root UI",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --font-mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
   }
+  /* Тёмная тема (решение автора 2026-10-29: «добавить тёмную тему»): по настройке системы, переключатель в шапке её
+     переопределяет. Синий светлее — на тёмном фоне #0e41d2 не читается. */
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+    --hero:#22361b; --paper:#15181d; --surface:#1d2127; --surface-2:#262b32;
+    --ink:#e8eaed; --ink-dim:#a7acb3; --ink-strong:#f4f5f6;
+    --line:#2f353d; --line-strong:#3b424b;
+    --accent:#6f95ff; --accent-ink:#0b1020;
+    --stamp:#e8b980; --stamp-bg:#3a2d1c;
+    --ok:#62c98f; --warn:#e2ad55; --danger:#f19494; --danger-bg:#3b2222;
+    --ok-bg:#1d3a2a; --ok-ink:#8fe0b1; --info-bg:#22305a; --glass:rgba(255,255,255,.08);
+    color-scheme:dark;
+  } }
+  :root[data-theme="dark"]{
+    --hero:#22361b; --paper:#15181d; --surface:#1d2127; --surface-2:#262b32;
+    --ink:#e8eaed; --ink-dim:#a7acb3; --ink-strong:#f4f5f6;
+    --line:#2f353d; --line-strong:#3b424b;
+    --accent:#6f95ff; --accent-ink:#0b1020;
+    --stamp:#e8b980; --stamp-bg:#3a2d1c;
+    --ok:#62c98f; --warn:#e2ad55; --danger:#f19494; --danger-bg:#3b2222;
+    --ok-bg:#1d3a2a; --ok-ink:#8fe0b1; --info-bg:#22305a; --glass:rgba(255,255,255,.08);
+    color-scheme:dark;
+  }
+  :root[data-theme="light"]{color-scheme:light;}
   *{box-sizing:border-box;}
   html,body{height:100%;}
   /* Визуально скрытый, но доступный экранным читалкам текст — для label без видимой подписи. */
@@ -61,7 +85,7 @@
   .brand span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .mode{font-size:12px; font-weight:600; letter-spacing:0; color:var(--ink-dim); border:1px solid currentColor; border-radius:999px; padding:2px 8px; white-space:nowrap;}
   .mode[hidden]{display:none;}
-  .status{background:rgba(255,255,255,.5); border-radius:999px; padding:4px 10px; color:var(--ink) !important;}
+  .status{background:var(--glass); border-radius:999px; padding:4px 10px; color:var(--ink) !important;}
   /* Заставка пустого чата — как главный блок Ostrovok: крупный заголовок и примеры запросов вкладками. */
   .hero{flex:none; background:var(--hero); padding:8px 16px 40px;}
   .hero[hidden]{display:none;}
@@ -71,22 +95,22 @@
   /* Фокус в поле на сенсорном экране — это экранная клавиатура; на компьютере заставка с примерами остаётся. */
   @media (pointer:coarse){ .app:has(#input:focus) .hero{display:none;} .app:has(#input:focus) .workspace{margin-top:0;} }
   .hero-in{max-width:720px; margin:0 auto;}
-  .hero h1{margin:0 0 20px; font-size:clamp(32px, 7vw, 48px); line-height:1.08; font-weight:500; color:#000; letter-spacing:-.01em;}
-  .chips{display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; border-radius:var(--radius); background:rgba(255,255,255,.5);}
+  .hero h1{margin:0 0 20px; font-size:clamp(32px, 7vw, 48px); line-height:1.08; font-weight:500; color:var(--ink-strong); letter-spacing:-.01em;}
+  .chips{display:inline-flex; flex-wrap:wrap; gap:2px; padding:2px; border-radius:var(--radius); background:var(--glass);}
   .chips button{border:none; background:none; color:var(--ink); font:inherit; font-size:15px; padding:10px 14px; border-radius:14px; cursor:pointer;}
-  .chips button:hover{background:#fff; color:var(--accent);}
+  .chips button:hover{background:var(--surface); color:var(--accent);}
   .chips[hidden], .login[hidden], .who[hidden]{display:none;}
   /* Вход — в заставке, теми же полями и кнопкой, что поиск Ostrovok (решение автора 2026-10-26: чат только после входа). */
   .login{display:flex; flex-wrap:wrap; gap:8px; max-width:720px;}
-  .login input{flex:1 1 180px; min-width:0; height:56px; padding:0 16px; border-radius:var(--radius); border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit;}
+  .login input{flex:1 1 180px; min-width:0; height:56px; padding:0 16px; border-radius:var(--radius); border:1px solid var(--line); background:var(--surface); color:var(--ink); font:inherit;}
   /* Значок Caps Lock от Safari тянется на всю высоту поля, а macOS и так показывает свой под курсором */
   .login input::-webkit-caps-lock-indicator{content:none; display:none;}
   .login button{height:56px; padding:0 22px; border-radius:var(--radius); border:none; font:inherit; font-weight:500; cursor:pointer;}
   .login .primary{background:var(--accent); color:var(--accent-ink);}
-  .login .secondary{background:rgba(255,255,255,.6); color:var(--ink);}
+  .login .secondary{background:var(--glass); color:var(--ink);}
   .login-error{flex-basis:100%; margin:0; min-height:1.4em; color:var(--danger); font-size:14px;}
   .who{display:flex; align-items:center; gap:8px; font-size:14px;}
-  .who button{border:none; background:rgba(255,255,255,.5); border-radius:999px; padding:4px 10px; font:inherit; font-size:13px; cursor:pointer; color:var(--ink);}
+  .who button{border:none; background:var(--glass); border-radius:999px; padding:4px 10px; font:inherit; font-size:13px; cursor:pointer; color:var(--ink);}
   .status{display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--ink-dim); flex:none;}
   .status .dot{width:8px; height:8px; border-radius:50%; background:var(--ink-dim); flex:none;}
   .status[data-state="online"] .dot{background:var(--ok);}
@@ -327,14 +351,14 @@
   .facts-side{display:flex; flex-direction:column; gap:6px; font-size:14px; color:var(--ink-dim);}
   .tabs{display:flex; flex-direction:column; gap:2px; padding:4px; border-radius:var(--radius); background:var(--surface-2);}
   .tabs button{display:flex; align-items:center; justify-content:space-between; gap:8px; border:none; background:none; font:inherit; font-size:15px; color:var(--ink); padding:10px 12px; border-radius:12px; cursor:pointer; text-align:left;}
-  .tabs button[aria-selected="true"]{background:#fff; color:var(--accent); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.06);}
-  .tabs .count{font-size:12px; background:var(--accent); color:#fff; border-radius:999px; padding:0 7px;}
+  .tabs button[aria-selected="true"]{background:var(--surface); color:var(--accent); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.06);}
+  .tabs .count{font-size:12px; background:var(--accent); color:var(--accent-ink); border-radius:999px; padding:0 7px;}
   .steps{list-style:none; margin:0; padding:12px 0 0; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:10px; font-size:14px; color:var(--ink-dim);}
   .steps li{display:flex; gap:10px; align-items:flex-start;}
   .steps .n{width:22px; height:22px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:12px; background:var(--surface-2);}
-  .steps .done .n{background:#dff3e6; color:var(--ok);}
+  .steps .done .n{background:var(--ok-bg); color:var(--ok);}
   .steps .now{color:var(--accent); font-weight:600;}
-  .steps .now .n{background:var(--accent); color:#fff;}
+  .steps .now .n{background:var(--accent); color:var(--accent-ink);}
   .pane{flex:1; overflow-y:auto; padding:20px 16px 28px;}
   .pane[hidden], .scroll[hidden]{display:none;}
   .pane-in{max-width:960px; margin:0 auto; display:flex; flex-direction:column; gap:16px;}
@@ -342,10 +366,10 @@
   .pane-in p, .dlg-body p{margin:0;}
   .muted{color:var(--ink-dim);} .small{font-size:13px;}
   .badge{display:inline-block; font-size:12px; border-radius:999px; padding:2px 8px; margin-right:4px; white-space:nowrap;}
-  .badge.ok{background:#dff3e6; color:#1f6b42;} .badge.info{background:#e3ebff; color:var(--accent);}
+  .badge.ok{background:var(--ok-bg); color:var(--ok-ink);} .badge.info{background:var(--info-bg); color:var(--accent);}
   .trip-cards{display:flex; flex-direction:column; gap:10px; width:100%;}
   .vrow{display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:8px;}
-  .vcard{display:flex; gap:10px; text-align:left; border:1px solid var(--line); background:#fff; border-radius:var(--radius-sm); padding:12px; font:inherit; color:var(--ink); cursor:pointer;}
+  .vcard{display:flex; gap:10px; text-align:left; border:1px solid var(--line); background:var(--surface); border-radius:var(--radius-sm); padding:12px; font:inherit; color:var(--ink); cursor:pointer;}
   .vcard:hover{border-color:var(--accent);}
   .vnum{width:24px; height:24px; flex:none; border-radius:8px; background:var(--surface-2); display:grid; place-items:center; font-size:13px; font-weight:600;}
   .vbody{display:flex; flex-direction:column; gap:4px; min-width:0;}
@@ -363,8 +387,8 @@
   .bullets{margin:0; padding-left:18px; font-size:14px;} .bullets li{margin:2px 0;}
   .actions{display:flex; flex-wrap:wrap; gap:8px; margin-top:auto;}
   .primary, .secondary{font:inherit; font-size:15px; border-radius:12px; padding:10px 16px; cursor:pointer;}
-  .actions .primary, .dlg-foot .primary, .order-acts .primary{border:none; background:var(--accent); color:#fff;}
-  .actions .secondary, .order-acts .secondary{border:1px solid var(--line); background:#fff; color:var(--ink);}
+  .actions .primary, .dlg-foot .primary, .order-acts .primary{border:none; background:var(--accent); color:var(--accent-ink);}
+  .actions .secondary, .order-acts .secondary{border:1px solid var(--line); background:var(--surface); color:var(--ink);}
   .primary:disabled{opacity:.45; cursor:default;}
   .wide{width:100%;}
   .fold{border-top:1px solid var(--line); padding:10px 0;}
@@ -396,10 +420,10 @@
   .co h4{margin:0 0 4px;}
   .co-sum{background:var(--surface-2); border-radius:var(--radius); padding:16px; display:flex; flex-direction:column; gap:10px;}
   .sum{display:grid; grid-template-columns:1fr auto; gap:6px 12px; margin:0; font-size:14.5px;} .sum dd{margin:0; text-align:right;}
-  .total{display:flex; justify-content:space-between; background:#e3ebff; color:var(--accent); border-radius:10px; padding:8px 10px;}
+  .total{display:flex; justify-content:space-between; background:var(--info-bg); color:var(--accent); border-radius:10px; padding:8px 10px;}
   .before{color:var(--warn); font-size:14px;}
   .warn-text{color:var(--warn);}
-  .agree{display:flex; gap:10px; align-items:flex-start; background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:14px; cursor:pointer;}
+  .agree{display:flex; gap:10px; align-items:flex-start; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:14px; cursor:pointer;}
   .agree input{margin-top:3px; width:18px; height:18px; flex:none;}
   /* Кнопки ответа — с подсказкой второй строкой («На выходные» / «2–3 дня с дорогой»); даты — встроенный календарь. */
   .option-btn small{display:block; font-size:12px; opacity:.75;}
@@ -412,6 +436,10 @@
   .story{flex:none; width:104px; height:132px; border-radius:18px; border:3px solid #fff; outline:2px solid var(--accent); outline-offset:-1px; padding:10px; display:flex; align-items:flex-end; font:inherit; font-size:14px; font-weight:600; color:#fff; text-align:left; cursor:pointer; scroll-snap-align:start;
     background:linear-gradient(160deg, hsl(var(--h) 60% 55%), hsl(calc(var(--h) + 40) 55% 32%)); text-shadow:0 1px 2px rgba(0,0,0,.35);}
   .story:hover{transform:translateY(-2px);}
+  /* Аккаунт, тема и статус — одной группой справа: раньше аккаунт вставал посередине шапки. */
+  .top-right{display:flex; align-items:center; gap:8px; min-width:0;}
+  .theme-btn{width:36px; height:36px; flex:none; border:none; border-radius:999px; background:var(--glass); color:var(--ink); font-size:17px; cursor:pointer;}
+  @media (max-width:480px){ .top-right .status-text{display:none;} }
   @media (max-width:860px){
     .workspace{flex-direction:column;}
     .side{width:auto; border-right:none; border-bottom:1px solid var(--line); padding:12px 16px; gap:8px; flex-direction:row; flex-wrap:wrap; align-items:center; overflow:visible;}
@@ -428,9 +456,12 @@
 <div class="app">
   <header class="topbar">
     <div class="brand"><span>О!дин запрос</span><em class="mode" id="mode" hidden></em></div>
-    <div class="who" id="who" hidden><span id="whoName"></span><button type="button" id="logout">Выйти</button></div>
-    <div class="status" id="status" data-state="connecting">
-      <span class="dot"></span><span class="status-text">подключение…</span>
+    <div class="top-right">
+      <div class="who" id="who" hidden><span id="whoName"></span><button type="button" id="logout">Выйти</button></div>
+      <button type="button" class="theme-btn" id="themeBtn" aria-label="Тёмная тема" title="Тёмная тема"></button>
+      <div class="status" id="status" data-state="connecting">
+        <span class="dot"></span><span class="status-text">подключение…</span>
+      </div>
     </div>
   </header>
 
@@ -520,6 +551,25 @@ const inputEl = document.getElementById('input');
 const sendEl = document.getElementById('send');
 
 const MAX_RECONNECT_ATTEMPTS = 6;
+
+// Тема: по умолчанию — как в системе; кнопка в шапке переключает и запоминает выбор в этом браузере.
+const themeBtn = document.getElementById('themeBtn');
+const darkNow = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+function paintThemeBtn(){
+  const dark = darkNow();
+  themeBtn.textContent = dark ? '☀' : '☾';
+  themeBtn.setAttribute('aria-label', dark ? 'Светлая тема' : 'Тёмная тема');
+  themeBtn.title = themeBtn.getAttribute('aria-label');
+}
+try{ const saved = localStorage.getItem('ozapros.theme'); if(saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved; }catch{}
+paintThemeBtn();
+themeBtn.addEventListener('click', () => {
+  const next = darkNow() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try{ localStorage.setItem('ozapros.theme', next); }catch{}
+  paintThemeBtn();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', paintThemeBtn);
 
 let turnActive = false;
 let currentTurn = null; // { trace, bubbleEl, started, autoFollow }
@@ -1066,7 +1116,7 @@ const sideEl = document.getElementById('side');
 const panes = { dialog: scrollEl, variants: document.getElementById('paneVariants'), conditions: document.getElementById('paneConditions'), order: document.getElementById('paneOrder') };
 const variantDlg = document.getElementById('variantDlg');
 const checkoutDlg = document.getElementById('checkoutDlg');
-const tripState = { trip:null, order:null, orderVariant:null, history:[], orderLog:[], lastUser:'', tab:'dialog' };
+const tripState = { trip:null, order:null, orderVariant:null, history:[], orderLog:[], lastUser:'', tab:'dialog', seen:new Map() };
 for(const dlg of [variantDlg, checkoutDlg]) dlg.addEventListener('click', (e) => { if(e.target === dlg) dlg.close(); }); // клик по фону закрывает
 
 const rub = (n) => (Number.isFinite(n) ? fmtMoney(n, 'RUB') : 'цена у перевозчика');
@@ -1079,6 +1129,17 @@ const fold = (title, body, open = false) => { const d = el('details', { class:'f
 const sec = (title, items) => (items?.length ? el('div', { class:'sec' }, [el('h4', { text:title }), bullets(items)]) : null);
 const checksCount = (v) => `${v.checks.filter((c) => c.ok).length}/${v.checks.length}`;
 const sumOf = (list) => list.reduce((s, x) => s + (x?.priceRub ?? 0), 0);
+// Где проверить цену каждой части — ссылки сервер уже сделал партнёрскими; берём только https.
+function renderSources(v){
+  const parts = [...v.out, ...v.stays, ...v.back, v.localTransport].filter((x) => x && /^https:\/\//.test(x.sourceUrl ?? ''));
+  return el('ul', { class:'checks' }, parts.map((x) => el('li', {}, [
+    el('div', {}, [
+      el('b', { text:x.title }),
+      el('span', { class:'muted small', text:[rub(x.priceRub), x.checkedAt ? stampText(x.checkedAt, v.demo) : ''].filter(Boolean).join(' · ') }),
+      el('a', { href:x.sourceUrl, target:'_blank', rel:'noopener noreferrer', class:'small', text:'проверить сейчас ↗' }),
+    ]),
+  ])));
+}
 
 function badges(v){
   const b = [];
@@ -1141,6 +1202,7 @@ function openVariant(v){
     sec('Почему подходит', v.why), sec('Чем пожертвовали', v.sacrifices), sec('Риски', v.risks), sec('Важно', v.notes),
     fold('Вся поездка по времени', renderTimeline(v), true),
     fold(`Проверки маршрута · ${checksCount(v)}`, renderChecks(v)),
+    fold('Источники и цены', renderSources(v)),
   ], el('button', { type:'button', class:'primary wide', text:'Собрать эту поездку →', onclick: () => { variantDlg.close(); openCheckout(v); } }));
 }
 
@@ -1166,6 +1228,7 @@ function openCheckout(v){
       v.stays.length ? bullets(v.stays.map(stayLine)) : null,
       fold('Вся поездка по времени', renderTimeline(v)),
       fold(`Проверки маршрута · ${checksCount(v)}`, renderChecks(v)),
+      fold('Источники и цены', renderSources(v), true),
     ]),
     el('section', { class:'co-sum' }, [
       el('h4', { text:'Стоимость поездки' }),
@@ -1173,7 +1236,7 @@ function openCheckout(v){
       el('div', { class:'total' }, [el('span', { text:v.travelers > 1 ? 'Всё за компанию' : 'Итого' }), el('b', { text:rub(v.totalRub) })]),
       bare.length ? el('p', { class:'small warn-text', text:`Без цены, в итог не входит: ${bare.map((x) => x.title).join(', ')} — уточните у перевозчика.` }) : null,
       v.risks.length ? el('div', { class:'before' }, [el('b', { text:'Перед подтверждением' }), bullets(v.risks)]) : null,
-      el('p', { class:'muted small', text:'Оформление — имитация: оплаты нет, брони у поставщиков не создаются. Цены живые — перед покупкой проверьте по ссылкам в карточке пакета.' }),
+      el('p', { class:'muted small', text:'Оформление — имитация: оплаты нет, брони у поставщиков не создаются. Цены живые — перед покупкой проверьте по ссылкам «проверить сейчас» слева.' }),
       el('label', { class:'agree' }, [agree, el('span', { text:'Подтверждаю состав поездки, стоимость и условия отмены.' })]),
     ]),
   ])], go);
@@ -1297,6 +1360,7 @@ function onTrip(trip){
     .map((k) => ({ label:(after[k] ?? before[k]).label, from:before[k]?.value ?? 'не указано', to:after[k]?.value ?? 'снято' }));
   if(changes.length) tripState.history.unshift({ at:new Date(), said:tripState.lastUser, changes });
   tripState.trip = trip;
+  for(const v of trip.variants) tripState.seen.set(v.code, v);
   appendToThread(el('div', { class:'msg agent' }, el('div', { class:'trip-cards' }, [
     el('div', { class:'vrow' }, trip.variants.map(variantCard)),
     el('button', { type:'button', class:'link-btn', text:trip.variants.length > 1 ? 'Сравнить варианты →' : 'Подробнее о варианте →', onclick: () => showTab('variants') }),
@@ -1307,7 +1371,7 @@ function onTrip(trip){
 
 function onOrder(order){
   tripState.order = order;
-  tripState.orderVariant = tripState.trip?.variants.find((v) => v.code === order.code) ?? tripState.orderVariant;
+  tripState.orderVariant = tripState.seen.get(order.code) ?? null; // не прошлый заказ: другой код — другой маршрут
   tripState.orderLog.unshift({ at:new Date(), text:`Заказ ${order.number} оформлен на ${rub(order.totalRub)}${order.replaces ? `, заменил ${order.replaces}` : ''}` });
   renderSide();
   if(tripState.tab === 'order') renderOrderPane();
@@ -1413,11 +1477,16 @@ function demoPackage(withTaxi){
 
 // Варианты и заказ в форме поля trip/order — чтобы вкладки и окна было видно без сервера.
 function demoTrip(withTaxi){
-  const leg = (title, transport, from, to, departAt, arriveAt, priceRub) => ({ title, transport, from, to, departAt, arriveAt, priceRub });
-  const stay = { title:'Отель «Tea Rose» — стандартный номер', checkIn:'2026-09-22', checkOut:'2026-09-24', priceRub:6400, freeCancelBefore:'2026-09-20', meal:['завтрак'], privateRoom:true };
+  const leg = (title, transport, from, to, departAt, arriveAt, priceRub) => ({ title, transport, from, to, departAt, arriveAt, priceRub,
+    sourceUrl:'https://www.aviasales.ru/search/LED2209SVX24091', checkedAt:'2026-10-25T16:45:00+03:00' });
+  // Даты — через год от сегодняшних сентябрьских: демо не должно показывать прошедшую поездку годной.
+  const y = new Date().getFullYear() + 1;
+  const at = (md, hm, tz) => `${y}-${md}T${hm}:00${tz}`;
+  const stay = { title:'Отель «Tea Rose» — стандартный номер', checkIn:`${y}-09-22`, checkOut:`${y}-09-24`, priceRub:6400, freeCancelBefore:`${y}-09-20`, meal:['завтрак'], privateRoom:true,
+    sourceUrl:'https://ostrovok.ru/hotel/russia/yekaterinburg/mid7818865/tea_rose_hotel/', checkedAt:'2026-10-25T16:27:00+03:00' };
   const taxi = withTaxi ? { title:'Такси аэропорт ⇄ отель по тарифу Яндекс Такси', priceRub:1598 } : null;
   const checks = (extra) => [
-    { title:'Отправление ещё впереди', ok:true, detail:'время отправления сверено с текущим' },
+    { title:'Отправление ещё впереди', ok:Date.parse(at('09-22', '07:10', '+03:00')) > Date.now(), detail:'время отправления сверено с текущим' },
     { title:'Обратно — после прибытия', ok:true, detail:'обратная дорога не раньше прибытия' },
     { title:'Жильё на все ночи', ok:true, detail:'заселение в день прибытия, выезд к отъезду' },
     { title:'Доезд до жилья', ok:withTaxi, detail:withTaxi ? 'такси от вокзала или аэропорта посчитано' : 'доезд не посчитан — его нет в сумме' },
@@ -1427,19 +1496,19 @@ function demoTrip(withTaxi){
   return {
     conditions:[
       { key:'from', label:'откуда', value:'Санкт-Петербург' }, { key:'to', label:'куда', value:'Екатеринбург' },
-      { key:'dateFrom', label:'выезд', value:'2026-09-22' }, { key:'stayNights', label:'ночей', value:'2' },
+      { key:'dateFrom', label:'выезд', value:`${y}-09-22` }, { key:'stayNights', label:'ночей', value:'2' },
       { key:'guests', label:'взрослых', value:'1' }, { key:'priority', label:'приоритет', value:'сначала дешевле' },
     ],
     variants:[
       { code:'DEMO1', label:'самый дешёвый', city:'Екатеринбург', totalRub:16508 + 6400 + (taxi ? 1598 : 0), travelMinutes:300, nights:2, travelers:1,
-        out:[leg('рейс SU 6271, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', '2026-09-22T07:10:00+03:00', '2026-09-22T11:40:00+05:00', 8254)],
-        back:[leg('рейс SU 6272, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', '2026-09-24T19:30:00+05:00', '2026-09-24T20:00:00+03:00', 8254)],
+        out:[leg('рейс SU 6271, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', at('09-22', '07:10', '+03:00'), at('09-22', '11:40', '+05:00'), 8254)],
+        back:[leg('рейс SU 6272, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', at('09-24', '19:30', '+05:00'), at('09-24', '20:00', '+03:00'), 8254)],
         stays:[stay], localTransport:taxi,
         why:['самый дешёвый из 3 проверенных вариантов с жильём', 'дешевле другого варианта на 2 140 ₽'], sacrifices:['дольше в дороге на 1 ч 10 мин'],
         risks:['цена билетов из кэша 1 дн. назад — может измениться'], notes:[], checks:checks([]), demo:false },
       { code:'DEMO2', label:'самый быстрый', city:'Екатеринбург', totalRub:18648 + 6400 + (taxi ? 1598 : 0), travelMinutes:230, nights:2, travelers:1,
-        out:[leg('рейс U6 262, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', '2026-09-22T09:05:00+03:00', '2026-09-22T13:00:00+05:00', 9324)],
-        back:[leg('рейс U6 261, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', '2026-09-24T17:15:00+05:00', '2026-09-24T17:10:00+03:00', 9324)],
+        out:[leg('рейс U6 262, Пулково → Кольцово', 'plane', 'Санкт-Петербург', 'Екатеринбург', at('09-22', '09:05', '+03:00'), at('09-22', '13:00', '+05:00'), 9324)],
+        back:[leg('рейс U6 261, Кольцово → Пулково', 'plane', 'Екатеринбург', 'Санкт-Петербург', at('09-24', '17:15', '+05:00'), at('09-24', '17:10', '+03:00'), 9324)],
         stays:[stay], localTransport:taxi,
         why:['самый быстрый: в дороге 3 ч 50 мин туда и обратно', 'быстрее другого варианта на 1 ч 10 мин'], sacrifices:['дороже на 2 140 ₽'],
         risks:['выезд обратно в 17:15 — освободить номер к 12:00'], notes:[], checks:checks([]), demo:false },
