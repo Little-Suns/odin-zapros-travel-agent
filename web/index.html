@@ -1096,7 +1096,8 @@ function handleEvent(evt){
         if(!currentTurn.bubbleEl) currentTurn.bubbleEl = addAgentBubble();
         renderMarkdown(currentTurn.bubbleEl, evt.reply ?? '');
       }
-      if(evt.forgotten) resetTrip(); // «забудь» стёр заказы на сервере — и с экрана тоже
+      // «Забудь» стёр условия и заказы на сервере — с экрана уходят вкладки и карточки вариантов в ленте.
+      if(evt.forgotten){ resetTrip(); threadEl.querySelectorAll('.trip-cards').forEach((n) => n.closest('.msg')?.remove()); }
       if(evt.trip) onTrip(evt.trip);
       if(evt.package?.breakdown?.length) renderLedger(toLedger(evt.package));
       if(evt.order) onOrder(evt.order);
