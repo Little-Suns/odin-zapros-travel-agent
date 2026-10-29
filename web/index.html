@@ -658,6 +658,7 @@ function appendToThread(node, forceScroll = false){
 
 function addUserBubble(text){
   tripState.lastUser = text;
+  if(tripState.tab !== 'dialog') showTab('dialog'); // ответ придёт в диалог — показываем его, а не прячем за вкладкой
   appendToThread(el('div', { class:'msg user' }, el('div', { class:'bubble', text })), true);
   if(sideEl.hidden) renderSide();
 }
@@ -1097,7 +1098,7 @@ function handleEvent(evt){
       if(evt.order) onOrder(evt.order);
       // Действия после покупки — в историю заказа (ранний заезд, перенос дат, напоминание): текст пишет сервер.
       if(evt.orderNote?.text){
-        tripState.orderLog.unshift({ at:new Date(), text:String(evt.orderNote.text) });
+        tripState.orderLog.unshift({ at:new Date(), number:evt.orderNote.number, text:String(evt.orderNote.text) });
         if(tripState.tab === 'order') renderOrderPane();
       }
       if(evt.question) renderQuestion(evt.question, choice => sendMessage(choice));
@@ -1327,6 +1328,7 @@ function renderOrderPane(){
   const o = tripState.order, v = tripState.orderVariant;
   if(!o) return;
   const ask = (text) => { showTab('dialog'); sendMessage(text); };
+  const log = tripState.orderLog.filter((x) => x.number === o.number); // действия по прежним заказам — не этому
   panes.order.replaceChildren(el('div', { class:'pane-in' }, [
     el('h2', { text:`Заказ ${o.number}` }),
     el('p', { class:'muted', text:`Оформлен — это имитация: оплаты нет, брони у поставщиков не созданы.${o.replaces ? ` Заменяет заказ ${o.replaces}.` : ''}` }),
@@ -1344,7 +1346,7 @@ function renderOrderPane(){
       ['Трансфер к жилью', `По заказу ${o.number}: нужен трансфер к жилью`],
       ['Что в заказе', `Что в заказе ${o.number}?`],
     ].map(([label, text]) => el('button', { type:'button', class:'secondary', text:label, onclick: () => ask(text) }))),
-    tripState.orderLog.length ? fold(`История действий по заказу · ${tripState.orderLog.length}`, el('ol', { class:'hist' }, tripState.orderLog.map((x) => el('li', {}, [
+    log.length ? fold(`История действий по заказу · ${log.length}`, el('ol', { class:'hist' }, log.map((x) => el('li', {}, [
       el('span', { class:'muted small', text:x.at.toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) }),
       el('div', { text:x.text }),
     ]))), true) : null,
@@ -1358,7 +1360,8 @@ function onTrip(trip){
   const changes = [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .filter((k) => before[k]?.value !== after[k]?.value)
     .map((k) => ({ label:(after[k] ?? before[k]).label, from:before[k]?.value ?? 'не указано', to:after[k]?.value ?? 'снято' }));
-  if(changes.length) tripState.history.unshift({ at:new Date(), said:tripState.lastUser, changes });
+  // Первый запрос — не изменение: история начинается с первой пересборки.
+  if(tripState.trip && changes.length) tripState.history.unshift({ at:new Date(), said:tripState.lastUser, changes });
   tripState.trip = trip;
   for(const v of trip.variants) tripState.seen.set(v.code, v);
   appendToThread(el('div', { class:'msg agent' }, el('div', { class:'trip-cards' }, [
@@ -1381,7 +1384,7 @@ function resetTrip(){
 function onOrder(order){
   tripState.order = order;
   tripState.orderVariant = tripState.seen.get(order.code) ?? null; // не прошлый заказ: другой код — другой маршрут
-  tripState.orderLog.unshift({ at:new Date(), text:`Заказ ${order.number} оформлен на ${rub(order.totalRub)}${order.replaces ? `, заменил ${order.replaces}` : ''}` });
+  tripState.orderLog.unshift({ at:new Date(), number:order.number, text:`Заказ ${order.number} оформлен на ${rub(order.totalRub)}${order.replaces ? `, заменил ${order.replaces}` : ''}` });
   renderSide();
   if(tripState.tab === 'order') renderOrderPane();
 }
