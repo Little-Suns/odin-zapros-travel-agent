@@ -841,7 +841,7 @@ function renderQuestion(q, onChoose){
   });
   // Вопрос про даты — ещё кнопка с календарём (встроенный input type=date): ответ уходит текстом «С 07.11.2026 по 12.11.2026».
   let pick = null;
-  if(/когда|дат[аыу]|числ|в какие дни|выезд/i.test(q.text ?? '')){
+  if(/когда|дат[аыу]|числ|в какие дни|выезд/i.test(q.text ?? '') && !/рожд|имен|имя|фамил/i.test(q.text ?? '')){ // не даты рождения
     const from = el('input', { type:'date', 'aria-label':'Выезд' });
     const to = el('input', { type:'date', 'aria-label':'Обратно' });
     const ru = (d) => d.split('-').reverse().join('.');
@@ -1154,7 +1154,8 @@ function openCheckout(v){
   const agree = el('input', { type:'checkbox' });
   const go = el('button', { type:'button', class:'primary wide', text:'Подтвердить поездку', disabled:'', onclick: () => {
     checkoutDlg.close(); variantDlg.close(); showTab('dialog');
-    sendMessage(`Оформляю вариант «${v.label}»: ${v.city}, ${datesLine(v)}, ${rub(v.totalRub)}`);
+    // Код варианта — им book_trip и выбирает: после пересборки старая карточка с тем же описанием не оформит чужой вариант.
+    sendMessage(`Оформляю вариант «${v.label}» [${v.code}]: ${v.city}, ${datesLine(v)}, ${rub(v.totalRub)}`);
   } });
   agree.addEventListener('change', () => { go.disabled = !agree.checked; });
   const from = (tripState.trip?.conditions ?? []).find((c) => c.key === 'from')?.value;
