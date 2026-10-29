@@ -24,6 +24,8 @@ import {
   validateToolArgs,
   compactHistory,
   findLodgingTool,
+  routeChecks,
+  tripView,
 } from "./agent.mjs";
 import {
   ASK_USER_GUARD,
@@ -1509,4 +1511,29 @@ test("find_lodging: Ostrovok пуст — ссылки на аренду при 
     if (env === undefined) delete process.env.RENTALS;
     else process.env.RENTALS = env;
   }
+});
+
+test("tripView и routeChecks: варианты и условия для вкладок веб-чата — проверки считает код (2026-10-29)", () => {
+  const part = (id, from, to, departAt, arriveAt, amount) => ({ id, title: `рейс ${id}; доп`, transport: "plane", route: { from, to }, departAt, arriveAt, price: amount === null ? null : { amount, currency: "RUB" }, priceCovers: { travelers: 2 } });
+  const v = {
+    code: "AB12", label: "самый дешёвый", city: "Казань", totalRub: 20000.4, travelMinutes: 180, nights: 2, travelers: 2,
+    out: part("A1", "Москва", "Казань", "2099-01-10T08:00:00+03:00", "2099-01-10T09:30:00+03:00", 8000),
+    back: part("A2", "Казань", "Москва", "2099-01-12T18:00:00+03:00", "2099-01-12T19:30:00+03:00", 8000),
+    lodging: { title: "Отель; номер", price: { amount: 4000, currency: "RUB" }, priceCovers: { checkIn: "2099-01-10", checkOut: "2099-01-12" }, freeCancelBefore: null, meal: ["завтрак"] },
+    localTransport: null, why: ["дешевле"], sacrifices: [], risks: ["без отмены"], notes: [],
+  };
+  const t = tripView([v], { from: "Москва", to: "Казань", dateFrom: "2099-01-10", priority: "cheapest", maxTotalRub: 15000 }, Date.parse("2098-12-01"));
+  assert.deepEqual(t.conditions.find((c) => c.key === "priority"), { key: "priority", label: "приоритет", value: "сначала дешевле" });
+  const [x] = t.variants;
+  assert.equal(x.totalRub, 20000);
+  assert.deepEqual(x.out, [{ title: "рейс A1", transport: "plane", from: "Москва", to: "Казань", departAt: "2099-01-10T08:00:00+03:00", arriveAt: "2099-01-10T09:30:00+03:00", priceRub: 8000 }]);
+  assert.equal(x.stays[0].checkIn, "2099-01-10");
+  assert.ok(!JSON.stringify(t).includes("sourceUrl"), "ссылок нет — они в пакете, партнёрские");
+  const by = Object.fromEntries(x.checks.map((c) => [c.title, c.ok]));
+  assert.equal(by["Жильё на все ночи"], true);
+  assert.equal(by["Доезд до жилья"], false, "такси нет — так и говорим");
+  assert.equal(by["В общем лимите"], false, "20 000 при лимите 15 000");
+  assert.equal(by["Все цены известны"], true);
+  const bare = routeChecks({ ...v, back: { ...v.back, price: null, transport: "bus" } }, {}, Date.parse("2098-12-01"));
+  assert.equal(bare.find((c) => c.title === "Все цены известны").ok, false);
 });
