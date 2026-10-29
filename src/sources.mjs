@@ -550,7 +550,8 @@ const WIKI_IMAGE = /^https:\/\/(?:upload|thumb)\.wikimedia\.org\//;
 const FREE_LICENSE = /^(cc[ -]|cc0|public domain|pd|gfdl|attribution|no restrictions)/i;
 export async function wikiPhoto(title, { fetchImpl = fetch } = {}) {
   const q = String(title ?? "").trim();
-  if (!/^[\p{L}\d][\p{L}\d \-().,]{0,79}$/u.test(q)) return { problem: "wikiPhoto: нужно название места до 80 символов" };
+  // Не то название — не исправится: окончательный отказ (404 с кэшем), а не повторы из браузера (ревью субагента).
+  if (!/^[\p{L}\d][\p{L}\d \-().,]{0,79}$/u.test(q)) return { problem: "wikiPhoto: нужно название места до 80 символов", final: true };
   if (photoMemo.has(q)) return photoMemo.get(q);
   const ask = (url) => fetchImpl(url, { headers: WIKI_HEADERS, signal: AbortSignal.timeout(WIKI_TIMEOUT_MS) });
   let got;
