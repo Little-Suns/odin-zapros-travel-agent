@@ -543,7 +543,8 @@ const plainText = (html) =>
  * Фото места для веб-чата: главное изображение статьи русской Википедии с автором и лицензией для подписи. Файл — с Wikimedia
  * Commons или из самой Википедии; лицензию спрашиваем у хранилища файла и берём только свободную (CC, общественное
  * достояние, GFDL) — несвободные (NonFree, «добросовестное использование») не показываем.
- * Успех: { src, page, author, license, article }; нет фото — { problem }. Удачи помнятся до перезапуска, неудачи — нет.
+ * Успех: { src, page, author, license, article }; нет фото — { problem, final? }: final — отказ не изменится (нет статьи,
+ * нет фото, несвободная лицензия), такие помнятся до перезапуска, как и удачи; сбой сети — нет.
  */
 const WIKI_IMAGE = /^https:\/\/(?:upload|thumb)\.wikimedia\.org\//;
 const FREE_LICENSE = /^(cc[ -]|cc0|public domain|pd|gfdl|attribution|no restrictions)/i;
@@ -559,9 +560,9 @@ export async function wikiPhoto(title, { fetchImpl = fetch } = {}) {
     const image = j?.originalimage?.source ?? j?.thumbnail?.source;
     // Хранилище и имя файла — из адреса: …/wikipedia/commons/a/ab/Файл.jpg или …/wikipedia/ru/thumb/d/db/Файл.jpg/330px-…
     const [, repo, file] = String(image ?? "").match(/^https:\/\/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/(commons|ru)\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/) ?? [];
-    if (!sum.ok) got = { problem: `Википедия ответила ${sum.status}` };
-    else if (j?.type === "disambiguation" || !image) got = { problem: "у статьи нет фото" };
-    else if (!file) got = { problem: "фото не из Wikimedia — лицензию не проверить" };
+    if (!sum.ok) got = { problem: `Википедия ответила ${sum.status}`, final: sum.status === 404 }; // нет статьи — не появится
+    else if (j?.type === "disambiguation" || !image) got = { problem: "у статьи нет фото", final: true };
+    else if (!file) got = { problem: "фото не из Wikimedia — лицензию не проверить", final: true };
     else {
       const host = repo === "commons" ? "https://commons.wikimedia.org" : "https://ru.wikipedia.org";
       const params = new URLSearchParams({ action: "query", titles: `File:${decodeURIComponent(file)}`, prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "640", format: "json" });
@@ -573,7 +574,7 @@ export async function wikiPhoto(title, { fetchImpl = fetch } = {}) {
       // CC BY-NC и CC BY-ND — не свободные: некоммерческие и без переработки не берём.
       const free = FREE_LICENSE.test(license) && !/\b(NC|ND)\b|non-?commercial|no-?deriv/i.test(license) && !/^(true|1)$/i.test(String(meta.NonFree?.value ?? ""));
       if (!WIKI_IMAGE.test(src ?? "") || !String(ii?.descriptionurl ?? "").startsWith(`${host}/`)) got = { problem: `хранилище не дало картинку${info.ok ? "" : `: ${info.status}`}` };
-      else if (!free) got = { problem: `лицензия не свободная: ${license || "не указана"}` };
+      else if (!free) got = { problem: `лицензия не свободная: ${license || "не указана"}`, final: true };
       else
         got = {
           src,
@@ -586,7 +587,8 @@ export async function wikiPhoto(title, { fetchImpl = fetch } = {}) {
   } catch (e) {
     got = { problem: `Википедия: ${e?.name === "TimeoutError" ? "таймаут" : e?.message}` };
   }
-  if (!got.problem) {
+  // Удачи и окончательные отказы («нет фото», «лицензия не свободная») помним; сбой сети — нет, он пройдёт.
+  if (!got.problem || got.final) {
     photoMemo.set(q, got);
     if (photoMemo.size > 1000) photoMemo.delete(photoMemo.keys().next().value); // ponytail: тысяча мест — с запасом
   }

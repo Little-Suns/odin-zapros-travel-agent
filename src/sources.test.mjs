@@ -594,6 +594,9 @@ test("wikiPhoto: фото статьи — только с Commons, с авто�
       okJson(200, { query: { pages: { 3: { imageinfo: [{ thumburl: "https://upload.wikimedia.org/wikipedia/commons/c/cd/Nc.jpg", descriptionurl: "https://commons.wikimedia.org/wiki/File:Nc.jpg", extmetadata: { LicenseShortName: { value: "CC BY-NC 4.0" } } }] } } } }),
     );
     assert.match((await wikiPhoto("Некоммерческое")).problem, /не свободная: CC BY-NC/);
+    const before = calls.length;
+    assert.match((await wikiPhoto("Некоммерческое")).problem, /не свободная/);
+    assert.equal(calls.length, before, "окончательный отказ — из памяти, без похода в Википедию");
   } finally {
     restoreFetch();
   }

@@ -1159,9 +1159,19 @@ function photoOf(place){
   const q = String(place ?? '').trim();
   if(!q) return Promise.resolve(null);
   if(!photos.has(q)){
-    // Неудачу не запоминаем: Википедия могла моргнуть — следующий показ попробует снова.
-    photos.set(q, fetch(`/photo?q=${encodeURIComponent(q)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((p) => { if(!p) photos.delete(q); return p; }));
+    // 404 — фото нет и не будет: помним. Сервер занят (429) или Википедия моргнула — две попытки с паузой, потом забываем,
+    // чтобы следующий показ попробовал снова.
+    const load = async () => {
+      for(let attempt = 0; attempt < 3; attempt++){
+        const r = await fetch(`/photo?q=${encodeURIComponent(q)}`).catch(() => null);
+        if(r?.ok) return r.json();
+        if(r?.status === 404) return null;
+        await new Promise((done) => setTimeout(done, 1200 * (attempt + 1)));
+      }
+      photos.delete(q);
+      return null;
+    };
+    photos.set(q, load().catch(() => { photos.delete(q); return null; }));
   }
   return photos.get(q);
 }
@@ -1438,8 +1448,18 @@ function onTrip(trip){
   if(tripState.trip && changes.length) tripState.history.unshift({ at:new Date(), said:tripState.lastUser, changes });
   tripState.trip = trip;
   for(const v of trip.variants) tripState.seen.set(v.code, v);
+  // Подпись к миниатюрам — видимая, по городу (обычно один на все варианты): автор, лицензия, ссылка на файл.
+  const credit = el('p', { class:'stories-credit', hidden:'' });
+  const cities = [...new Set(trip.variants.map((v) => v.city))];
+  Promise.all(cities.map(photoOf)).then((list) => {
+    const got = list.map((p, i) => p?.src && [cities[i], p]).filter(Boolean);
+    if(!got.length) return;
+    credit.replaceChildren('Фото: ', ...got.flatMap(([city, p], i) => [i ? ' · ' : '', `${city} — ${p.author}, ${p.license} (`, el('a', { href:p.page, target:'_blank', rel:'noopener noreferrer', text:'файл' }), ')']));
+    credit.hidden = false;
+  });
   appendToThread(el('div', { class:'msg agent' }, el('div', { class:'trip-cards' }, [
     el('div', { class:'vrow' }, trip.variants.map(variantCard)),
+    credit,
     el('button', { type:'button', class:'link-btn', text:trip.variants.length > 1 ? 'Сравнить варианты →' : 'Подробнее о варианте →', onclick: () => showTab('variants') }),
   ])));
   renderSide();
@@ -1716,8 +1736,8 @@ fetch('/health').then((r) => r.json()).then(({ mode }) => {
   modeEl.title = mode === 'live' ? 'Билеты, поезда и отели — из живых источников' : 'Рейсы и поезда — запись кэша, отели настоящие, их цены смоделированы; только Большой Сочи';
   modeEl.hidden = false;
   if (mode !== 'live') chipsEl.querySelectorAll('[data-example]').forEach((b, i) => { if (DEMO_EXAMPLES[i]) [b.textContent, b.dataset.example] = DEMO_EXAMPLES[i]; });
-  if (mode !== 'live') renderStories(DEMO_STORIES);
-}).catch(() => {});
+  renderStories(mode === 'live' ? STORIES : DEMO_STORIES);
+}).catch(() => renderStories(STORIES));
 const whoEl = document.getElementById('who');
 // Истории направлений (как ленты «историй»): нажатие подставляет готовый запрос в поле — даты пользователь поправит сам.
 // ponytail: без фото — только цвет; фото с лицензией (Wikimedia Commons) — решение автора, тогда фон станет картинкой.
@@ -1754,6 +1774,7 @@ function renderStories(list){
     const tile = el('button', { type:'button', class:'story', 'data-example':example, style:`--h:${(i * 47 + 190) % 360}`, text:name });
     // Фото — фоном поверх цвета; адрес только с wikimedia.org (CSS-строку из чужих данных иначе не собираем).
     photoOf(wiki).then((p) => {
+      if(!tile.isConnected) return; // плитки перерисовали (стал известен режим) — подпись не должна достаться чужим
       if(!p?.src || !/^https:\/\/(upload|thumb)\.wikimedia\.org\/[^"'()\s]+$/.test(p.src)) return;
       tile.style.setProperty('--photo', `url("${p.src}")`);
       tile.classList.add('has-photo');
@@ -1765,7 +1786,7 @@ function renderStories(list){
     return tile;
   }));
 }
-renderStories(STORIES);
+// Истории — после /health: в демо свои; до ответа не рисуем, иначе фото и подписи живого набора смешаются с демо.
 
 function signedIn(login){
   document.getElementById('whoName').textContent = login;

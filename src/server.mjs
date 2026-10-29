@@ -852,8 +852,10 @@ export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
       photoInflight += 1;
       wikiPhoto(url.searchParams.get("q"))
         .then((r) => {
-          if (!r.problem) res.setHeader("Cache-Control", "public, max-age=86400");
-          sendJson(res, r.problem ? 404 : 200, r.problem ? { error: { code: "not_found", message: r.problem } } : r);
+          // Окончательный отказ — 404 и сутки в кэше браузера; временный сбой — 502 без кэша, браузер повторит.
+          if (!r.problem || r.final) res.setHeader("Cache-Control", "public, max-age=86400");
+          const { final, ...body } = r;
+          sendJson(res, r.problem ? (final ? 404 : 502) : 200, r.problem ? { error: { code: final ? "not_found" : "upstream_failed", message: r.problem } } : body);
         })
         .catch(fail)
         .finally(() => { photoInflight -= 1; });
