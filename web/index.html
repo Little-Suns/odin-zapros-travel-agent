@@ -1158,7 +1158,11 @@ const photos = new Map();
 function photoOf(place){
   const q = String(place ?? '').trim();
   if(!q) return Promise.resolve(null);
-  if(!photos.has(q)) photos.set(q, fetch(`/photo?q=${encodeURIComponent(q)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  if(!photos.has(q)){
+    // Неудачу не запоминаем: Википедия могла моргнуть — следующий показ попробует снова.
+    photos.set(q, fetch(`/photo?q=${encodeURIComponent(q)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((p) => { if(!p) photos.delete(q); return p; }));
+  }
   return photos.get(q);
 }
 const creditText = (p) => `Фото: ${p.author}, ${p.license}`;

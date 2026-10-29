@@ -127,6 +127,9 @@ const deleteAccountSessionsStmt = db.prepare("DELETE FROM sessions WHERE substr(
 // ponytail: в памяти процесса, как и лимиты; при нескольких процессах — колонка в SQLite.
 // Порядок — счётчиком, а не часами: ход и «забудь» в одну миллисекунду иначе не различить.
 let tick = 0;
+// ponytail: общий потолок на сервер, а не на клиента — фото мест немного, память удачных ответов снимает повторы.
+const PHOTO_PARALLEL = 6;
+let photoInflight = 0;
 const forgottenAt = new Map(); // аккаунт → номер «забудь» в общем порядке с началами ходов
 function forgetAccountTrips(accountId) {
   forgottenAt.set(accountId, ++tick);
@@ -840,13 +843,20 @@ export function createApp({ runTurn: runTurnImpl = runTurn } = {}) {
     }
 
     // Фото места из Википедии для веб-чата: в Википедию ходит сервер — страница по политике безопасности ходит только к себе.
+    // Без входа, поэтому одновременно — не больше PHOTO_PARALLEL походов в Википедию; лишним — 429 (ревью Codex).
     if (req.method === "GET" && url.pathname === "/photo") {
+      if (photoInflight >= PHOTO_PARALLEL) {
+        sendJson(res, 429, { error: { code: "too_many_requests", message: "фото сейчас загружаются — попробуйте чуть позже" } });
+        return;
+      }
+      photoInflight += 1;
       wikiPhoto(url.searchParams.get("q"))
         .then((r) => {
           if (!r.problem) res.setHeader("Cache-Control", "public, max-age=86400");
           sendJson(res, r.problem ? 404 : 200, r.problem ? { error: { code: "not_found", message: r.problem } } : r);
         })
-        .catch(fail);
+        .catch(fail)
+        .finally(() => { photoInflight -= 1; });
       return;
     }
 
